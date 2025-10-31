@@ -1,0 +1,15 @@
+# Verilator 编译产物
+build/
+obj_dir/
+
+# 波形文件
+*.vcd
+*.fst
+
+# 日志文件
+*.log
+
+# 临时文件
+*.tmp
+*~
+

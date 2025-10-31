@@ -1,0 +1,33 @@
+# Scala/SBT
+target/
+project/project/
+project/target/
+.bsp/
+.metals/
+.bloop/
+metals.sbt
+
+# Chisel
+test_run_dir/
+generated/
+*.fir
+*.v
+*.anno.json
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Verilator
+*.vcd
+*.fst
+obj_dir/
+
+# 其他
+*.log
+.cache
+
