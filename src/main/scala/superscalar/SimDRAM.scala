@@ -2,9 +2,11 @@ package superscalar
 
 import chisel3._
 import chisel3.util._
+import superscalar.common._
+import org.chipsalliance.cde.config.Parameters
 
 // DPI-C 接口：用于 Verilator 仿真时访问 C++ 侧的内存
-class SimDRAM(memSize: Long = 128L * 1024 * 1024)(implicit val config: SuperscalarConfig) extends BlackBox with HasBlackBoxInline {
+class SimDRAM(memSize: Long = 128L * 1024 * 1024)(implicit val p: Parameters) extends BlackBox with HasBlackBoxInline {
   val io = IO(new Bundle {
     val clock = Input(Clock())
     val reset = Input(Reset())
@@ -21,9 +23,9 @@ class SimDRAM(memSize: Long = 128L * 1024 * 1024)(implicit val config: Superscal
     val wvalid = Input(Bool())
   })
   
-  setInline("SimDRAM.v",
+  setInline(s"$desiredName.v",
     s"""
-    |module SimDRAM(
+    |module $desiredName(
     |  input         clock,
     |  input         reset,
     |  input  [63:0] raddr,
@@ -55,9 +57,9 @@ class SimDRAM(memSize: Long = 128L * 1024 * 1024)(implicit val config: Superscal
 }
 
 // AXI4-Lite 从设备接口 - 连接到 SimDRAM
-class AXI4LiteSimMemory(memSize: Long = 128L * 1024 * 1024)(implicit val config: SuperscalarConfig) extends Module {
+class AXI4LiteSimMemory(memSize: Long = 128L * 1024 * 1024)(implicit p: Parameters) extends SSModule {
   val io = IO(new Bundle {
-    val axi = Flipped(new AXI4LiteMaster(config.xlen, config.xlen))
+    val axi = Flipped(new AXI4LiteMaster(ssParams.xlen, ssParams.xlen))
   })
   
   // 实例化 SimDRAM
@@ -162,25 +164,25 @@ class AXI4LiteSimMemory(memSize: Long = 128L * 1024 * 1024)(implicit val config:
 }
 
 // 顶层模块：处理器 + SimDRAM（用于 Verilator 仿真）
-class SuperscalarCoreWithSimDRAM(implicit val config: SuperscalarConfig) extends Module {
+class SuperscalarCoreWithSimDRAM(implicit p: Parameters) extends SSModule {
   val io = IO(new Bundle {
     val debug = new Bundle {
-      val pc = Output(UInt(config.xlen.W))
-      val commitValid = Output(Vec(config.commitWidth, Bool()))
-      val commitPC = Output(Vec(config.commitWidth, UInt(config.xlen.W)))
+      val pc = Output(UInt(ssParams.xlen.W))
+      val commitValid = Output(Vec(ssParams.commitWidth, Bool()))
+      val commitPC = Output(Vec(ssParams.commitWidth, UInt(ssParams.xlen.W)))
     }
   })
 
-  // 实例化处理器核心
-  val core = Module(new SuperscalarCoreWithAXI)
+  // // 实例化处理器核心
+  // val core = Module(new SuperscalarCoreWithAXI)
   
-  // 实例化 SimDRAM
-  val mem = Module(new AXI4LiteSimMemory(128L * 1024 * 1024))
+  // // 实例化 SimDRAM
+  // val mem = Module(new AXI4LiteSimMemory(128L * 1024 * 1024))
   
   // 连接 AXI 接口
-  mem.io.axi <> core.io.mem
+  // mem.io.axi <> core.io.mem
   
   // 调试输出
-  io.debug <> core.io.debug
+  // io.debug <> core.io.debug
 }
 

@@ -72,21 +72,29 @@ bool SimDRAM::load_hex(const char *filename, uint64_t base_addr) {
         return false;
     }
     
-    uint64_t addr = base_addr;
+    uint64_t offset = 0;  // 相对于基地址的偏移
     std::string line;
     int line_num = 0;
+    int inst_count = 0;
     
     while (std::getline(file, line)) {
         line_num++;
+        // 移除前导空格
+        size_t start = line.find_first_not_of(" \t\r");
+        if (start == std::string::npos) continue;
+        line = line.substr(start);
+        
+        // 跳过空行和注释
         if (line.empty() || line[0] == '#' || line[0] == '/') {
-            continue;  // 跳过空行和注释
+            continue;
         }
         
         try {
             uint32_t data = std::stoul(line, nullptr, 16);
-            if (addr + 3 < mem_size) {
-                *(uint32_t*)(mem + addr) = data;
-                addr += 4;
+            if (offset + 3 < mem_size) {
+                *(uint32_t*)(mem + offset) = data;
+                offset += 4;
+                inst_count++;
             } else {
                 std::cerr << "警告：hex 文件数据超出内存范围，第 " 
                           << line_num << " 行" << std::endl;
@@ -98,8 +106,8 @@ bool SimDRAM::load_hex(const char *filename, uint64_t base_addr) {
     }
     
     std::cout << "✓ 成功加载 hex 文件: " << filename << std::endl;
-    std::cout << "  指令数: " << (addr - base_addr) / 4 << std::endl;
-    std::cout << "  基地址: 0x" << std::hex << base_addr << std::dec << std::endl;
+    std::cout << "  指令数: " << inst_count << std::endl;
+    std::cout << "  加载到: 0x" << std::hex << base_addr << " (实际内存偏移 0x0)" << std::dec << std::endl;
     
     return true;
 }
@@ -155,14 +163,19 @@ uint64_t SimDRAM::read_dword(uint64_t addr) {
 extern "C" {
     long long simdram_read(long long addr) {
         if (g_simdram) {
-            return g_simdram->read(addr);
+            // 将物理地址映射到内存偏移
+            // 0x80000000 -> offset 0
+            uint64_t offset = addr & 0x7FFFFFFF;  // 去掉最高位
+            return g_simdram->read(offset);
         }
         return 0;
     }
     
     void simdram_write(long long addr, long long data, char mask) {
         if (g_simdram) {
-            g_simdram->write(addr, data, mask);
+            // 将物理地址映射到内存偏移
+            uint64_t offset = addr & 0x7FFFFFFF;
+            g_simdram->write(offset, data, mask);
         }
     }
 }

@@ -1,0 +1,32 @@
+# Simple test program - output "Hi" to UART
+# UART base address: 0x10000000
+
+# Load UART base address to t0
+# lui t0, 0x10000
+100002b7
+# 改成简化版本 - 直接用 li 伪指令展开
+# li t0, 0x10000000
+# 用 AUIPC 或 LUI 加载高位
+
+# Output 'H' (ASCII 72 = 0x48)
+# li t1, 72
+04800313
+# sw t1, 0(t0)
+006 2a023
+
+# Output 'i' (ASCII 105 = 0x69)
+# li t1, 105
+06900313
+# sw t1, 0(t0)
+0062a023
+
+# Output newline (ASCII 10 = 0x0a)
+# li t1, 10
+00a00313
+# sw t1, 0(t0)
+0062a023
+
+# Infinite loop
+# j .
+0000006f
+

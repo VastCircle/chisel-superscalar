@@ -1,179 +1,245 @@
-# Chisel 超标量处理器
+# Chisel 超标量处理器项目
 
-这是一个使用 Chisel 硬件构造语言实现的简单超标量 RISC-V 处理器，参考了 Chipyard 的项目结构。
+一个基于 Chisel 的 RISC-V 超标量处理器项目，集成了香山 Difftest 和 Berkeley RocketChip。
 
-## 项目特性
+## 🎯 项目特性
 
-- **超标量架构**：2-way 超标量，支持同时取指、译码、发射和提交多条指令
-- **乱序执行**：使用 ROB (Reorder Buffer) 实现乱序执行和顺序提交
-- **RISC-V ISA**：支持 RV64I 基础指令集的子集
-- **模块化设计**：清晰的流水线阶段划分
+- ✅ **超标量前端** - 多发射取指和译码
+- ✅ **ICache** - 指令缓存
+- ✅ **FetchBuffer** - 前后端解耦
+- ✅ **Difftest 集成** - 使用香山 difftest 进行验证
+- ✅ **RocketChip 集成** - 可以使用 Rocket 核心和基础设施
+- ✅ **Mill 构建系统** - 快速增量编译
+- ✅ **Verilator 仿真** - 带 DPI-C 的 SimDRAM 和 UART
 
-## 项目结构
+## 📁 项目结构
 
 ```
 chisel-superscalar/
-├── build.sbt                # SBT 构建配置
-├── Makefile                 # 便捷的构建命令
-├── project/
-│   ├── build.properties     # SBT 版本
-│   └── plugins.sbt          # SBT 插件
-├── src/
-│   ├── main/scala/superscalar/
-│   │   ├── Config.scala          # 配置参数
-│   │   ├── Instruction.scala     # 指令相关数据结构
-│   │   ├── Fetch.scala           # 取指阶段
-│   │   ├── Decode.scala          # 译码阶段
-│   │   ├── Issue.scala           # 发射阶段
-│   │   ├── Execute.scala         # 执行阶段（ALU）
-│   │   ├── ROB.scala             # 重排序缓冲区
-│   │   ├── RegisterFile.scala    # 寄存器文件
-│   │   ├── Core.scala            # 顶层核心模块
-│   │   └── GenerateVerilog.scala # Verilog 生成器
-│   └── test/scala/superscalar/
-│       └── CoreTest.scala        # 核心测试
-└── README.md
+├── build.sc                    # Mill 构建配置
+├── .mill-version              # Mill 版本
+│
+├── src/                        # 超标量处理器源码
+│   └── main/scala/superscalar/
+│       ├── frontend/          # 前端（取指、译码）
+│       │   ├── Frontend.scala
+│       │   ├── Fetch.scala
+│       │   ├── icache.scala
+│       │   └── fetchBuffer.scala
+│       ├── backend/           # 后端（执行、提交）
+│       ├── SimDRAM.scala     # 仿真内存
+│       ├── SimUART.scala     # 仿真串口
+│       └── ...
+│
+├── difftest/                   # 香山 Difftest（子模块）
+│   ├── build.sc
+│   └── src/main/scala/
+│
+├── generators/
+│   └── rocket-chip/           # Berkeley RocketChip（子模块）
+│       ├── build.sc
+│       ├── src/main/scala/
+│       └── dependencies/
+│           ├── chisel/
+│           ├── diplomacy/
+│           ├── hardfloat/
+│           └── cde/
+│
+├── sim/                        # 仿真环境
+│   ├── csrc/                  # C++ 仿真代码
+│   ├── Makefile.new           # Verilator Makefile
+│   └── test_programs/         # 测试程序
+│
+├── generated/                  # 生成的 Verilog（运行时创建）
+│
+└── doc/                        # 文档
+    ├── MILL_BUILD_GUIDE.md
+    ├── DIFFTEST_INTEGRATION_GUIDE.md
+    ├── ROCKETCHIP_INTEGRATION_GUIDE.md
+    └── FRONTEND_TEST_GUIDE.md
 ```
 
-## 流水线架构
+## 🚀 快速开始
 
-```
-[取指] → [译码] → [发射] → [执行] → [写回] → [提交]
-Fetch    Decode   Issue    Execute  Writeback Commit
-  |         |        |         |         |         |
-  |         |        |         |         |         |
-  v         v        v         v         v         v
- ICache  Decoder   IQ/ROB    ALU×2     ROB     RegFile
-                              LSU
-```
-
-### 关键组件
-
-1. **Fetch Stage (取指阶段)**
-   - 从指令内存取指
-   - 支持多指令同时取指
-   - PC 管理
-
-2. **Decode Stage (译码阶段)**
-   - 指令解码
-   - 立即数生成
-   - 确定功能单元类型
-
-3. **Issue Stage (发射阶段)**
-   - ROB 条目分配
-   - Issue Queue 管理
-   - 指令调度
-
-4. **Execute Stage (执行阶段)**
-   - 多个 ALU 并行执行
-   - 支持基本算术和逻辑运算
-
-5. **ROB (Reorder Buffer)**
-   - 乱序执行，顺序提交
-   - 异常处理支持
-
-6. **Register File (寄存器文件)**
-   - 多读多写端口
-   - 支持寄存器重命名
-
-## 快速开始
-
-### 环境要求
-
-- Java 8 或更高版本
-- Scala 2.13
-- SBT 1.9.7
-- （可选）Verilator（用于仿真）
-
-### 编译项目
+### 1. 克隆项目
 
 ```bash
-# 编译 Chisel 代码
-make compile
-
-# 或使用 SBT
-sbt compile
+git clone <your-repo-url>
+cd chisel-superscalar
+git submodule update --init --recursive
 ```
 
-### 运行测试
+### 2. 编译项目
 
 ```bash
-# 运行所有测试
-make test
+# 编译所有模块
+mill compileAll
 
-# 运行特定测试
-make test-core
+# 只编译你的处理器
+mill superscalar.compile
 
-# 或使用 SBT
-sbt test
-sbt "testOnly superscalar.CoreTest"
+# 编译 difftest
+mill difftest.compile
+
+# 编译 RocketChip
+mill rocketCompile
 ```
 
-### 生成 Verilog
+### 3. 生成 Verilog
 
 ```bash
-# 生成 Verilog 代码
-make verilog
-
-# 生成的文件位于 generated/ 目录
-ls generated/
+# 生成带仿真外设的 Verilog
+mill superscalar.runMain superscalar.GenerateVerilogSim
 ```
 
-生成的 Verilog 可以用于 FPGA 综合或 ASIC 设计流程。
+### 4. 运行仿真
 
-## 配置参数
+```bash
+cd sim
 
-可以在 `Config.scala` 中修改处理器参数：
+# 构建 Verilator 仿真器
+make -f Makefile.new emu
+
+# 运行交互式调试
+./emu_new
+
+# 加载程序并运行
+> load test_programs/hello.hex
+> run 1000
+> info
+```
+
+## 📚 文档
+
+- [Mill 构建系统使用指南](doc/MILL_BUILD_GUIDE.md)
+- [Difftest 集成指南](doc/DIFFTEST_INTEGRATION_GUIDE.md)
+- [RocketChip 集成指南](doc/ROCKETCHIP_INTEGRATION_GUIDE.md)
+- [前端测试指南](doc/FRONTEND_TEST_GUIDE.md)
+
+## 🔧 常用命令
+
+### Mill 命令
+
+```bash
+# 编译
+mill compileAll                    # 编译所有模块
+mill superscalar.compile           # 编译处理器
+mill superscalar.test              # 运行测试
+
+# 运行
+mill superscalar.runMain superscalar.GenerateVerilogSim
+
+# 清理
+mill cleanAll                      # 清理所有
+mill superscalar.clean            # 清理单个模块
+
+# 交互式 shell（推荐）
+mill -i
+> compileAll
+> superscalar.compile
+```
+
+### 前端测试
+
+```bash
+# 运行前端测试
+./test_frontend.sh basic          # 基础测试
+./test_frontend.sh cache          # ICache 测试
+./test_frontend.sh buffer         # FetchBuffer 测试
+```
+
+### Verilator 仿真
+
+```bash
+cd sim
+
+# 构建
+make -f Makefile.new clean
+make -f Makefile.new emu
+
+# 运行
+./emu_new                          # 交互式调试
+./emu_new --help                   # 查看帮助
+```
+
+## 🏗️ 架构概览
+
+### 超标量前端
+
+- **取指单元 (Fetch)**: 支持超标量取指
+- **ICache**: 2KB 直接映射指令缓存
+- **FetchBuffer**: FIFO 缓冲，解耦前后端
+- **分支预测**: 简单的 BTB（计划中）
+
+### 后端
+
+- **译码 (Decode)**: 并行译码多条指令
+- **重命名 (Rename)**: 寄存器重命名（计划中）
+- **发射 (Issue)**: 乱序发射
+- **执行 (Execute)**: 多个功能单元
+- **ROB**: 顺序提交
+
+### 验证
+
+- **Difftest**: 与 NEMU/Spike 进行差分测试
+- **Chisel 测试**: 单元测试和集成测试
+- **Verilator**: C++ 协同仿真
+
+## 🔬 集成的工具
+
+### Difftest（香山）
+
+用于协同仿真和验证：
 
 ```scala
-case class SuperscalarConfig(
-  xlen: Int = 64,              // 数据位宽
-  numWays: Int = 2,            // 发射宽度（2-way superscalar）
-  numPhysRegs: Int = 64,       // 物理寄存器数量
-  robEntries: Int = 32,        // ROB 条目数
-  iqDepth: Int = 16,           // Issue Queue 深度
-  numALUs: Int = 2,            // ALU 数量
-  fetchWidth: Int = 2,         // 取指宽度
-  decodeWidth: Int = 2,        // 译码宽度
-  issueWidth: Int = 2,         // 发射宽度
-  commitWidth: Int = 2         // 提交宽度
-)
+import difftest._
+
+// 在指令提交处
+val commit = DifftestModule(new DiffInstrCommit)
+commit.valid := io.commit.valid
+commit.pc := io.commit.pc
+commit.instr := io.commit.instr
 ```
 
-## 支持的指令
+详见 [Difftest 集成指南](doc/DIFFTEST_INTEGRATION_GUIDE.md)
 
-当前实现支持以下 RISC-V 指令：
+### RocketChip (UC Berkeley)
 
-- **算术指令**：ADD, SUB, ADDI
-- **逻辑指令**：AND, OR, XOR, ANDI, ORI, XORI
-- **移位指令**：SLL, SRL, SRA, SLLI, SRLI, SRAI
-- **比较指令**：SLT, SLTU, SLTI, SLTIU
-- **Load/Store**：LW, SW（部分实现）
-- **跳转指令**：JAL, JALR（部分实现）
-- **分支指令**：BEQ, BNE, BLT, BGE, BLTU, BGEU（部分实现）
+可以使用 Rocket 核心和组件：
 
-## 开发路线图
+```bash
+# 生成 Rocket 核心
+cd generators/rocket-chip
+mill rocketchip[6.7.0].elaborate \\
+  --dir ../../generated/rocket \\
+  --config freechips.rocketchip.system.DefaultConfig
+```
 
-- [ ] 完整的 Load/Store 单元
-- [ ] 分支预测器
-- [ ] L1 缓存
-- [ ] 更多的功能单元（乘法器、除法器）
-- [ ] 寄存器重命名
-- [ ] 更大的 ROB
-- [ ] 性能计数器
-- [ ] 中断和异常处理
+详见 [RocketChip 集成指南](doc/ROCKETCHIP_INTEGRATION_GUIDE.md)
 
-## 参考资料
+## 📊 状态
 
-- [Chisel 官方文档](https://www.chisel-lang.org/)
-- [Chipyard 项目](https://github.com/ucb-bar/chipyard)
-- [RISC-V 指令集手册](https://riscv.org/technical/specifications/)
+- ✅ 前端基本功能完成
+- ✅ ICache 实现并测试
+- ✅ FetchBuffer 实现并测试
+- ✅ Difftest 集成完成
+- ✅ RocketChip 集成完成
+- 🚧 后端乱序执行（开发中）
+- 🚧 分支预测器（计划中）
+- 🚧 L1 DCache（计划中）
 
-## 贡献
+## 🤝 贡献
 
-欢迎提交 Issue 和 Pull Request！
+欢迎贡献！请查看各个文档了解详细信息。
 
-## 许可证
+## 📖 参考资料
 
-本项目采用 MIT 许可证。
+- [Chisel](https://www.chisel-lang.org/)
+- [香山处理器](https://github.com/OpenXiangShan/XiangShan)
+- [Difftest](https://github.com/OpenXiangShan/difftest)
+- [RocketChip](https://github.com/chipsalliance/rocket-chip)
+- [RISC-V 规范](https://riscv.org/technical/specifications/)
 
+## 📝 License
+
+MIT License

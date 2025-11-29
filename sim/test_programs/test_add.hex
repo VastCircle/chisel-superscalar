@@ -1,0 +1,45 @@
+# Test program: Basic arithmetic and UART output
+# Tests: ADD, ADDI instructions and UART functionality
+
+# Initialize test values
+# li x1, 10
+00a00093
+
+# li x2, 20  
+01400113
+
+# Add them
+# add x3, x1, x2
+002081b3
+
+# UART test - output result indicator
+# li t0, 0x10000000 (UART base)
+10000297
+00028293
+
+# Output 'R' for Result
+05200313
+0062a023
+
+# Output '='
+03d00313
+0062a023
+
+# We would need conversion to output the actual number
+# For now, just output 'OK'
+
+# Output 'O'
+04f00313
+0062a023
+
+# Output 'K'
+04b00313
+0062a023
+
+# Output newline
+00a00313
+0062a023
+
+# Infinite loop
+0000006f
+

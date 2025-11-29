@@ -1,0 +1,355 @@
+package superscalar.frontend
+
+import chisel3._
+import chisel3.util._
+import superscalar.common._
+import utility.DataHoldBypass
+import org.chipsalliance.cde.config.Parameters
+import chisel3.util.random._
+import superscalar.MemIO
+
+/**
+ * ICache 配置参数 - 基于 BOOM 设计
+ */
+case class ICacheConfig(
+  numSets: Int = 64,          // 缓存组数（64 组）
+  blockSize: Int = 64,        // 每个缓存块大小（64字节 = 16条指令）
+  numWays: Int = 4,           // 路数（4路组相联）
+  fetchBytes: Int = 8,       // 每次取指字节数（4条指令）
+  numBanks: Int = 1           // 存储体数量（双体交错）
+) {
+  require(isPow2(numSets), "numSets must be power of 2")
+  require(isPow2(blockSize), "blockSize must be power of 2")
+  require(isPow2(numWays), "numWays must be power of 2")
+  require(numBanks == 1 || numBanks == 2, "numBanks must be 1 or 2")
+
+  def generatePipeControl(lastFire: Bool, thisFire: Bool, thisFlush: Bool, lastFlush: Bool): Bool = {
+    val valid = RegInit(false.B)
+    when(thisFlush)(valid := false.B)
+      .elsewhen(lastFire && !lastFlush)(valid := true.B)
+      .elsewhen(thisFire)(valid := false.B)
+    valid
+  }
+  
+  val offsetBits = log2Ceil(blockSize)        // 块内偏移位数（6位）
+  val indexBits = log2Ceil(numSets)           // 索引位数（6位）
+  val wordsPerBlock = blockSize / 4           // 每块的字数（16个字）
+  val refillCycles = blockSize / 8            // 重填周期数（8个周期）
+  val wordBits = fetchBytes * 8               // 取指位宽（128位）
+  val untagBits = offsetBits + indexBits      // 非标签位数
+  val tagBits = 40 - untagBits                // 标签位数
+  val isDM = numWays == 1                     // 是否直接映射
+}
+
+/**
+ * ICache 请求信号
+ */
+class ICacheReq(implicit p: Parameters) extends SSBundle()(p) {
+  val addr = UInt(ssParams.xlen.W)
+}
+
+/**
+ * ICache 响应信号
+ */
+class ICacheResp(cacheConfig: ICacheConfig)(implicit p: Parameters) extends SSBundle()(p) {
+  val data = UInt(cacheConfig.wordBits.W)
+  val replay = Bool()
+  val ae = Bool()  // access exception
+}
+
+class toIfuIO(implicit p: Parameters) extends SSBundle()(p) {
+  val icacheResp = Valid(new ICacheResp(ICacheConfig()))
+  val icacheReady = Bool()
+}
+
+/**
+ * 指令缓存模块 - 基于 BOOM 3阶段流水线设计
+ * 
+ * 特性：
+ * - 3阶段流水线：s0(请求) -> s1(标签比较) -> s2(数据输出)
+ * - 多路组相联缓存，支持LFSR替换策略
+ * - 双体交错存储，提高带宽
+ * - 支持缓存失效和预取
+ * - 突发重填，减少内存访问延迟
+ */
+class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters) extends SSModule {
+  val io = IO(new Bundle {
+    // CPU 侧接口（基于 BOOM 设计）
+    val ftqReq = Flipped(new ftqToIcacheIO)
+
+    // 让icache 发起itlb 访问 
+    // val toitlb = Output(Bool())
+    
+    val toIfu = new toIfuIO()
+    // val invalidate = Input(Bool())             // 缓存失效信号
+    val icacheStop = Input(Bool())
+    
+    // 性能计数器
+    val perf = Output(new Bundle {
+      val acquire = Bool()
+    })
+
+    // 内存侧接口（简化的TileLink风格）
+    val mem = new MemIO()
+
+  })
+  
+  import cacheConfig._
+
+  def row(addr: UInt) = addr(untagBits-1, offsetBits-log2Ceil(refillCycles))
+
+  // 流水线准备好接收数据了
+  val s0_valid = WireInit(false.B)
+  val s1_ready, s2_ready = WireInit(false.B)
+  val s0_fire,s1_fire, s2_fire = WireInit(false.B)
+  val s0_flush,s1_flush,s2_flush = WireInit(false.B)
+
+  // ========== 3阶段流水线信号 ==========
+  // ******* s0: 请求阶段，接收虚拟地址请求，从Tag Array读取tag,从data Array 读取数据 ******
+  s0_valid := io.ftqReq.req.valid
+  s0_flush := io.ftqReq.redirect.valid
+  val s0_vaddr = io.ftqReq.req.bits.startPC
+  s0_fire := s0_valid && s1_ready && !s0_flush
+
+  // 请求
+  io.ftqReq.req.ready := s1_ready 
+  io.toIfu.icacheReady := s1_ready
+  
+  // ******* s1: 标签比较阶段，和传递过来的物理地址比较 *******
+  val s1_valid = cacheConfig.generatePipeControl(s0_fire,s1_fire, s1_flush, s0_flush)
+  s1_flush := io.ftqReq.redirect.valid
+  val s1_vaddr = RegEnable(s0_vaddr,0.U.asTypeOf(s0_vaddr),s0_fire)
+
+  val s1_tag_hit = Wire(Vec(cacheConfig.numWays, Bool()))
+  val s1_hit = s1_tag_hit.reduce(_||_)
+
+
+  val s1_row = row(s1_vaddr)
+
+  val s1_data = Wire(Vec(cacheConfig.numWays, UInt(wordBits.W)))
+
+
+  s1_fire  := s1_valid && s2_ready && !s1_flush
+  s1_ready := s2_ready || !s1_valid 
+
+  
+  // ******* s2: 数据输出阶段 *******
+  val s2_bypass_en = WireInit(false.B)
+  val s2_valid = cacheConfig.generatePipeControl(s1_fire, s2_fire, s2_flush, s1_flush)
+  s2_flush := io.ftqReq.redirect.valid
+  val s2_hit   = RegEnable(s1_hit,false.B,s1_fire)
+  val s2_data  = RegEnable(s1_data,0.U.asTypeOf(s1_data),s1_fire)
+  val s2_vaddr = RegEnable(s1_vaddr,0.U.asTypeOf(s1_vaddr),s1_fire)
+
+
+  val refill_done = io.mem.resp.valid && io.mem.resp.bits.last
+
+  // 命中了，就直接fire了 ，或者refill 完成了
+  // 很明显，这样的话 s2在refill的时候就是一个阻塞的状态
+  // 需要ifu 那边能够接受到icache 返回的数据,要不然就不发送
+  s2_fire  := s2_valid && (s2_hit || (!s2_hit && (refill_done || s2_bypass_en ))) && !s2_flush
+  s2_ready := ((s2_hit || !s2_hit && (refill_done || s2_bypass_en)) && !io.icacheStop) || !s2_valid 
+
+
+  // ========== 缓存存储 ==========
+  // Tag 数组：按set排布，每个set有numWays个tag
+  val tagArray = SyncReadMem(numSets, Vec(numWays, UInt(tagBits.W)))
+  val tagRdata = tagArray.read(s0_vaddr(untagBits-1, offsetBits), s0_fire)
+  
+  // Valid bit 数组：标记缓存块是否有效
+  val vbArray = RegInit(0.U((numSets * numWays).W))
+  
+  // ========== 重填逻辑 ==========
+  val invalidated = Reg(Bool())
+  val refill_valid = RegInit(false.B)
+  val refill_fire = io.mem.req.fire
+  val refill_cnt = RegInit(0.U(log2Ceil(refillCycles).W))
+
+  val s2_miss = s2_valid && !s2_hit && !RegNext(refill_valid)
+  
+  // 在s2时有效，锁存refill_paddr
+  // ifu 传递过来的物理地址
+  // val refillPaddr = RegEnable(io.fromIfu.s1_paddr, s1_valid && !(refillValid || s2_miss))
+  val refill_vaddr = s2_vaddr
+  val refill_tag = refill_vaddr(tagBits + untagBits - 1, untagBits)
+  val refill_idx = refill_vaddr(untagBits - 1, offsetBits)
+  val refill_one_beat = io.mem.resp.valid // mem 返回对应的请求
+
+  
+  // 握手的时候+1 
+  refill_cnt := Mux(refill_one_beat,refill_cnt + 1.U , refill_cnt)
+  
+ 
+  // 重填计数和完成信号
+  
+  // 替换策略：通过LFSR选择替换的way
+  val replWay = if (isDM) 0.U else LFSR(16, refill_fire)(log2Ceil(numWays)-1, 0)
+
+  dontTouch(replWay)
+  
+  // ========== 标签比较逻辑 ==========
+  // 当最后一个beat写入完成后，更新tag_array
+  when (refill_done) {
+    tagArray.write(refill_idx, VecInit(Seq.fill(numWays)(refill_tag)), 
+                   Seq.tabulate(numWays)(replWay === _.U))
+  }
+  
+  // 更新valid bit数组
+  when (refill_one_beat) {
+    vbArray := vbArray.bitSet(Cat(replWay, refill_idx), refill_done && !invalidated)
+  }
+  
+  // 缓存失效处理
+  // when (io.invalidate) {
+    // vbArray := 0.U
+    // invalidated := true.B
+  // }
+  // 
+
+  // s1阶段标签比较,是否命中
+  // 检查当前s1请求是否与正在进行的refill匹配
+  val s1_idx = s1_vaddr(untagBits-1, offsetBits)
+  val s1_tag = s1_vaddr(ssParams.vaddrBitsExtended-1, untagBits)
+
+  val refill_match = s2_valid  && !s2_hit &&  (refill_idx === s1_idx) && (refill_tag === s1_tag)
+
+
+  // 如果有两个连续的读 ， 且第一个miss 了 ， 就需要去bypass了 , 要不然接受到的是旧的数据
+  s2_bypass_en := RegEnable(refill_match,false.B,s1_fire)
+
+  
+  for (i <- 0 until numWays) {
+    // 修复索引位宽问题：确保索引位宽足够
+    val vb_idx = Cat(i.U(log2Ceil(numWays).W), s1_idx)
+    val s1_vb = vbArray(vb_idx)
+    val tag = tagRdata(i)
+    val normal_hit = s1_vb && tag === s1_tag
+    
+    s1_tag_hit(i) := normal_hit 
+  }
+  
+  // 确保最多只有一路命中
+  assert(PopCount(s1_tag_hit) <= 1.U || !s1_valid)
+  
+  // ========== 数据数组 ==========
+  val ramDepth = numSets * refillCycles
+  
+  // 根据bank数量选择不同的实现
+    // 单体实现
+    // 一次8字节的写入
+    // 需要写 refillCycles周期
+    // val dataArray = SyncReadMem(ramDepth, Vec(numWays, UInt(wordBits.W)))
+    val dataArray = SyncReadMem(ramDepth, Vec(numWays, UInt(wordBits.W)))
+    
+
+    val refill_row = row(refill_vaddr)  // 真正需要的行
+
+
+    val s0_ren = s0_fire // 握手的时候读取
+    val wen = refill_one_beat && !invalidated
+
+    dontTouch(wen)
+    
+
+    val mem_idx = Mux(refill_one_beat, 
+                      (refill_idx << log2Ceil(refillCycles)) | refill_cnt, 
+                      row(s0_vaddr))
+    
+    val wmask = UIntToOH(replWay)(numWays-1, 0).asBools
+    
+    // TODO: 目前在refill 结束的时候才认为是握手，理论上是不是在接受到需要的数据的时候就可以握手了
+    // 写入数据
+    when (wen) {
+      // 将64位数据扩展到wordBits位
+      val expandedData = if (wordBits == 64) io.mem.resp.bits.data 
+                        else Cat(io.mem.resp.bits.data, io.mem.resp.bits.data)
+      dataArray.write(mem_idx, VecInit(Seq.fill(numWays) { expandedData }), wmask)
+    }
+
+    // 暂存下来需要refill的数据
+    val refill_data = DataHoldBypass(io.mem.resp.bits.data,refill_one_beat && refill_row === mem_idx)
+
+    // 把s1 对应的也存下来 ， 需要bypass的
+    val refill_bypass_data = DataHoldBypass(io.mem.resp.bits.data,refill_one_beat && s1_row === mem_idx)
+
+
+
+
+    // 保持并寄存,s1_data 是整行的数据 ，包括很多个way
+    s1_data := DataHoldBypass(dataArray.read(mem_idx, s0_ren),RegNext(s0_ren))
+
+
+  // ========== s2阶段：数据输出 ==========
+  val s2_tag_hit = RegEnable(s1_tag_hit,0.U.asTypeOf(s1_tag_hit),s1_fire)
+  val s2_hit_way = OHToUInt(s2_tag_hit)
+  val s2_way_mux = Mux1H(s2_tag_hit, s2_data) // 选择一行
+  
+  // 检查s2阶段是否是refill期间的hit
+  val s2_refill_match = RegEnable(refill_match, false.B, s1_fire)
+  
+  // 保护关键信号不被优化
+  dontTouch(s2_hit)
+  dontTouch(s2_way_mux)
+  dontTouch(refill_data)
+  dontTouch(s2_tag_hit)
+  dontTouch(io.mem.resp.bits.data)
+  dontTouch(s1_data)
+  dontTouch(refill_row)
+  dontTouch(mem_idx)
+  dontTouch(s2_bypass_en)
+  
+  // 输出响应
+  // toIfu 是单向的,只有握手了才拉高valid信号
+  // 如果是refill期间的hit，使用refill数据；否则使用正常的缓存数据或refill数据
+  io.toIfu.icacheResp.bits.data := Mux(s2_hit && !s2_refill_match, s2_way_mux, 
+                                   Mux(s2_bypass_en,refill_bypass_data,refill_data))
+
+  io.toIfu.icacheResp.bits.ae := false.B
+  io.toIfu.icacheResp.bits.replay := false.B
+  io.toIfu.icacheResp.valid := s2_fire && !io.icacheStop
+  
+
+  // ========== 内存接口 ==========
+  // 发现s2_miss，向内存发起请求
+  io.mem.req <> DontCare
+  io.mem.req.valid :=  !s2_bypass_en  &&  s2_miss && !refill_valid
+  io.mem.req.bits.addr := (refill_vaddr >> offsetBits) << offsetBits
+  io.mem.req.bits.size := log2Ceil(blockSize).U
+
+  dontTouch(io.mem.req.ready)
+
+  io.mem.resp.ready := true.B
+  
+  // 性能计数器
+  io.perf.acquire := io.mem.req.fire
+  
+  // ========== 重填状态控制 ==========
+  // 用来控制发送请求的
+
+  when (!refill_valid) { invalidated := false.B }
+  when (refill_fire) { refill_valid := true.B }
+  when (refill_done) { refill_valid := false.B }
+}
+
+/**
+ * ICache 包装器 - 适配 Frontend 接口
+ * 
+ * 将 Frontend 的简单接口转换为 ICache 的 BOOM 风格接口
+ */
+class ICacheWrapper(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters) extends SSModule {
+  val io = IO(new Bundle {
+    // Frontend 侧接口
+    val ftqReq = Flipped(Decoupled(new ICacheReq))
+    
+    // 内存侧接口
+    val mem = new MemIO()
+   
+  })
+  
+  val cache = Module(new ICache(cacheConfig))
+
+  cache.io.ftqReq <> io.ftqReq
+  
+  // 连接内存接口
+  cache.io.mem <> io.mem
+}

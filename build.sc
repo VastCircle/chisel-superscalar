@@ -1,0 +1,183 @@
+/***************************************************************************************
+* Chisel Superscalar Processor - Mill Build Configuration
+***************************************************************************************/
+
+import mill._
+import mill.scalalib._
+
+// Scala 和 Chisel 版本
+val scalaV = "2.13.14"
+val chiselV = "7.0.0"
+
+// Difftest 模块
+object difftest extends ScalaModule {
+  def scalaVersion = "2.13.14"
+  def millSourcePath = os.pwd / "difftest"
+  
+  def scalacPluginIvyDeps = Agg(ivy"org.chipsalliance:::chisel-plugin:7.0.0")
+  def scalacOptions = Seq("-Ymacro-annotations", "-language:reflectiveCalls")
+  def ivyDeps = Agg(ivy"org.chipsalliance::chisel:7.0.0")
+}
+
+// RocketChip 依赖：Macros
+object macros extends ScalaModule {
+  def scalaVersion = scalaV
+  def millSourcePath = os.pwd / "generators" / "rocket-chip" / "macros"
+  
+  def scalacPluginIvyDeps = Agg(ivy"org.chipsalliance:::chisel-plugin:6.7.0")
+  def scalacOptions = Seq("-language:reflectiveCalls", "-Ymacro-annotations")
+  def ivyDeps = Agg(
+    ivy"org.chipsalliance::chisel:6.7.0",
+    ivy"org.scala-lang:scala-reflect:$scalaV"
+  )
+}
+
+// RocketChip 依赖：CDE (Configuration)
+object cde extends ScalaModule {
+  def scalaVersion = scalaV
+  def millSourcePath = os.pwd / "generators" / "rocket-chip" / "dependencies" / "cde" / "cde"
+  
+  def scalacOptions = Seq("-language:reflectiveCalls")
+  def ivyDeps = Agg(
+    ivy"org.scala-lang:scala-reflect:$scalaV"
+  )
+  
+  def artifactName = "cde"
+}
+
+// RocketChip 依赖：Hardfloat  
+object hardfloat extends ScalaModule {
+  def scalaVersion = scalaV
+  def millSourcePath = os.pwd / "generators" / "rocket-chip" / "dependencies" / "hardfloat" / "hardfloat"
+  
+  def scalacPluginIvyDeps = Agg(ivy"org.chipsalliance:::chisel-plugin:6.7.0")
+  def scalacOptions = Seq("-language:reflectiveCalls", "-Ymacro-annotations")
+  def ivyDeps = Agg(
+    ivy"org.chipsalliance::chisel:6.7.0"
+  )
+  
+  def artifactName = "hardfloat"
+}
+
+// RocketChip 依赖：Diplomacy
+object diplomacy extends ScalaModule {
+  def scalaVersion = scalaV
+  def millSourcePath = os.pwd / "generators" / "rocket-chip" / "dependencies" / "diplomacy" / "diplomacy"
+  
+  def moduleDeps = Seq(cde)
+  
+  def scalacPluginIvyDeps = Agg(ivy"org.chipsalliance:::chisel-plugin:6.7.0")
+  def scalacOptions = Seq("-language:reflectiveCalls", "-Ymacro-annotations")
+  def ivyDeps = Agg(
+    ivy"org.chipsalliance::chisel:6.7.0",
+    ivy"org.scala-lang:scala-reflect:$scalaV"
+  )
+  
+  def artifactName = "diplomacy"
+}
+
+// RocketChip 主模块
+object rocketchip extends ScalaModule {
+  def scalaVersion = scalaV
+  def millSourcePath = os.pwd / "generators" / "rocket-chip"
+  
+  def moduleDeps = Seq(macros, cde, hardfloat, diplomacy)
+  
+  def scalacPluginIvyDeps = Agg(ivy"org.chipsalliance:::chisel-plugin:6.7.0")
+  def scalacOptions = Seq(
+    "-language:reflectiveCalls",
+    "-deprecation",
+    "-feature",
+    "-Xcheckinit",
+    "-Ymacro-annotations"
+  )
+  
+  def ivyDeps = Agg(
+    ivy"org.chipsalliance::chisel:6.7.0",
+    ivy"org.json4s::json4s-jackson:4.0.5",
+    ivy"com.lihaoyi::mainargs:0.5.0"
+  )
+  
+  def sources = T.sources {
+    Seq(PathRef(millSourcePath / "src" / "main" / "scala"))
+  }
+  
+  def resources = T.sources {
+    Seq(PathRef(millSourcePath / "src" / "main" / "resources"))
+  }
+}
+
+object utility extends ScalaModule {
+  def scalaVersion = scalaV
+  def millSourcePath = os.pwd / "Utility"
+  def moduleDeps = Seq(rocketchip)
+  def scalacPluginIvyDeps = Agg(ivy"org.chipsalliance:::chisel-plugin:$chiselV")
+  def scalacOptions = Seq("-Ymacro-annotations", "-language:reflectiveCalls")
+  override def ivyDeps = super.ivyDeps() ++ Agg(
+    ivy"org.chipsalliance::chisel:$chiselV",
+    ivy"com.lihaoyi::sourcecode:0.4.2"
+  )
+  def sources = T.sources { Seq(PathRef(millSourcePath / "src" / "main" / "scala")) }
+
+  object test extends ScalaTests with TestModule.ScalaTest { override def ivyDeps = Agg(ivy"org.scalatest::scalatest:3.2.7") }
+
+}
+
+
+// 超标量处理器核心（依赖 difftest 和 rocketchip）
+object superscalar extends ScalaModule {
+  def scalaVersion = scalaV
+  def millSourcePath = os.pwd / "src"
+  
+  // 像 difftest 一样，直接在 moduleDeps 中添加依赖
+  def moduleDeps = Seq(difftest, rocketchip, utility)
+  
+  def scalacPluginIvyDeps = Agg(ivy"org.chipsalliance:::chisel-plugin:$chiselV")
+  def scalacOptions = Seq(
+    "-language:reflectiveCalls",
+    "-deprecation",
+    "-feature",
+    "-Xcheckinit",
+    "-Ymacro-annotations"
+  )
+  
+  def ivyDeps = Agg(
+    ivy"org.chipsalliance::chisel:$chiselV"
+  )
+  
+  def sources = T.sources {
+    Seq(PathRef(millSourcePath / "main" / "scala"))
+  }
+  
+  object test extends ScalaTests with TestModule.ScalaTest {
+    def ivyDeps = Agg(ivy"edu.berkeley.cs::chiseltest:6.0.0")
+    def sources = T.sources {
+      Seq(PathRef(superscalar.millSourcePath / "test" / "scala"))
+    }
+  }
+}
+
+// 便捷命令
+def compileAll() = T.command {
+  println("编译 RocketChip 依赖...")
+  macros.compile()
+  cde.compile()
+  hardfloat.compile()
+  diplomacy.compile()
+  println("编译 rocketchip...")
+  rocketchip.compile()
+  println("编译 difftest...")
+  difftest.compile()
+  println("编译 superscalar...")
+  superscalar.compile()
+  println("✓ 全部编译完成！现在可以在 superscalar 中使用 RocketChip 的类了")
+}
+
+def cleanAll() = T.command {
+  println("清理构建...")
+  os.remove.all(os.pwd / "out")
+  if (os.exists(os.pwd / "generated")) {
+    os.remove.all(os.pwd / "generated")
+  }
+  println("✓ 清理完成")
+}

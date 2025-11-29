@@ -1,0 +1,113 @@
+menu "Memory Configuration"
+
+menu "Memory organization"
+config MBASE
+  hex "Memory base address"
+  default 0x0 if ISA_x86
+  default 0x30000000 if YSYXSOC
+  default 0x80000000
+
+config MSIZE
+  hex "Memory size"
+  default 0x1000000 if YSYXSOC
+  default 0x8000000
+
+config SMBASE
+  hex "Sram Memory base address"
+  depends on YSYXSOC
+  default 0x0 if ISA_x86
+  default 0x0f000000
+
+config SMSIZE
+  depends on YSYXSOC
+  hex "Sram Memory size"
+  default 0x0100000
+
+config SDMBASE
+  depends on YSYXSOC
+  hex "Sdram Memory base address"
+  default 0x0 if ISA_x86
+  default 0xa0000000
+
+config SDMSIZE
+  depends on YSYXSOC
+  hex "Sdram Memory size"
+  default 0x02000000
+endmenu
+
+
+config PC_RESET_OFFSET
+  hex "Offset of reset vector from the base of memory"
+  default 0x100000 if ISA_x86
+  default 0
+
+config CACHE 
+  depends on YSYXSOC
+  bool "Cache enable"
+  default n
+
+
+menu "Cache Parameter"
+  depends on CACHE
+
+config CACHE_BSIZE_BITS
+  hex "Cache block size bit"
+  default 0x00000002
+
+config CACHE_BNUM_BITS
+  hex "Cache block number bit"
+  default 0x00000004
+
+choice 
+  prompt "Cache organization"
+  default ORG_DIRECT
+config ORG_DIRECT
+  bool "Direct Mapped Cache"
+config ORG_SET
+  bool "Set Associative Cache"
+config ORG_FULL
+  bool "Fully Associative Cache"
+endchoice
+
+config WAY_NUM_BITS
+  depends on ORG_SET 
+  hex "cache way num bit"
+  default 0x00000002
+
+
+choice
+  depends on !ORG_DIRECT
+  prompt "cache Replacement Algorithm"
+  default ALGO_LRU
+config ALGO_LRU    
+  bool "Least Recently Used"
+config ALGO_FIFO   
+  bool "First In, First Out"
+config ALGO_LFU    
+  bool "Least Frequently Used"
+config ALGO_Random 
+  bool "Random Replacement"
+endchoice
+
+
+endmenu
+
+
+choice
+  prompt "Physical memory definition"
+  default PMEM_GARRAY
+config PMEM_MALLOC
+  bool "Using malloc()"
+config PMEM_GARRAY
+  depends on !TARGET_AM
+  bool "Using global array"
+endchoice
+
+config MEM_RANDOM
+  depends on MODE_SYSTEM && !DIFFTEST && !TARGET_AM
+  bool "Initialize the memory with random values"
+  default y
+  help
+    This may help to find undefined behaviors.
+
+endmenu #MEMORY

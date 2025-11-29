@@ -30,4 +30,8 @@ obj_dir/
 # 其他
 *.log
 .cache
+out/
+project
+
+sim/build_frontend
 

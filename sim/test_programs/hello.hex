@@ -1,0 +1,36 @@
+# Simple test program - output "Hello" to UART
+# UART base address: 0x10000000
+
+# li t0, 0x10000000  # Load UART base address
+00001297
+00028293
+
+# li t1, 'H'         # Load 'H'
+04800313
+
+# sw t1, 0(t0)       # Write to UART
+0062a023
+
+# li t1, 'e'
+06500313
+0062a023
+
+# li t1, 'l'
+06c00313
+0062a023
+
+# li t1, 'l'
+06c00313
+0062a023
+
+# li t1, 'o'
+06f00313
+0062a023
+
+# li t1, '\n'
+00a00313
+0062a023
+
+# Infinite loop
+0000006f
+

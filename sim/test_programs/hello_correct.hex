@@ -1,0 +1,30 @@
+# Simple test program - output "Hi" to UART
+# UART base address: 0x10000000
+
+# lui t0, 0x10000  (load upper immediate)
+100002b7
+
+# Output 'H' (ASCII 72 = 0x48)
+# li t1, 72
+04800313
+
+# sw t1, 0(t0)
+0062a023
+
+# Output 'i' (ASCII 105 = 0x69)
+# li t1, 105
+06900313
+
+# sw t1, 0(t0)
+0062a023
+
+# Output newline (ASCII 10 = 0x0a)
+# li t1, 10
+00a00313
+
+# sw t1, 0(t0)
+0062a023
+
+# Infinite loop
+0000006f
+

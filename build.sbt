@@ -49,6 +49,25 @@ lazy val testSettings = Seq(
   )
 )
 
+// Difftest 项目
+lazy val difftest = (project in file("difftest"))
+  .settings(
+    name := "difftest",
+    scalaVersion := "2.13.14",
+    Compile / scalaSource := baseDirectory.value / "src" / "main" / "scala",
+    libraryDependencies ++= Seq(
+      "org.chipsalliance" %% "chisel" % "7.0.0"  // 使用稍旧但兼容的版本
+    ),
+    addCompilerPlugin("org.chipsalliance" % "chisel-plugin" % "7.0.0" cross CrossVersion.full),
+    scalacOptions ++= Seq(
+      "-language:reflectiveCalls",
+      "-deprecation",
+      "-feature",
+      "-Xcheckinit",
+      "-Ymacro-annotations"
+    )
+  )
+
 // 根项目
 lazy val superscalarRoot = (project in file("."))
   .settings(
@@ -57,10 +76,11 @@ lazy val superscalarRoot = (project in file("."))
   .settings(commonSettings)
   .settings(chisel6Settings)  // 使用 Chisel 6
   .settings(testSettings)
-  .aggregate(superscalar)
+  .aggregate(superscalar, difftest)
 
 // 超标量处理器核心
 lazy val superscalar = (project in file("src"))
+  .dependsOn(difftest)  // 依赖 difftest
   .settings(
     name := "superscalar-core",
     Compile / scalaSource := baseDirectory.value / "main" / "scala",

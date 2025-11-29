@@ -1,0 +1,10 @@
+[submodule "difftest"]
+	path = difftest
+	url = git@github.com:OpenXiangShan/difftest.git
+[submodule "generators/rocket-chip"]
+	path = generators/rocket-chip
+	url = git@github.com:chipsalliance/rocket-chip.git
+
+[submodule "Utility"]
+	path = Utility
+	url = git@github.com:OpenXiangShan/Utility.git

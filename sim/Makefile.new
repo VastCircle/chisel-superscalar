@@ -1,0 +1,108 @@
+# Makefile for Verilator simulation with SimDRAM and UART
+
+# 项目配置
+TOP_MODULE = SuperscalarCoreWithSimPeripherals
+VERILOG_FILE = ../generated/$(TOP_MODULE).sv
+BUILD_DIR = build
+OBJ_DIR = $(BUILD_DIR)/obj_dir
+SIM_NAME = simulation
+
+# Verilator 配置
+VERILATOR = verilator
+VERILATOR_FLAGS = \
+	--cc \
+	--exe \
+	--build \
+	--top-module $(TOP_MODULE) \
+	-O3 \
+	--x-assign fast \
+	--x-initial fast \
+	--noassert \
+	--trace \
+	--threads 4 \
+	-Wno-fatal \
+	-Wno-WIDTH \
+	-Wno-UNUSED \
+	-Wno-BLKSEQ \
+	-Wno-CASEINCOMPLETE
+
+# C++ 配置
+CXX = g++
+CXXFLAGS = -std=c++17 -O3 -Wall
+INCLUDES = -I$(OBJ_DIR) -I/usr/share/verilator/include
+
+# 源文件
+CSRC = \
+	csrc/sim_main_new.cpp \
+	csrc/simdram.cpp \
+	csrc/simuart.cpp
+
+# 目标
+.PHONY: all clean run help
+
+all: $(BUILD_DIR)/$(SIM_NAME)
+
+# 构建仿真器
+$(BUILD_DIR)/$(SIM_NAME): $(VERILOG_FILE) $(CSRC)
+	@echo "========================================"
+	@echo "构建 Verilator 仿真器..."
+	@echo "========================================"
+	@mkdir -p $(BUILD_DIR)
+	$(VERILATOR) $(VERILATOR_FLAGS) \
+		-CFLAGS "$(CXXFLAGS)" \
+		-Mdir $(OBJ_DIR) \
+		-o ../../$(SIM_NAME) \
+		$(VERILOG_FILE) \
+		$(CSRC)
+	@echo ""
+	@echo "✓ 构建完成: $(BUILD_DIR)/$(SIM_NAME)"
+	@echo ""
+
+# 运行仿真
+run: $(BUILD_DIR)/$(SIM_NAME)
+	@echo "运行仿真器..."
+	@cd $(BUILD_DIR) && ./$(SIM_NAME)
+
+# 运行仿真并启用波形
+wave: $(BUILD_DIR)/$(SIM_NAME)
+	@echo "运行仿真器（启用波形）..."
+	@cd $(BUILD_DIR) && ./$(SIM_NAME) -w
+
+# 运行仿真并加载程序
+run-prog: $(BUILD_DIR)/$(SIM_NAME)
+	@if [ -z "$(PROG)" ]; then \
+		echo "错误：请指定程序文件，例如: make run-prog PROG=test.bin"; \
+		exit 1; \
+	fi
+	@echo "运行仿真器（加载程序: $(PROG)）..."
+	@cd $(BUILD_DIR) && ./$(SIM_NAME) $(PROG)
+
+# 清理
+clean:
+	@echo "清理构建文件..."
+	@rm -rf $(BUILD_DIR)
+	@echo "✓ 清理完成"
+
+# 帮助信息
+help:
+	@echo "可用目标："
+	@echo "  all        - 构建仿真器（默认）"
+	@echo "  run        - 运行仿真器"
+	@echo "  wave       - 运行仿真器并启用波形跟踪"
+	@echo "  run-prog   - 运行仿真器并加载程序，例如: make run-prog PROG=test.bin"
+	@echo "  clean      - 清理构建文件"
+	@echo "  help       - 显示此帮助信息"
+	@echo ""
+	@echo "仿真器命令行选项："
+	@echo "  ./simulation [program] [-w] [-a addr]"
+	@echo "    program    - 要加载的程序文件（.bin 或 .hex）"
+	@echo "    -w         - 启用波形跟踪"
+	@echo "    -a addr    - 指定加载地址（默认 0x80000000）"
+	@echo ""
+	@echo "交互式命令（在仿真器中）："
+	@echo "  c [N]      - 运行 N 个周期"
+	@echo "  s [N]      - 单步执行 N 个周期"
+	@echo "  x ADDR [N] - 查看内存"
+	@echo "  load FILE  - 加载程序"
+	@echo "  q          - 退出"
+

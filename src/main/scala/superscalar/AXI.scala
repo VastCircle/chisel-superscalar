@@ -2,6 +2,9 @@ package superscalar
 
 import chisel3._
 import chisel3.util._
+// import superscalar.common.SuperscalarConfig
+import org.chipsalliance.cde.config.Parameters
+import superscalar.common._
 
 // AXI4-Lite 读地址通道
 class AXI4LiteAR(addrWidth: Int) extends Bundle {
@@ -61,38 +64,32 @@ class AXI4LiteMaster(addrWidth: Int = 64, dataWidth: Int = 64) extends Bundle {
 }
 
 // 简化的内存请求
-class MemReq(implicit val config: SuperscalarConfig) extends Bundle {
-  val valid = Bool()
-  val addr = UInt(config.xlen.W)
+class MemReq(implicit p: Parameters) extends SSBundle {
+  val addr = UInt(ssParams.xlen.W)
   val isWrite = Bool()
-  val writeData = UInt(config.xlen.W)
+  val writeData = UInt(ssParams.xlen.W)
   val size = UInt(3.W)  // 0=byte, 1=half, 2=word, 3=dword
 }
 
-class MemResp(implicit val config: SuperscalarConfig) extends Bundle {
-  val valid = Bool()
-  val data = UInt(config.xlen.W)
+class MemResp(implicit p: Parameters) extends SSBundle {
+  val data = UInt(ssParams.xlen.W)
   val error = Bool()
+  val last = Bool()
 }
 
 // 内存仲裁器：将指令和数据访问请求仲裁到统一的 AXI 接口
-class MemoryArbiter(implicit val config: SuperscalarConfig) extends Module {
+class MemoryArbiter(implicit p: Parameters) extends SSModule {
   val io = IO(new Bundle {
     // 指令内存请求（来自 Frontend）
-    val ireq = Flipped(Decoupled(new Bundle {
-      val addr = UInt(config.xlen.W)
-    }))
-    val iresp = Decoupled(new Bundle {
-      val data = Vec(config.fetchWidth, UInt(32.W))
-      val valid = Vec(config.fetchWidth, Bool())
-    })
+    val ireq = Flipped(Decoupled(new MemReq))
+    val iresp = Decoupled(new MemResp)
     
     // 数据内存请求（来自 Backend）
     val dreq = Flipped(Decoupled(new MemReq))
     val dresp = Decoupled(new MemResp)
     
     // AXI 接口
-    val axi = new AXI4LiteMaster(config.xlen, config.xlen)
+    val axi = new AXI4LiteMaster(ssParams.xlen, ssParams.xlen)
   })
   
   // 仲裁状态机
@@ -102,13 +99,12 @@ class MemoryArbiter(implicit val config: SuperscalarConfig) extends Module {
   // 默认输出
   io.ireq.ready := false.B
   io.iresp.valid := false.B
-  io.iresp.bits.data := VecInit(Seq.fill(config.fetchWidth)(0.U(32.W)))
-  io.iresp.bits.valid := VecInit(Seq.fill(config.fetchWidth)(false.B))
+  io.iresp.bits.data := 0.U
+  io.iresp.bits.error := false.B
   
   io.dreq.ready := false.B
   io.dresp.valid := false.B
   io.dresp.bits.data := 0.U
-  io.dresp.bits.valid := false.B
   io.dresp.bits.error := false.B
   
   io.axi.arvalid := false.B
@@ -121,12 +117,12 @@ class MemoryArbiter(implicit val config: SuperscalarConfig) extends Module {
   io.axi.aw.prot := 0.U
   io.axi.wvalid := false.B
   io.axi.w.data := 0.U
-  io.axi.w.strb := ((1L << (config.xlen/8)) - 1).U
+  io.axi.w.strb := ((1L << (ssParams.xlen/8)) - 1).U
   io.axi.bready := false.B
   
   // 保存请求
-  val savedAddr = RegInit(0.U(config.xlen.W))
-  val savedWriteData = RegInit(0.U(config.xlen.W))
+  val savedAddr = RegInit(0.U(ssParams.xlen.W))
+  val savedWriteData = RegInit(0.U(ssParams.xlen.W))
   val isInstrFetch = RegInit(false.B)
   
   switch(state) {
@@ -191,10 +187,7 @@ class MemoryArbiter(implicit val config: SuperscalarConfig) extends Module {
         io.axi.rready := true.B
         when(io.axi.rvalid) {
           // 简化：假设一次读取返回所有指令
-          for (i <- 0 until config.fetchWidth) {
-            io.iresp.bits.data(i) := io.axi.r.data((i+1)*32-1, i*32)
-            io.iresp.bits.valid(i) := true.B
-          }
+          io.iresp.bits.data := io.axi.r.data
           io.iresp.valid := true.B
           state := sIdle
         }
@@ -204,7 +197,6 @@ class MemoryArbiter(implicit val config: SuperscalarConfig) extends Module {
           io.axi.bready := true.B
           when(io.axi.bvalid) {
             io.dresp.valid := true.B
-            io.dresp.bits.valid := true.B
             io.dresp.bits.error := io.axi.b.resp =/= 0.U
             state := sIdle
           }
@@ -212,7 +204,6 @@ class MemoryArbiter(implicit val config: SuperscalarConfig) extends Module {
           io.axi.rready := true.B
           when(io.axi.rvalid) {
             io.dresp.valid := true.B
-            io.dresp.bits.valid := true.B
             io.dresp.bits.data := io.axi.r.data
             io.dresp.bits.error := io.axi.r.resp =/= 0.U
             state := sIdle
@@ -224,12 +215,12 @@ class MemoryArbiter(implicit val config: SuperscalarConfig) extends Module {
 }
 
 // 简单的 AXI 从设备 - 模拟内存
-class AXI4LiteMemory(memSize: Int = 128 * 1024)(implicit val config: SuperscalarConfig) extends Module {
+class AXI4LiteMemory(memSize: Int = 128 * 1024)(implicit p: Parameters) extends SSModule {
   val io = IO(new Bundle {
-    val axi = Flipped(new AXI4LiteMaster(config.xlen, config.xlen))
+    val axi = Flipped(new AXI4LiteMaster(ssParams.xlen, ssParams.xlen))
   })
   
-  val mem = SyncReadMem(memSize / (config.xlen/8), UInt(config.xlen.W))
+  val mem = SyncReadMem(memSize / (ssParams.xlen/8), UInt(ssParams.xlen.W))
   
   // 初始化一些指令
   val initData = Seq(
@@ -245,7 +236,7 @@ class AXI4LiteMemory(memSize: Int = 128 * 1024)(implicit val config: Superscalar
   
   // 读地址通道
   val arfire = io.axi.arvalid && io.axi.arready
-  val arAddr = RegInit(0.U(config.xlen.W))
+  val arAddr = RegInit(0.U(ssParams.xlen.W))
   when(arfire) {
     arAddr := io.axi.ar.addr
   }
@@ -253,10 +244,10 @@ class AXI4LiteMemory(memSize: Int = 128 * 1024)(implicit val config: Superscalar
   
   // 读数据通道
   val rvalid = RegInit(false.B)
-  val rdata = RegInit(0.U(config.xlen.W))
-  
+  val rdata = RegInit(0.U(ssParams.xlen.W))
+
   when(arfire) {
-    val addr = io.axi.ar.addr >> log2Ceil(config.xlen/8)
+    val addr = io.axi.ar.addr >> log2Ceil(ssParams.xlen/8)
     val readData = mem.read(addr)
     rdata := readData
     rvalid := true.B
@@ -270,7 +261,7 @@ class AXI4LiteMemory(memSize: Int = 128 * 1024)(implicit val config: Superscalar
   
   // 写地址通道
   val awfire = io.axi.awvalid && io.axi.awready
-  val awAddr = RegInit(0.U(config.xlen.W))
+  val awAddr = RegInit(0.U(ssParams.xlen.W))
   when(awfire) {
     awAddr := io.axi.aw.addr
   }
@@ -279,7 +270,7 @@ class AXI4LiteMemory(memSize: Int = 128 * 1024)(implicit val config: Superscalar
   // 写数据通道
   val wfire = io.axi.wvalid && io.axi.wready
   when(wfire && awfire) {
-    val addr = io.axi.aw.addr >> log2Ceil(config.xlen/8)
+    val addr = io.axi.aw.addr >> log2Ceil(ssParams.xlen/8)
     mem.write(addr, io.axi.w.data)
   }
   io.axi.wready := io.axi.awvalid && (!io.axi.bvalid || io.axi.bready)
