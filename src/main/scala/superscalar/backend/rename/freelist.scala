@@ -1,0 +1,192 @@
+package superscalar.backend.rename
+
+import chisel3._
+import chisel3.util._
+import superscalar.common._
+import utility.HasCircularQueuePtrHelper
+import chisel3.util.log2Ceil
+import utility.{CircularShift, ParallelPriorityEncoder}
+import utility.CircularQueuePtr
+import org.chipsalliance.cde.config.Parameters
+
+// 
+class FreeListReq()(implicit p: Parameters) extends SSBundle {
+    val ldst = UInt(ssParams.lregSz.W)
+}
+
+class FreeListResp()(implicit p: Parameters) extends SSBundle {
+    val pdst = UInt(ssParams.pregSz.W)
+}
+
+class FreeListPtr(entries: Int) extends CircularQueuePtr[FreeListPtr](
+      entries
+    ) {
+  def this()(implicit p: Parameters) = this(p(SSCoreParamsKey).pregSz)
+}
+
+object FreeListPtr {
+  def apply(f: Bool, v: UInt)(implicit p: Parameters): FreeListPtr = {
+    val ptr = Wire(new FreeListPtr)
+    ptr.flag  := f
+    ptr.value := v
+    ptr
+  }
+  def inverse(ptr: FreeListPtr)(implicit p: Parameters): FreeListPtr =
+    apply(!ptr.flag, ptr.value)
+}
+
+
+// freelist 是一个向量, 存储空闲的物理寄存器编号
+// 头指针用于分配，尾指针用于回收
+// freelist 应该是有ready 信号的 ， 需要保证能够申请
+// 还是设置单独指令的握手信号,比统一握手要快一点
+// 确保valid 确保valid 信号如果成功握手了，下一个cycle 就会拉低,这样不会重复分配
+// freeList没有准备好的情况,就是有valid 信号 ， 但是发现物理寄存器不够
+
+class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelper  {
+
+    val io = IO(Flipped(new toFreeListIO))
+    
+
+    val freeListSize = ssParams.numPregs - ssParams.numLregs
+
+    // 前numLreg 个已经分配出去了，freelist存储剩余的物理寄存器
+    val freeList = RegInit(VecInit(Seq.tabulate(freeListSize)( i => (i + ssParams.numLregs).U(log2Ceil(ssParams.numPregs).W) )))
+    
+    // 头指针：用于分配物理寄存器（读取）
+    val headPtr = RegInit(FreeListPtr(false.B, 0.U)) 
+    // 头指针的独热码
+    val headPtrOH = RegInit(1.U(freeListSize.W))
+    // 架构头指针：用于异常恢复
+    val archHeadPtr = RegInit(FreeListPtr(false.B, 0.U))
+    
+    val headPtrOHShift = CircularShift(headPtrOH)
+    // may shift [0, RenameWidth] steps
+    // 生成renameWidth+1个独热码，对应不同的分配数量
+    // +1是因为可能一个都不分配(0)到全部分配(renameWidth)
+    val headPtrOHVec = VecInit.tabulate(ssParams.renameWidth + 1)(headPtrOHShift.left)
+
+    // 尾指针：用于回收物理寄存器（写入）
+    val tailPtr = RegInit(FreeListPtr(true.B, 0.U)) // 上一周期的尾指针,要让它比head快一轮,要不然就是空的
+    
+    // Redirect support
+    val redirect_reg = RegNext(RegNext(io.redirect))
+    val redirectedHeadPtr = Wire(new FreeListPtr)
+    val redirectedHeadPtrOH = Wire(UInt(freeListSize.W))
+
+    
+    // // 当发生redirect时，恢复到架构头指针
+    // TODO:目前认为快照足够保存，直接恢复到快照的状态
+    // redirectedHeadPtr := archHeadPtr + PopCount(io.walkReq)
+    // redirectedHeadPtrOH := (archHeadPtr + PopCount(io.walkReq)).toOH
+    redirectedHeadPtr := archHeadPtr 
+    redirectedHeadPtrOH := (archHeadPtr).toOH
+
+    //
+    // 1. 回收已提交指令的旧物理寄存器 (free committed instructions' old_pdest)
+    //
+
+    // 回收旧的物理寄存器
+    // 提交的时候回收
+    val commit_valids = io.commit.map(_.valid)
+
+    for (i <- 0 until ssParams.commitWidth) {
+      val offset = if (i == 0) 0.U else PopCount(commit_valids.take(i))
+      val enqPtr = tailPtr + offset
+
+      // 将释放的物理寄存器写入freelist
+      when (commit_valids(i)) {
+        freeList(enqPtr.value) := io.commit(i).bits.pdst
+      }
+    }
+
+    // 更新尾指针
+    tailPtr := tailPtr + PopCount(commit_valids)
+
+    // 更新架构头指针
+    archHeadPtr := archHeadPtr + PopCount(commit_valids)
+
+
+    // 没有bypass 的情况，因为在valid的时候就没有考虑commit 新加入的物理寄存器
+    //
+    // 2. 为rename阶段的指令分配新的物理寄存器
+    //
+    // 空闲寄存器的数量
+    val freeRegCnt = Wire(UInt()) // 空闲寄存器数量
+    // 只有当空闲寄存器数量 >= RenameWidth时才能分配
+    // 使用RegNext以获得更好的时序
+    // io.canAllocate := RegNext(freeRegCnt >= ssParams.renameWidth.U, init = false.B)
+
+ // 请求物理寄存器
+    val phyRegCandidates = VecInit(headPtrOHVec.map(sel => Mux1H(sel, freeList)))
+    val allocateReq = io.req.map(_.valid)
+
+    // take(i) 就是返回前 i-1 个, PopCount 那就是前i - 1个有多少个valid
+    for(i <- 0 until ssParams.renameWidth) {
+      // 根据前面有多少个分配请求，选择对应的候选寄存器
+      io.resp(i).pdst := phyRegCandidates(PopCount(allocateReq.take(i)))
+    }   
+
+    //
+    // 3. 更新架构头指针（commit时）
+    //
+    // val doCommit = io.commitValid.reduce(_ || _)
+    // val numArchAllocate = PopCount(io.commitValid)
+    // val archHeadPtrNew = archHeadPtr + numArchAllocate
+    // val archHeadPtrNext = Mux(doCommit, archHeadPtrNew, archHeadPtr)
+    // archHeadPtr := archHeadPtrNext
+
+    //
+    // 4. 更新推测头指针（allocate时）
+    //
+    // val isWalkAlloc = io.walk && io.doAllocate
+    // val isNormalAlloc = io.canAllocate && io.doAllocate
+    // val isAllocate = isWalkAlloc || isNormalAlloc
+    // val numAllocate = Mux(io.walk, PopCount(io.walkReq), PopCount(io.allocateReq))
+
+
+    // TODO: 需不需要来一个大的ready ,现在这样没有办法体现是否是由于空闲寄存器不够导致的
+
+    val numAllocate = PopCount(allocateReq) // 这一个cycle 申请的数量
+
+    val req_fires = io.req.map(_.fire)
+
+    val headPtrAllocate = Mux(redirect_reg, redirectedHeadPtr, headPtr + PopCount(req_fires))
+    val headPtrOHAllocate = Mux(redirect_reg, redirectedHeadPtrOH, headPtrOHVec(PopCount(req_fires)))
+
+    // 请求ready
+    val req_readys = io.req.zipWithIndex.map{case (req,i) => req.valid && PopCount(io.req.take(i).map(_.valid)) <= freeRegCnt}
+
+    // io.req.map(_.ready := req_readys(_))
+    io.req.zipWithIndex.map{ case(req, index)=> req.ready := req_readys(index)}
+
+
+
+    // val headPtrNext = Mux(isAllocate, headPtrAllocate, headPtr)
+
+    
+    // 计算空闲寄存器数量
+    // 回滚的时候，释放rob 那边新分配的物理寄存器
+    // freeRegCnt := Mux(isWalkAlloc && !lastCycleRedirect, distanceBetween(tailPtr, headPtr) - PopCount(io.walkReq),
+    //               Mux(isNormalAlloc,                     distanceBetween(tailPtr, headPtr) - PopCount(io.allocateReq),
+    //                                                      distanceBetween(tailPtr, headPtr)))
+
+
+
+
+    // 减去握手的数量
+    // freeRegCnt := distanceBetween(tailPtr, headPtr) - PopCount(req_fires)
+    freeRegCnt := distanceBetween(tailPtr, headPtr) 
+
+    // 优先级: (1) exception and flushPipe; (2) walking; (3) mis-prediction; (4) normal dequeue
+    // val realDoAllocate = !io.redirect && isAllocate
+    // headPtr := Mux(realDoAllocate, headPtrAllocate, headPtr)
+    // headPtrOH := Mux(realDoAllocate, headPtrOHAllocate, headPtrOH)
+
+    headPtr := headPtrAllocate
+    headPtrOH := headPtrOHAllocate
+
+    // 调试：freelist应该总是满的（从架构角度）
+    // assert(!isFull(tailPtr, archHeadPtr), "FreeList should always be full from architectural perspective")
+}
+

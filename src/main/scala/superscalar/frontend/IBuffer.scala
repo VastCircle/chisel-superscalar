@@ -32,6 +32,7 @@ object IbufPtr {
  * 存储单条指令及其相关信息
  */
 class IBufEntry(implicit p: Parameters) extends SSBundle {
+  val valid = Bool()
   val inst = UInt(32.W)                           // 指令码
   val pc = UInt(ssParams.vaddrBitsExtended.W)             // 指令PC
   val ftqPtr = new FtqPtr                  // 来自FTQ的指针
@@ -141,6 +142,7 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
       when(should_write) {
         val write_idx = tail_ptr + enq_counts(i)
 
+        ibuffer(write_idx.value).valid := true.B 
         ibuffer(write_idx.value).inst := io.in.bits.insts(i)
         ibuffer(write_idx.value).pc := io.in.bits.pc(i)
         ibuffer(write_idx.value).ftqPtr := io.in.bits.ftqPtr
@@ -164,24 +166,32 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
   val out_valid_count = Mux(validEntries >= ssParams.decodeWidth.U,
                            ssParams.decodeWidth.U,
                            validEntries)
-  val can_deq = !empty && io.out.ibuf.ready && !flush
+  
+  val harazd = io.out.ibuf.map(i => i.valid && !i.ready).reduce(_ || _)
+
+  // 这个就需要做一下掩码了
+  val can_deq = !empty && !harazd && !flush
+
   val actual_deq_num = Mux(can_deq, out_valid_count, 0.U)
 
 
   // 读取指令到输出端口
+  // 可能会由于后端太强，前端跟不上
   for (i <- 0 until ssParams.decodeWidth) {
     val read_idx = head_ptr + i.U
-    val valid = i.U < out_valid_count && !empty
+    val valid = i.U < out_valid_count && !empty  // 有效的时候
 
     when(valid) {
-      io.out.ibuf.bits(i) := ibuffer(read_idx.value)
+      io.out.ibuf(i).bits:= ibuffer(read_idx.value)
     }.otherwise {
-      io.out.ibuf.bits(i) := 0.U.asTypeOf(new IBufEntry)
+      io.out.ibuf(i).bits := 0.U.asTypeOf(new IBufEntry)
     }
+
+    io.out.ibuf(i).valid := !empty && !flush && out_valid_count > 0.U
+
   }
 
   // 出队握手
-  io.out.ibuf.valid := !empty && !flush && out_valid_count > 0.U
 
   // ========== 指针更新 ==========
   val do_enq = can_enq && actual_enq_num > 0.U

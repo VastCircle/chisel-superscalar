@@ -35,18 +35,6 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
     val initPC = Input(UInt(ssParams.vaddrBitsExtended.W))
     val start = Input(Bool())
     
-    // 调试接口
-    val debug = Output(new Bundle {
-      val ftqStats = new Bundle {
-        val numValid = UInt(log2Ceil(ssParams.ftqSize + 1).W)
-        val bpuPtr = new FtqPtr
-        val ifuPtr = new FtqPtr
-      }
-      val ifuStats = new Bundle {
-        val fetchCount = UInt(32.W)
-        val cacheHits = UInt(32.W)
-      }
-    })
   })
   
   // ========== 实例化模块 ==========
@@ -62,9 +50,6 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
   bpu.io.initPC := io.initPC
   bpu.io.start := io.start
   bpu.io.fromFtq <> ftq.io.toBpu
-
-
-
 
   // 目前就先直接传输了
   
@@ -103,13 +88,7 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
   
   // ========== 调试输出 ==========
   
-  
-  io.debug.ftqStats.numValid := ftq.io.debug.numValid
-  io.debug.ftqStats.bpuPtr := ftq.io.debug.bpuPtr
-  io.debug.ftqStats.ifuPtr := ftq.io.debug.ifuPtr
-  
-  io.debug.ifuStats.fetchCount := ifu.io.debug.fetchCount
-  io.debug.ifuStats.cacheHits := ifu.io.debug.cacheHits
+ 
 
 }
 

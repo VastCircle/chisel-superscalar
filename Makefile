@@ -55,6 +55,21 @@ test-core:
 format:
 	$(SBT) scalafmtAll
 
+# ===== Difftest Integration =====
+
+# Generate SimTop Verilog for Difftest
+sim-verilog:
+	mill superscalar.runMain top.GenerateSimTop --target-dir build
+
+# Build Difftest simulator with Verilator
+emu: sim-verilog
+	@$(MAKE) -C difftest emu \
+		WITH_CHISELDB=0 \
+		WITH_CONSTANTIN=0 \
+		BUILD_DIR=$(PWD)/build \
+		SIM_TOP_V=$(PWD)/build/SimTop.sv \
+		NUM_CORES=1
+
 # 显示帮助信息
 help:
 	@echo "可用的 Make 目标："
@@ -70,6 +85,10 @@ help:
 	@echo "  make sim           - 生成 Verilog 并编译仿真器"
 	@echo "  make sim-run       - 编译并运行仿真器"
 	@echo "  make sim-clean     - 清理仿真文件"
+	@echo ""
+	@echo "Difftest 集成："
+	@echo "  make sim-verilog   - 生成 SimTop Verilog"
+	@echo "  make emu           - 构建 Difftest 仿真器"
 	@echo ""
 	@echo "清理："
 	@echo "  make clean         - 清理 Chisel 构建文件"

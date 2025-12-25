@@ -1,0 +1,47 @@
+[*]
+[*] GTKWave Analyzer v3.3.103 (w)1999-2019 BSI
+[*] Thu Dec 25 10:15:41 2025
+[*]
+[dumpfile] "/home/wzy/project/chisel-superscalar/build/2025-12-25-18-11-29.vcd"
+[dumpfile_mtime] "Thu Dec 25 10:11:47 2025"
+[dumpfile_size] 4598133555
+[savefile] "/home/wzy/project/chisel-superscalar/wave.gtkw"
+[timestart] 556
+[size] 2560 1378
+[pos] -51 -51
+*-4.000000 599 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+[treeopen] TOP.
+[treeopen] TOP.SimTop.
+[treeopen] TOP.SimTop.cpu.
+[sst_width] 549
+[signals_width] 560
+[sst_expanded] 1
+[sst_vpaned_height] 419
+@22
+TOP.SimTop.difftest_exit[63:0]
+TOP.SimTop.cpu.simplebus_req_bits_addr[31:0]
+TOP.SimTop.cpu.simplebus_req_bits_cmd[3:0]
+TOP.SimTop.cpu.simplebus_req_bits_wdata[63:0]
+@28
+TOP.SimTop.cpu.simplebus_req_bits_size[2:0]
+TOP.SimTop.cpu.simplebus_req_ready
+TOP.SimTop.cpu.simplebus_req_valid
+@200
+-
+@28
+TOP.SimTop.cpu.simplebus_resp_ready
+TOP.SimTop.cpu.simplebus_resp_valid
+@22
+TOP.SimTop.cpu.simplebus_resp_bits_rdata[63:0]
+@200
+-
+@201
+-
+@200
+-
+-
+-
+-
+-
+[pattern_trace] 1
+[pattern_trace] 0

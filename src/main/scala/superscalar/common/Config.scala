@@ -4,6 +4,11 @@ import chisel3._
 import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
 import org.chipsalliance.cde.config.Field
+import superscalar.backend.issue._
+
+
+
+
 
 
 // 按照2byte 划分bank Width 
@@ -22,16 +27,58 @@ case class SSCoreParams(
   numALUs: Int = 2,            // ALU 数量
   numLSUs: Int = 1,            // Load/Store Unit 数量
   fetchWidth: Int = 4,         // 取指宽度
-  decodeWidth: Int = 4,        // 译码宽度
-  issueWidth: Int = 4,         // 发射宽度
-  commitWidth: Int = 4,        // 提交宽度
+  decodeWidth: Int = 2,        // 译码宽度
+  issueWidth: Int = 2,         // 发射宽度
+  commitWidth: Int = 2,        // 提交宽度
   ftqSize: Int = 16 ,           // FTQ 大小（解耦式前端）
   bankWidth: Int = 4,           // 每个set 的bank 宽度（默认等于 fetchWidth，一次取指有多少个bank）
   vaddrBitsExtended:Int = 40,   // 虚拟地址39 位 扩展一位数
   coreInstBytes: Int = 2,
   fetchBytes: Int = 8,
   IbufferSize:Int = 32,
+  renameWidth:Int = 2,
+  lregSz:Int = 32,
+  pregSz:Int = 64,
+  numLregs:Int = 32,
+  numPregs:Int = 96,
+  renameSnapshotNum:Int = 2,
+  dispatchWidth:Int = 2,
+  issueParams: Seq[IssueParams] = Seq(  // 发射队列的配置 ,内存 ，加减，乘除，浮点指令
+    IssueParams(issueWidth=1, numEntries=16, iqType=IQ_MEM, dispatchWidth=2, numReadPortsPerExu=2),  // MEM: 地址 + 数据
+    IssueParams(issueWidth=2, numEntries=16, iqType=IQ_ALU, dispatchWidth=2, numReadPortsPerExu=2),  // ALU: rs1 + rs2
+    IssueParams(issueWidth=1, numEntries=16, iqType=IQ_UNQ, dispatchWidth=2, isFp=true, numReadPortsPerExu=3)),  // FPU: rs1 + rs2 + rs3
+  robSize:Int = 32,
+  writebackWidth:Int = 2,
+
 )
+
+
+trait HasSuperScalarCoreParameter {
+  // General Parameter for NutShell
+  // val XLEN = if (Settings.get("IsRV32")) 32 else 64
+  val XLEN =  64
+  val HasMExtension = true
+  // val HasCExtension = Settings.get("EnableRVC")
+  val HasDiv = true
+  // val HasIcache = Settings.get("HasIcache")
+  // val HasDcache = Settings.get("HasDcache")
+  // val HasITLB = Settings.get("HasITLB")
+  // val HasDTLB = Settings.get("HasDTLB")
+  val AddrBits = 64 // AddrBits is used in some cases
+  // val VAddrBits = if (Settings.get("IsRV32")) 32 else 39 // VAddrBits is Virtual Memory addr bits
+  val VAddrBits = 39 // VAddrBits is Virtual Memory addr bits
+  val PAddrBits = 32 // PAddrBits is Phyical Memory addr bits
+  val AddrBytes = AddrBits / 8 // unused
+  val DataBits = XLEN
+  val DataBytes = DataBits / 8
+  // val EnableVirtualMemory = if (Settings.get("HasDTLB") && Settings.get("HasITLB")) true else false
+  val EnablePerfCnt = true
+  // Parameter for Argo's OoO backend
+  // val EnableMultiIssue = Settings.get("EnableMultiIssue")
+  // val EnableOutOfOrderExec = Settings.get("EnableOutOfOrderExec")
+  val EnableMultiCyclePredictor = false // false unless a customized condition branch predictor is included
+  val EnableOutOfOrderMemAccess = false // enable out of order mem access will improve OoO backend's performance
+}
 
 // // 配置参数
 // case class SuperscalarConfig(

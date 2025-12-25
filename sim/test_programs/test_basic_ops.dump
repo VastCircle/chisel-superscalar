@@ -1,0 +1,23 @@
+
+test_basic_ops.elf:     file format elf64-littleriscv
+
+
+Disassembly of section .text:
+
+0000000080000000 <_start>:
+    80000000:	00a00093          	li	ra,10
+    80000004:	01400113          	li	sp,20
+    80000008:	002081b3          	add	gp,ra,sp
+    8000000c:	00518213          	addi	tp,gp,5 # 80001845 <__global_pointer$+0x5>
+    80000010:	000802b7          	lui	t0,0x80
+    80000014:	0012829b          	addiw	t0,t0,1 # 80001 <_start-0x7ff7ffff>
+    80000018:	00c29293          	slli	t0,t0,0xc
+    8000001c:	0032b023          	sd	gp,0(t0)
+    80000020:	0042b423          	sd	tp,8(t0)
+    80000024:	0002b303          	ld	t1,0(t0)
+    80000028:	0082b383          	ld	t2,8(t0)
+    8000002c:	00730433          	add	s0,t1,t2
+    80000030:	403404b3          	sub	s1,s0,gp
+    80000034:	00000513          	li	a0,0
+    80000038:	05d00893          	li	a7,93
+    8000003c:	00000073          	ecall

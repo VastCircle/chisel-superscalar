@@ -7,6 +7,7 @@ import utility.DataHoldBypass
 import org.chipsalliance.cde.config.Parameters
 import chisel3.util.random._
 import superscalar.MemIO
+import bus.simplebus.SimpleBusCmd
 
 /**
  * ICache 配置参数 - 基于 BOOM 设计
@@ -315,6 +316,8 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   io.mem.req.valid :=  !s2_bypass_en  &&  s2_miss && !refill_valid
   io.mem.req.bits.addr := (refill_vaddr >> offsetBits) << offsetBits
   io.mem.req.bits.size := log2Ceil(blockSize).U
+
+  io.mem.req.bits.cmd := SimpleBusCmd.read
 
   dontTouch(io.mem.req.ready)
 

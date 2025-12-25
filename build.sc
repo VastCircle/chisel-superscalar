@@ -7,7 +7,8 @@ import mill.scalalib._
 
 // Scala 和 Chisel 版本
 val scalaV = "2.13.14"
-val chiselV = "7.0.0"
+// val chiselV = "7.3.0"  // 升级到 7.3.0 以匹配 difftest
+val chiselV = "7.0.0"  // 升级到 7.3.0 以匹配 difftest
 
 // Difftest 模块
 object difftest extends ScalaModule {

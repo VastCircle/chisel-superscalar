@@ -6,8 +6,7 @@ package superscalar
 package object common extends
   superscalar.common.constants.ScalarOpConstants with
   superscalar.common.constants.ExcCauseConstants with
-  superscalar.common.constants.RISCVConstants with
-  superscalar.common.constants.IQType
+  superscalar.common.constants.RISCVConstants 
 {
 
 }

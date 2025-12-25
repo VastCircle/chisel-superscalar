@@ -271,8 +271,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
     // 后端提交接口
     val fromBackend = Flipped(new BackendtoFrontendIO)
     
-    // ========== 调试接口 ==========
-    val debug = Output(new FtqDebugBundle)
+
 
   })
 
@@ -499,8 +498,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   dontTouch(s2_redirect)
   dontTouch(s3_redirect)
 
-  // BUG:后面需要FTQ的调试信息
-  io.debug := DontCare
+
 
 }
 

@@ -22,20 +22,18 @@ import superscalar.frontend.BranchDecode
 /**
  * Mixin for issue queue types
  */
-trait IQType
-{
-  val IQT_SZ  = 3
-  val IQT_INT = 1.U(IQT_SZ.W)
-  val IQT_MEM = 2.U(IQT_SZ.W)
-  val IQT_FP  = 4.U(IQT_SZ.W)
+// trait IQType
+// {
+//   val IQT_SZ  = 3
+//   val IQT_INT = 1.U(IQT_SZ.W)
+//   val IQT_MEM = 2.U(IQT_SZ.W)
+//   val IQT_FP  = 4.U(IQT_SZ.W)
 
-  val IQT_MFP = 6.U(IQT_SZ.W)
-}
+//   val IQT_MFP = 6.U(IQT_SZ.W)
+// }
 
 
-/**
- * Mixin for scalar operation constants
- */
+
 trait ScalarOpConstants
 {
   val X = BitPat("b?")
@@ -46,14 +44,16 @@ trait ScalarOpConstants
   // Extra Constants
 
   // Which branch predictor predicted us
-  val BSRC_SZ = 2
+  val BSRC_SZ = 3
   val BSRC_1 = 0.U(BSRC_SZ.W) // 1-cycle branch pred
   val BSRC_2 = 1.U(BSRC_SZ.W) // 2-cycle branch pred
   val BSRC_3 = 2.U(BSRC_SZ.W) // 3-cycle branch pred
-  val BSRC_C = 3.U(BSRC_SZ.W) // core branch resolution
+  val BSRC_4 = 3.U(BSRC_SZ.W) // 4-cycle branch pred
+  val BSRC_C = 4.U(BSRC_SZ.W) // core branch resolution
 
   //************************************
   // Control Signals
+
 
   // CFI types
   val CFI_SZ   = 3
@@ -68,20 +68,21 @@ trait ScalarOpConstants
   val PC_JALR  = 2.U(2.W)  // jump_reg_target
 
   // Branch Type
-  val BR_N   = 0.U(4.W)  // Next
-  val BR_NE  = 1.U(4.W)  // Branch on NotEqual
-  val BR_EQ  = 2.U(4.W)  // Branch on Equal
-  val BR_GE  = 3.U(4.W)  // Branch on Greater/Equal
-  val BR_GEU = 4.U(4.W)  // Branch on Greater/Equal Unsigned
-  val BR_LT  = 5.U(4.W)  // Branch on Less Than
-  val BR_LTU = 6.U(4.W)  // Branch on Less Than Unsigned
-  val BR_J   = 7.U(4.W)  // Jump
-  val BR_JR  = 8.U(4.W)  // Jump Register
+  val B_N   = 0.U(4.W)  // Next
+  val B_NE  = 1.U(4.W)  // Branch on NotEqual
+  val B_EQ  = 2.U(4.W)  // Branch on Equal
+  val B_GE  = 3.U(4.W)  // Branch on Greater/Equal
+  val B_GEU = 4.U(4.W)  // Branch on Greater/Equal Unsigned
+  val B_LT  = 5.U(4.W)  // Branch on Less Than
+  val B_LTU = 6.U(4.W)  // Branch on Less Than Unsigned
+  val B_J   = 7.U(4.W)  // Jump
+  val B_JR  = 8.U(4.W)  // Jump Register
 
   // RS1 Operand Select Signal
   val OP1_RS1 = 0.U(2.W) // Register Source #1
   val OP1_ZERO= 1.U(2.W)
   val OP1_PC  = 2.U(2.W)
+  val OP1_RS1SHL = 3.U(2.W)
   val OP1_X   = BitPat("b??")
 
   // RS2 Operand Select Signal
@@ -90,6 +91,8 @@ trait ScalarOpConstants
   val OP2_ZERO= 2.U(3.W) // constant 0
   val OP2_NEXT= 3.U(3.W) // constant 2/4 (for PC+2/4)
   val OP2_IMMC= 4.U(3.W) // for CSR imm found in RS1
+  val OP2_RS2OH = 5.U(3.W)
+  val OP2_IMMOH = 6.U(3.W)
   val OP2_X   = BitPat("b???")
 
   // Register File Write Enable Signal
@@ -114,180 +117,40 @@ trait ScalarOpConstants
   val IS_B   = 2.U(3.W)  // SB-Type (BR)
   val IS_U   = 3.U(3.W)  // U-Type  (LUI/AUIPC)
   val IS_J   = 4.U(3.W)  // UJ-Type (J/JAL)
-  val IS_X   = BitPat("b???")
+  val IS_SH  = 5.U(3.W)  // short-type (sign extend from pimm to get imm)
+  val IS_N   = 6.U(3.W)  // No immediate (zeros immediate)
+  val IS_F3  = 7.U(3.W)  // funct3
 
   // Decode Stage Control Signals
   val RT_FIX   = 0.U(2.W)
   val RT_FLT   = 1.U(2.W)
-  val RT_PAS   = 3.U(2.W) // pass-through (prs1 := lrs1, etc)
-  val RT_X     = 2.U(2.W) // not-a-register (but shouldn't get a busy-bit, etc.)
-                             // TODO rename RT_NAR
+  val RT_X     = 2.U(2.W) // not-a-register (prs1 = lrs1 special case)
+  val RT_ZERO  = 3.U(2.W)
 
-  // Micro-op opcodes
-  // TODO change micro-op opcodes into using enum
-  val UOPC_SZ = 7
-  val uopX    = BitPat.dontCare(UOPC_SZ)
-  val uopNOP  =  0.U(UOPC_SZ.W)
-  val uopLD   =  1.U(UOPC_SZ.W)
-  val uopSTA  =  2.U(UOPC_SZ.W)  // store address generation
-  val uopSTD  =  3.U(UOPC_SZ.W)  // store data generation
-  val uopLUI  =  4.U(UOPC_SZ.W)
 
-  val uopADDI =  5.U(UOPC_SZ.W)
-  val uopANDI =  6.U(UOPC_SZ.W)
-  val uopORI  =  7.U(UOPC_SZ.W)
-  val uopXORI =  8.U(UOPC_SZ.W)
-  val uopSLTI =  9.U(UOPC_SZ.W)
-  val uopSLTIU= 10.U(UOPC_SZ.W)
-  val uopSLLI = 11.U(UOPC_SZ.W)
-  val uopSRAI = 12.U(UOPC_SZ.W)
-  val uopSRLI = 13.U(UOPC_SZ.W)
+  // IQT type
+  val IQ_SZ  = 4
+  val IQ_MEM = 0
+  val IQ_UNQ = 1
+  val IQ_ALU = 2
+  val IQ_FP  = 3
 
-  val uopSLL  = 14.U(UOPC_SZ.W)
-  val uopADD  = 15.U(UOPC_SZ.W)
-  val uopSUB  = 16.U(UOPC_SZ.W)
-  val uopSLT  = 17.U(UOPC_SZ.W)
-  val uopSLTU = 18.U(UOPC_SZ.W)
-  val uopAND  = 19.U(UOPC_SZ.W)
-  val uopOR   = 20.U(UOPC_SZ.W)
-  val uopXOR  = 21.U(UOPC_SZ.W)
-  val uopSRA  = 22.U(UOPC_SZ.W)
-  val uopSRL  = 23.U(UOPC_SZ.W)
+  // Functional unit select
+  // bit mask, since a given execution pipeline may support multiple functional units
+  val FC_SZ  = 10
 
-  val uopBEQ  = 24.U(UOPC_SZ.W)
-  val uopBNE  = 25.U(UOPC_SZ.W)
-  val uopBGE  = 26.U(UOPC_SZ.W)
-  val uopBGEU = 27.U(UOPC_SZ.W)
-  val uopBLT  = 28.U(UOPC_SZ.W)
-  val uopBLTU = 29.U(UOPC_SZ.W)
-  val uopCSRRW= 30.U(UOPC_SZ.W)
-  val uopCSRRS= 31.U(UOPC_SZ.W)
-  val uopCSRRC= 32.U(UOPC_SZ.W)
-  val uopCSRRWI=33.U(UOPC_SZ.W)
-  val uopCSRRSI=34.U(UOPC_SZ.W)
-  val uopCSRRCI=35.U(UOPC_SZ.W)
+  val FC_ALU  = 0
+  val FC_AGEN = 1
+  val FC_DGEN = 2
+  val FC_MUL  = 3
+  val FC_DIV  = 4
+  val FC_CSR  = 5
+  val FC_FPU  = 6
+  val FC_FDV  = 7
+  val FC_I2F  = 8
+  val FC_F2I  = 9
 
-  val uopJ    = 36.U(UOPC_SZ.W)
-  val uopJAL  = 37.U(UOPC_SZ.W)
-  val uopJALR = 38.U(UOPC_SZ.W)
-  val uopAUIPC= 39.U(UOPC_SZ.W)
-
-//val uopSRET = 40.U(UOPC_SZ.W)
-  val uopCFLSH= 41.U(UOPC_SZ.W)
-  val uopFENCE= 42.U(UOPC_SZ.W)
-
-  val uopADDIW= 43.U(UOPC_SZ.W)
-  val uopADDW = 44.U(UOPC_SZ.W)
-  val uopSUBW = 45.U(UOPC_SZ.W)
-  val uopSLLIW= 46.U(UOPC_SZ.W)
-  val uopSLLW = 47.U(UOPC_SZ.W)
-  val uopSRAIW= 48.U(UOPC_SZ.W)
-  val uopSRAW = 49.U(UOPC_SZ.W)
-  val uopSRLIW= 50.U(UOPC_SZ.W)
-  val uopSRLW = 51.U(UOPC_SZ.W)
-  val uopMUL  = 52.U(UOPC_SZ.W)
-  val uopMULH = 53.U(UOPC_SZ.W)
-  val uopMULHU= 54.U(UOPC_SZ.W)
-  val uopMULHSU=55.U(UOPC_SZ.W)
-  val uopMULW = 56.U(UOPC_SZ.W)
-  val uopDIV  = 57.U(UOPC_SZ.W)
-  val uopDIVU = 58.U(UOPC_SZ.W)
-  val uopREM  = 59.U(UOPC_SZ.W)
-  val uopREMU = 60.U(UOPC_SZ.W)
-  val uopDIVW = 61.U(UOPC_SZ.W)
-  val uopDIVUW= 62.U(UOPC_SZ.W)
-  val uopREMW = 63.U(UOPC_SZ.W)
-  val uopREMUW= 64.U(UOPC_SZ.W)
-
-  val uopFENCEI    =  65.U(UOPC_SZ.W)
-  //               =  66.U(UOPC_SZ.W)
-  val uopAMO_AG    =  67.U(UOPC_SZ.W) // AMO-address gen (use normal STD for datagen)
-
-  val uopFMV_W_X   =  68.U(UOPC_SZ.W)
-  val uopFMV_D_X   =  69.U(UOPC_SZ.W)
-  val uopFMV_X_W   =  70.U(UOPC_SZ.W)
-  val uopFMV_X_D   =  71.U(UOPC_SZ.W)
-
-  val uopFSGNJ_S   =  72.U(UOPC_SZ.W)
-  val uopFSGNJ_D   =  73.U(UOPC_SZ.W)
-
-  val uopFCVT_S_D  =  74.U(UOPC_SZ.W)
-  val uopFCVT_D_S  =  75.U(UOPC_SZ.W)
-
-  val uopFCVT_S_X  =  76.U(UOPC_SZ.W)
-  val uopFCVT_D_X  =  77.U(UOPC_SZ.W)
-
-  val uopFCVT_X_S  =  78.U(UOPC_SZ.W)
-  val uopFCVT_X_D  =  79.U(UOPC_SZ.W)
-
-  val uopCMPR_S    =  80.U(UOPC_SZ.W)
-  val uopCMPR_D    =  81.U(UOPC_SZ.W)
-
-  val uopFCLASS_S  =  82.U(UOPC_SZ.W)
-  val uopFCLASS_D  =  83.U(UOPC_SZ.W)
-
-  val uopFMINMAX_S =  84.U(UOPC_SZ.W)
-  val uopFMINMAX_D =  85.U(UOPC_SZ.W)
-
-  //               =  86.U(UOPC_SZ.W)
-  val uopFADD_S    =  87.U(UOPC_SZ.W)
-  val uopFSUB_S    =  88.U(UOPC_SZ.W)
-  val uopFMUL_S    =  89.U(UOPC_SZ.W)
-  val uopFADD_D    =  90.U(UOPC_SZ.W)
-  val uopFSUB_D    =  91.U(UOPC_SZ.W)
-  val uopFMUL_D    =  92.U(UOPC_SZ.W)
-
-  val uopFMADD_S   =  93.U(UOPC_SZ.W)
-  val uopFMSUB_S   =  94.U(UOPC_SZ.W)
-  val uopFNMADD_S  =  95.U(UOPC_SZ.W)
-  val uopFNMSUB_S  =  96.U(UOPC_SZ.W)
-  val uopFMADD_D   =  97.U(UOPC_SZ.W)
-  val uopFMSUB_D   =  98.U(UOPC_SZ.W)
-  val uopFNMADD_D  =  99.U(UOPC_SZ.W)
-  val uopFNMSUB_D  = 100.U(UOPC_SZ.W)
-
-  val uopFDIV_S    = 101.U(UOPC_SZ.W)
-  val uopFDIV_D    = 102.U(UOPC_SZ.W)
-  val uopFSQRT_S   = 103.U(UOPC_SZ.W)
-  val uopFSQRT_D   = 104.U(UOPC_SZ.W)
-
-  val uopWFI       = 105.U(UOPC_SZ.W) // pass uop down the CSR pipeline
-  val uopERET      = 106.U(UOPC_SZ.W) // pass uop down the CSR pipeline, also is ERET
-  val uopSFENCE    = 107.U(UOPC_SZ.W)
-
-  val uopROCC      = 108.U(UOPC_SZ.W)
-
-  val uopMOV       = 109.U(UOPC_SZ.W) // conditional mov decoded from "add rd, x0, rs2"
-
-  // The Bubble Instruction (Machine generated NOP)
-  // Insert (XOR x0,x0,x0) which is different from software compiler
-  // generated NOPs which are (ADDI x0, x0, 0).
-  // Reasoning for this is to let visualizers and stat-trackers differentiate
-  // between software NOPs and machine-generated Bubbles in the pipeline.
-  val BUBBLE  = (0x4033).U(32.W)
-
-  // def NullMicroOp()(implicit p: Parameters): superscalar.common.constants.MicroOp = {
-  //   // val uop = Wire(new MicroOp)
-  //   // uop            := DontCare // Overridden in the following lines
-  //   // uop.uopc       := uopNOP // maybe not required, but helps on asserts that try to catch spurious behavior
-  //   // uop.bypassable := false.B
-  //   // uop.fp_val     := false.B
-  //   // uop.uses_stq   := false.B
-  //   // uop.uses_ldq   := false.B
-  //   // uop.pdst       := 0.U
-  //   // uop.dst_rtype  := RT_X
-
-  //   // val cs = Wire(new CtrlSignals())
-  //   // cs             := DontCare // Overridden in the following lines
-  //   // cs.br_type     := BR_N
-  //   // cs.csr_cmd     := freechips.rocketchip.rocket.CSR.N
-  //   // cs.is_load     := false.B
-  //   // cs.is_sta      := false.B
-  //   // cs.is_std      := false.B
-
-  //   // uop.ctrl := cs
-  //   // uop
-  // }
+  def NullMicroOp(implicit p: Parameters) = 0.U.asTypeOf(new superscalar.common.MicroOp)
 }
 
 /**

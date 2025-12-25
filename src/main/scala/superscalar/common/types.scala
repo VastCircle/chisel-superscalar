@@ -31,4 +31,4 @@ class SSBundle(implicit val p: Parameters) extends Bundle
 
 
 abstract class SSModule(implicit val p: Parameters) extends Module
-    with HasSSCoreParams
+    with HasSSCoreParams // with RequireAsyncReset  // Temporarily disabled for Difftest compatibility

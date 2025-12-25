@@ -1,0 +1,500 @@
+package superscalar.backend.rob
+
+
+import chisel3._
+import chisel3.util._
+import org.chipsalliance.cde.config.Parameters
+import superscalar.common._
+
+import superscalar.backend.BackendBundles._
+
+import utility._
+import difftest._
+
+// TODO: 目前rob 用 reg来实现
+
+
+class RobEntry(implicit p: Parameters) extends SSBundle {
+
+  val valid = Bool()     // 有效信号
+
+  val executed = Bool()  // 指令执行完成
+
+  val exception = Bool() // 异常信号
+
+  val ldst = UInt()     // 逻辑寄存器号
+  val pdst = UInt()     // 物理寄存器号
+  val old_pdest = UInt() // 旧的物理寄存器号,指令提交时需要释放
+
+  val pc = UInt(ssParams.vaddrBitsExtended.W) // 先用pc 做存储吧,其它的后面再说
+
+  // Difftest fields
+  val instr = UInt(32.W)          // Original instruction opcode
+  val isRVC = Bool()              // Is compressed instruction (16-bit)
+  val isMMIO = Bool()             // Is MMIO operation (skip difftest comparison)
+  val exceptionVec = UInt(32.W)  // Exception vector
+  val exceptionPC = UInt(64.W)   // PC for exception
+
+  // val ftq_ptr = new FTQPtr()  // 通过ftq表项和 offset 就可以直接寻址pc
+  // val ftq_offset = UInt(ssParams.fetchWidth.W)
+}
+
+// 1. 在 dispatch 时 塞入指令
+// 2. 在 commit 时释放指令
+// 3. 在分支预测错误时需要回滚
+class RobIO(implicit p: Parameters) extends SSBundle {
+
+  // dispatch 相关
+  val Fromdispatch = Flipped(Decoupled(Vec(ssParams.dispatchWidth, new MicroOp)))
+
+  // commit 相关
+  val commit = Output(Vec(ssParams.commitWidth, new RobEntry))
+
+
+}
+
+
+
+// Rob 指针
+class RobPtr(entries: Int) extends CircularQueuePtr[RobPtr](
+      entries
+    ) {
+  def this()(implicit p: Parameters) = this(p(SSCoreParamsKey).robSize)
+}
+
+object RobPtr {
+  def apply(f: Bool, v: UInt)(implicit p: Parameters): RobPtr = {
+    val ptr = Wire(new RobPtr)
+    ptr.flag  := f
+    ptr.value := v
+    ptr
+  }
+  def inverse(ptr: RobPtr)(implicit p: Parameters): RobPtr =
+    apply(!ptr.flag, ptr.value)
+}
+
+
+// TODO:目前先把rob的表项用寄存器来表示
+/**
+ * 重排序缓冲 (Rob)
+ * 管理指令的顺序提交和异常处理
+ */
+class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelper {
+
+  val robSize = ssParams.robSize
+
+  val io = IO(new Bundle {
+
+    val fromDispatch = Flipped(Vec(ssParams.dispatchWidth, Decoupled(new MicroOp))) 
+
+    // val rob_idxs     = Output(Vec(ssParams.dispatchWidth, UInt(ptrWidth.W))) 
+    val robptr = new RobPtr
+
+    // 提交信号输出
+    val commit = Output(Vec(ssParams.commitWidth, new CommitSignal))
+
+    // 调试和控制
+    // val stall = Input(Bool())
+
+    val flush  = Output(Bool())
+    val redirect_target = Output(UInt(ssParams.vaddrBitsExtended.W))
+
+    val wb_res = Flipped(Vec(ssParams.writebackWidth, Valid(new ExuOutputBundle)))
+
+    // Interface to read architectural register state through rename map
+    val archRegMap = Input(Vec(32, UInt(log2Ceil(ssParams.pregSz).W)))
+    
+    // Interface to read physical register file
+    val archRegRead = Vec(32, new Bundle {
+      val addr = Output(UInt(log2Ceil(ssParams.pregSz).W))
+      val data = Input(UInt(ssParams.xlen.W))
+    })
+
+  })
+
+
+  // ROB 存储堆 (使用 Reg 实现，FPGA 上通常映射为分布式 RAM)
+  val robMem = Reg(Vec(robSize, new RobEntry))
+
+  // enqPtr: 分配指针 (对应 Tail，新指令由此进入)
+  // deqPtr: 提交指针 (对应 Head，老指令由此离开)
+  val enqPtr = RegInit(RobPtr(false.B,0.U))
+  val deqPtr = RegInit(RobPtr(false.B,0.U))
+
+  // ========== Cycle and Instruction Counters ==========
+  // Cycle counter: counts every clock cycle
+  val cycleCnt = RegInit(0.U(64.W))
+  cycleCnt := cycleCnt + 1.U
+  
+  // Instruction counter: counts committed instructions (will be updated later)
+  val instrCnt = RegInit(0.U(64.W))
+
+
+  // 计算当前 ROB 中的条目数量
+  val validEntries = distanceBetween(enqPtr , deqPtr)
+
+  // 计算剩余空间
+  val freeEntries = robSize.U - validEntries
+
+  // dispatch 阶段
+  val canDispatch = (0 until ssParams.dispatchWidth).map{ i => freeEntries >= PopCount(io.fromDispatch.take(i).map(_.valid))}
+
+  io.fromDispatch.zipWithIndex.foreach {case (fromDispatch,i) => fromDispatch.ready := canDispatch(i)}
+
+  // 生成分配给当前指令的 ROB Index，供 Rename 阶段记录到 MapTable
+  // 有两种可能性的valid 信号 ，1种是已经分配到rob 了 ， 还有一种就是没有分配的rob的，该怎么去处理是个问题,可以根据valid 信号来处理,dispatch 处理好就行了
+  // 只要握手那边加入总的ready 信号，应该可以做到
+  io.robptr := enqPtr // 可以通过这个获取到 rob idx
+
+
+  // 这个valid 信号已经做好处理了,包括需要顺序的处理之类的
+
+  // ready 信号是依赖于valid信号的,
+
+
+    for (i <- 0 until ssParams.dispatchWidth) {
+
+      val offset = PopCount(io.fromDispatch.take(i).map(_.fire))
+
+      val idx = enqPtr + offset
+
+
+      val uop = io.fromDispatch(i).bits
+
+      
+      robMem(idx.value).valid     := true.B
+      robMem(idx.value).executed  := false.B // 刚分配，未执行
+      robMem(idx.value).exception := false.B
+      // robMem(idx).is_mispred := false.B
+      robMem(idx.value).pc        := uop.pc
+      robMem(idx.value).ldst      := uop.ldst
+      robMem(idx.value).pdst      := uop.pdst
+      robMem(idx.value).old_pdest := uop.old_pdest
+      
+      // Difftest fields
+      robMem(idx.value).instr     := uop.inst
+      robMem(idx.value).isRVC     := uop.inst(1,0) =/= 3.U  // RVC instructions have bits [1:0] != 2'b11
+      robMem(idx.value).isMMIO    := false.B  // TODO: Set based on memory address range
+      robMem(idx.value).exceptionVec := 0.U
+      robMem(idx.value).exceptionPC  := uop.pc
+    }
+
+    // 更新入队指针
+    enqPtr := enqPtr + PopCount(io.fromDispatch.map(_.fire))
+
+
+    for (w <- 0 until ssParams.writebackWidth) {
+      val wb = io.wb_res(w)
+      when (wb.valid) {
+
+        val idx = wb.bits.robIdx // 假设 ExuOutput 包含 robIdx
+        
+        // 标记执行完成
+        robMem(idx).executed := true.B
+        
+        // 如果发生异常，记录下来
+        when (wb.bits.exception) {
+          robMem(idx).exception := true.B
+          robMem(idx).exceptionVec := wb.bits.exceptionVec
+          // exceptionPC is already set during dispatch
+        }
+          // 如果是分支指令且预测失败 (假设 ExuOutput 有 redirect 标志)
+          // robMem(idx).is_mispred := wb.bits.redirect 
+        }
+      }
+
+
+      // 3.1 扫描逻辑: 从 deqPtr 开始，找出连续 N 个 "executed=true" 的指令
+      val canCommitVec = Wire(Vec(ssParams.commitWidth, Bool()))
+      // val commitMask   = Wire(Vec(ssParams.commitWidth, Bool()))
+
+      // 异常阻断逻辑: 如果某条指令发生异常，它自己可以被标记为"处理中"，但它后面的指令不能提交
+      // 这里简化为：一旦遇到异常，当周期只提交异常指令本身（或不提交，转入 Trap 状态机）
+      
+      for (i <- 0 until ssParams.commitWidth) {
+        val idx = deqPtr + i.U
+        // 检查: 1. 指针范围内有有效指令 2. 该指令已执行完 3. 之前没有遇到阻断
+        val entryExists = distanceBetween(deqPtr,enqPtr) < i.U // 简单的防溢出检查逻辑(实际需用 distance)
+        
+        // 基本提交条件: 这一项是 Valid 的 且 已执行完毕 (Executed)
+        canCommitVec(i) := entryExists && robMem(idx.value).valid && robMem(idx.value).executed
+      }
+
+
+      // 生成掩码: 必须连续提交，比如 (1, 1, 0, 1) -> (1, 1, 0, 0)
+      // 只要前面有一个不能提交，后面的都不能提交
+      // commitMask(0) := canCommitVec(0)
+      // for (i <- 1 until ssParams.commitWidth) {
+      //   commitMask(i) := canCommitVec(i) && commitMask(i-1)
+      // }
+
+  val commitMask = VecInit(canCommitVec.toSeq.scanLeft(true.B)(_ && _).tail)
+
+
+  // TODO: 需要修改的
+  io.commit <> DontCare
+
+  // 3.2 异常检测与 Flush
+  // 检查当前提交窗口内是否有异常。如果有，通常只提交到异常指令的前一条，
+  // 或者提交异常指令并触发 Flush。
+  val exceptionDetected = WireInit(false.B)
+  val flushTargetPC     = WireInit(0.U)
+
+  // 3.3 输出 Commit 信号 & 更新 ROB 状态
+  val commitCount = PopCount(commitMask)
+  
+  // Update instruction counter with number of committed instructions
+  instrCnt := instrCnt + commitCount
+
+  for (i <- 0 until ssParams.commitWidth) {
+    val idx = deqPtr + i.U
+    
+    // 输出给 Arch State / RCU
+    io.commit(i).valid     := commitMask(i)
+    io.commit(i).rfWen     := commitMask(i) && (robMem(idx.value).ldst =/= 0.U) // 写 0 寄存器无效
+    io.commit(i).oldPdest  := robMem(idx.value).old_pdest
+    io.commit(i).pdest     := robMem(idx.value).pdst // 有些设计需要这个释放 PRF
+    io.commit(i).exception := robMem(idx.value).exception
+    
+    // Additional commit fields
+    io.commit(i).robIdx    := idx.value
+    io.commit(i).pc        := robMem(idx.value).pc
+    io.commit(i).inst      := robMem(idx.value).instr
+    io.commit(i).ldest     := robMem(idx.value).ldst
+    io.commit(i).exceptionVec := robMem(idx.value).exceptionVec
+    
+    // Difftest fields
+    io.commit(i).isRVC     := robMem(idx.value).isRVC
+    io.commit(i).isMMIO    := robMem(idx.value).isMMIO
+    
+    // 简单的 Flush 逻辑示例:
+    // 如果当前这条指令要提交，且它有异常
+    when (commitMask(i) && robMem(idx.value).exception) {
+      exceptionDetected := true.B
+      flushTargetPC     := robMem(idx.value).pc // 或者是异常处理入口
+    }
+
+    // 提交后清除 ROB (可选，或者直接移动指针覆盖)
+    when (commitMask(i)) {
+      robMem(idx.value).valid := false.B
+    }
+  }
+
+  // 3.4 更新出队指针
+  // 如果发生异常，指针怎么移动取决于处理器设计（是全清空，还是只走到异常指令）
+  // 这里假设：正常提交，遇到异常则 Flush
+  
+  // when (exceptionDetected) {
+  //   // 异常发生：通常会清空整个 ROB (Reset logic) 或者重定向
+  //   // 这部分逻辑比较复杂，通常涉及全局复位信号
+  //   io.flush := true.B
+  //   io.redirect_target := flushTargetPC
+  //   // 复位指针 (Rollback)
+  //   enqPtr := 0.U
+  //   deqPtr := 0.U
+
+  // } .otherwise {
+
+  io.flush := false.B
+  io.redirect_target := 0.U
+  // 正常推进
+  deqPtr := deqPtr + commitCount
+
+  // }
+
+  // ========== Difftest Integration ==========
+  // Create DiffInstrCommit probes for each commit port
+  for (i <- 0 until ssParams.commitWidth) {
+    val diffInstrCommit = DifftestModule(new DiffInstrCommit)
+    diffInstrCommit.valid := io.commit(i).valid
+    diffInstrCommit.pc := io.commit(i).pc
+    diffInstrCommit.instr := io.commit(i).inst
+    diffInstrCommit.skip := io.commit(i).isMMIO
+    diffInstrCommit.isRVC := io.commit(i).isRVC
+    diffInstrCommit.rfwen := io.commit(i).rfWen
+    diffInstrCommit.wdest := io.commit(i).ldest
+    diffInstrCommit.wpdest := io.commit(i).pdest
+    diffInstrCommit.robIdx := io.commit(i).robIdx
+    
+    // Core ID and index for multi-core systems
+    diffInstrCommit.coreid := 0.U  // Single core system
+    diffInstrCommit.index := i.U   // Commit port index
+    
+    // Fields not currently used but required by interface
+    diffInstrCommit.fpwen := false.B
+    diffInstrCommit.vecwen := false.B
+    diffInstrCommit.v0wen := false.B
+    diffInstrCommit.otherwpdest := DontCare
+    diffInstrCommit.otherV0Wen := DontCare
+    diffInstrCommit.lqIdx := DontCare
+    diffInstrCommit.sqIdx := DontCare
+    diffInstrCommit.isLoad := false.B  // TODO: Set based on instruction type
+    diffInstrCommit.isStore := false.B  // TODO: Set based on instruction type
+    diffInstrCommit.nFused := 0.U
+    diffInstrCommit.special := 0.U
+  }
+
+  // ========== Architectural Register State Export ==========
+  // Export architectural register state when any instruction commits
+  val anyCommit = io.commit.map(_.valid).reduce(_ || _)
+  
+  // Read all 32 architectural registers through rename map
+  for (i <- 0 until 32) {
+    io.archRegRead(i).addr := io.archRegMap(i)
+  }
+  
+  // Create DiffArchIntRegState probe
+  val diffArchIntRegState = DifftestModule(new DiffArchIntRegState, delay = 1, dontCare = false)
+  diffArchIntRegState.coreid := 0.U  // Single core system
+  
+  // Connect all 32 register values to probe
+  // Register x0 is always 0 in RISC-V
+  diffArchIntRegState.value(0) := 0.U
+  for (i <- 1 until 32) {
+    diffArchIntRegState.value(i) := io.archRegRead(i).data
+  }
+
+  // ========== Exception and Interrupt Reporting ==========
+  
+  /**
+   * Exception priority helper function
+   * Returns true if exception code 'a' has higher priority than 'b'
+   * Based on RISC-V privileged spec exception priority order
+   */
+  def exceptionPriority(a: UInt, b: UInt): Bool = {
+    // Exception priority (higher number = higher priority in this encoding):
+    // Instruction address misaligned (0) - highest
+    // Instruction access fault (1)
+    // Illegal instruction (2)
+    // Breakpoint (3)
+    // Load address misaligned (4)
+    // Load access fault (5)
+    // Store address misaligned (6)
+    // Store access fault (7)
+    // Environment call (8-11)
+    // Instruction page fault (12)
+    // Load page fault (13)
+    // Store page fault (15)
+    
+    // For simplicity, lower exception codes have higher priority
+    // This matches the RISC-V spec for most common exceptions
+    a < b
+  }
+  
+  // Create DiffArchEvent probe to report exceptions and interrupts
+  val diffArchEvent = DifftestModule(new DiffArchEvent, delay = 1, dontCare = false)
+  diffArchEvent.coreid := 0.U  // Single core system
+  
+  // Detect if any committing instruction has an exception
+  val exceptionCommit = Wire(Bool())
+  val exceptionIdx = Wire(UInt(log2Ceil(ssParams.commitWidth).W))
+  val highestPriorityException = Wire(UInt(32.W))
+  val hasException = Wire(Bool())
+  
+  // Find the first (oldest) committing instruction with an exception
+  // For simplicity, we report the first exception in program order
+  // (the oldest committing instruction with an exception)
+  // This ensures exceptions are reported in program order
+  
+  // Collect exception flags
+  val exceptionFlags = Wire(Vec(ssParams.commitWidth, Bool()))
+  for (i <- 0 until ssParams.commitWidth) {
+    val idx = deqPtr + i.U
+    exceptionFlags(i) := commitMask(i) && robMem(idx.value).exception
+  }
+  
+  // Use priority encoder to find the first exception
+  exceptionCommit := exceptionFlags.reduce(_ || _)
+  exceptionIdx := PriorityEncoder(exceptionFlags)
+  
+  // Get the exception vector for the first exception
+  val firstExceptionIdx = deqPtr + exceptionIdx
+  highestPriorityException := robMem(firstExceptionIdx.value).exceptionVec
+  hasException := exceptionCommit
+  
+  // Connect exception information to DiffArchEvent probe
+  diffArchEvent.valid := exceptionCommit
+  
+  when (exceptionCommit) {
+    val idx = deqPtr + exceptionIdx
+    diffArchEvent.exception := robMem(idx.value).exceptionVec
+    diffArchEvent.exceptionPC := robMem(idx.value).exceptionPC
+    diffArchEvent.exceptionInst := robMem(idx.value).instr
+  } .otherwise {
+    diffArchEvent.exception := 0.U
+    diffArchEvent.exceptionPC := 0.U
+    diffArchEvent.exceptionInst := 0.U
+  }
+  
+  // Interrupt handling (not yet implemented in the processor)
+  // When interrupt support is added, connect interrupt cause here
+  diffArchEvent.interrupt := 0.U
+  
+  // Additional fields for advanced interrupt handling (not yet used)
+  diffArchEvent.hasNMI := false.B
+  diffArchEvent.virtualInterruptIsHvictlInject := false.B
+  diffArchEvent.irToHS := false.B
+  diffArchEvent.irToVS := false.B
+
+  // ========== Simulation Control (Trap Event Reporting) ==========
+  
+  /**
+   * Detect ecall/ebreak instructions with exit semantics
+   * ECALL encoding: 0x00000073 (32-bit: 0000000 00000 00000 000 00000 1110011)
+   * EBREAK encoding: 0x00100073 (32-bit: 0000000 00001 00000 000 00000 1110011)
+   * Both have opcode 0x73 (SYSTEM) with different funct12 fields
+   */
+  def isEcall(inst: UInt): Bool = {
+    inst === "h00000073".U
+  }
+  
+  def isEbreak(inst: UInt): Bool = {
+    inst === "h00100073".U
+  }
+  
+  def isTrapInst(inst: UInt): Bool = {
+    isEcall(inst) || isEbreak(inst)
+  }
+  
+  // Create DiffTrapEvent probe
+  val diffTrapEvent = DifftestModule(new DiffTrapEvent, delay = 0, dontCare = false)
+  diffTrapEvent.coreid := 0.U  // Single core system
+  
+  // Detect if any committing instruction is a trap instruction (ecall/ebreak)
+  val trapCommit = Wire(Bool())
+  val trapIdx = Wire(UInt(log2Ceil(ssParams.commitWidth).W))
+  val trapPC = Wire(UInt(64.W))
+  val trapInst = Wire(UInt(32.W))
+  
+  // Collect trap flags
+  val trapFlags = Wire(Vec(ssParams.commitWidth, Bool()))
+  for (i <- 0 until ssParams.commitWidth) {
+    val idx = deqPtr + i.U
+    trapFlags(i) := commitMask(i) && isTrapInst(robMem(idx.value).instr)
+  }
+  
+  // Use priority encoder to find the first trap instruction
+  trapCommit := trapFlags.reduce(_ || _)
+  trapIdx := PriorityEncoder(trapFlags)
+  
+  // Get the trap information for the first trap instruction
+  val firstTrapIdx = deqPtr + trapIdx
+  trapPC := robMem(firstTrapIdx.value).pc
+  trapInst := robMem(firstTrapIdx.value).instr
+  
+  // Connect trap event to DiffTrapEvent probe
+  diffTrapEvent.hasTrap := trapCommit
+  diffTrapEvent.cycleCnt := cycleCnt
+  diffTrapEvent.instrCnt := instrCnt
+  diffTrapEvent.hasWFI := false.B  // WFI not yet implemented
+  diffTrapEvent.pc := trapPC
+  
+  // Extract exit code from register a0 (x10)
+  // When a trap instruction commits, read the value of a0 from the architectural register file
+  // a0 is logical register 10, so we need to read archRegRead(10).data
+  diffTrapEvent.code := Mux(trapCommit, io.archRegRead(10).data, 0.U)
+
+}
+
+
+  

@@ -1,0 +1,121 @@
+package superscalar.backend.exu
+
+import chisel3._
+import chisel3.util._
+import org.chipsalliance.cde.config.Parameters
+import superscalar.common._
+import superscalar.backend.BackendParams
+import superscalar.backend.decode.ImmGen
+import freechips.rocketchip.rocket.ALU._
+
+/**
+ * BruExu - 分支执行单元
+ * 
+ * 执行所有分支和跳转指令，包括：
+ * - 条件分支：BEQ, BNE, BLT, BGE, BLTU, BGEU
+ * - 无条件跳转：JAL, JALR
+ * 
+ * 参考设计文档：.kiro/specs/execution-units/design.md
+ * Requirements: 2.1-2.7, 4.1-4.6, 6.4, 10.5
+ */
+class BruUnit(implicit p: Parameters) extends SSModule
+  with freechips.rocketchip.rocket.constants.ScalarOpConstants
+{
+  val io = IO(new ExuIO)
+  
+  // ========== 输入信号 ==========
+  val valid = io.req.valid && !io.flush
+  val uop = io.req.bits.uop
+  val rs1_data = io.req.bits.prs1_data
+  val rs2_data = io.req.bits.prs2_data
+  
+  // ========== 立即数解码 ==========
+  val imm = ImmGen(uop.imm_packed, uop.imm_sel)
+  val alu = Module(new ALU())
+  
+  // ========== 操作数选择 ==========
+  val op1_data = MuxLookup(uop.op1_sel, 0.U)(Seq(
+    OP1_RS1  -> rs1_data,
+    OP1_PC   -> uop.pc,
+    OP1_ZERO -> 0.U
+  ))
+  
+  val op2_data = MuxLookup(uop.op2_sel, 0.U)(Seq(
+    OP2_RS2  -> rs2_data,
+    OP2_IMM  -> imm,
+    OP2_NEXT -> 4.U, // 对于jalr 和 jal 来说
+    OP2_ZERO -> 0.U
+  ))
+
+  alu.io.in1 := op1_data.asUInt
+  alu.io.in2 := op2_data.asUInt
+  alu.io.fn  := uop.fcn_op //具体使用了什么算法操作
+  alu.io.dw  := uop.fcn_dw
+
+  
+  
+  // ========== Task 3.1: 分支比较逻辑 ==========
+  // Requirements: 2.1
+  val branch_taken = MuxLookup(uop.br_type, false.B)(Seq(
+    B_N   -> false.B,
+    B_EQ  -> (rs1_data === rs2_data),                    // BEQ: equal
+    B_NE  -> (rs1_data =/= rs2_data),                    // BNE: not equal
+    B_LT  -> (rs1_data.asSInt < rs2_data.asSInt),        // BLT: less than (signed)
+    B_GE  -> (rs1_data.asSInt >= rs2_data.asSInt),       // BGE: greater or equal (signed)
+    B_LTU -> (rs1_data < rs2_data),                      // BLTU: less than (unsigned)
+    B_GEU -> (rs1_data >= rs2_data),                     // BGEU: greater or equal (unsigned)
+    B_J   -> true.B,                                     // JAL: always taken
+    B_JR  -> true.B                                      // JALR: always taken
+  ))
+  
+  // ========== Task 3.2: 目标地址计算 ==========
+  val target_offset = imm(20,0).asSInt
+  val target_pc = Wire(UInt(ssParams.vaddrBitsExtended.W))
+
+  when (uop.br_type === B_JR) {
+    target_pc := (rs1_data + imm) & ~1.U
+  } .elsewhen (uop.br_type === B_J || branch_taken.asBool) {
+    // JAL or taken branch: PC + imm
+    // Requirements: 2.2, 2.4
+    target_pc := uop.pc + imm
+  } .otherwise {
+    // Not taken: PC + 4
+    // Requirement: 2.3
+    target_pc := uop.pc + 4.U
+  }
+  
+  // ========== Task 3.3: 返回地址计算 ==========
+  // Requirements: 2.6
+  // JAL/JALR 返回地址计算（PC + 4）
+  
+  // ========== Task 3.4: 分支预测错误检测 ==========
+  // Requirements: 2.7
+  // 实现预测结果与实际结果比较
+  val mispredicted = (branch_taken =/= uop.pred_taken) || 
+                     (branch_taken.asBool && (target_pc =/= uop.pred_target))
+  
+  // ========== Task 3.5: 控制逻辑 ==========
+  
+  // 跳转目标对齐检查 - Requirement: 6.4
+  // RISC-V 要求指令地址 4 字节对齐
+  val target_misaligned = target_pc(1, 0) =/= 0.U
+  
+  
+  // 写回请求生成 - Requirements: 4.2, 4.5, 4.6, 10.5
+  io.writeBack.valid := io.req.valid
+  io.writeBack.bits.uop := uop
+  io.writeBack.bits.data := alu.io.out   // 返回地址（PC + 4）
+  io.writeBack.bits.redirect := mispredicted
+  io.writeBack.bits.redirect_pc := target_pc // 先pc吧
+
+  
+  // flush 信号处理 - Requirements: 4.4, 10.3
+  // 当 flush 信号有效时，取消所有输出
+  when (io.flush) {
+    io.writeBack.valid := false.B
+  }
+  
+  // 输入握手信号
+  io.req.ready := true.B  // BRU 总是 ready（单周期执行）
+}
+

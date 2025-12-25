@@ -35,3 +35,16 @@ project
 
 sim/build_frontend
 
+build
+
+NEMU/
+nemu/
+
+.kiro
+
+tmp/
+doc/
+workload/
+
+
+
