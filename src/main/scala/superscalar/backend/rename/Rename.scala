@@ -27,7 +27,7 @@ class RenameIO(implicit p: Parameters) extends SSBundle {
     val redirect = Input(Bool())
     
     // Export architectural register mappings for Difftest
-    val archRegMap = Output(Vec(32, UInt(log2Ceil(ssParams.pregSz).W)))
+    val archRegMap = Output(Vec(32, UInt(log2Ceil(ssParams.numPregs).W)))
 
 }
 
@@ -45,7 +45,7 @@ class toRenameMapTableIO(implicit p: Parameters) extends SSBundle {
     val redirect = Output(Bool())
     
     // Export architectural register mappings for Difftest
-    val archRegMap = Output(Vec(32, UInt(log2Ceil(ssParams.pregSz).W)))
+    val archRegMap = Output(Vec(32, UInt(log2Ceil(ssParams.numPregs).W)))
 
 }
 
@@ -262,6 +262,17 @@ class Rename(implicit p: Parameters) extends SSModule {
       out_uop.bits.prs3_ready := busyTable.io.ready_resps(index).prs3_ready 
 
       out_uop.valid := t1_valids(index)
+      
+      // ========== Debug Printf: Physical Register Allocation ==========
+      when(t1_fires(index)) {
+        printf("[Rename] PC=0x%x: x%d -> p%d (old_p%d) | src: x%d->p%d x%d->p%d | ready: %d %d\n",
+          uop.pc,
+          uop.ldst, t1_freeListResp(index).pdst, t1_mapReadResp(index).old_pdst,
+          uop.lrs1, prs1_bypass,
+          uop.lrs2, prs2_bypass,
+          out_uop.bits.prs1_ready, out_uop.bits.prs2_ready
+        )
+      }
 
     }
 

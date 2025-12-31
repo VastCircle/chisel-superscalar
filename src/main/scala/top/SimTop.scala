@@ -135,7 +135,7 @@ object GenerateSimTop extends App {
   println(s"  - Commit Width:  ${ssParams.commitWidth}")
   println(s"  - FTQ Size:      ${ssParams.ftqSize}")
   println(s"  - ROB Entries:   ${ssParams.robEntries}")
-  println(s"  - Phys Regs:     ${ssParams.numPhysRegs}")
+  println(s"  - Phys Regs:     ${ssParams.numPregs}")
   println()
   
   // Generate SimTop using DifftestModule.top

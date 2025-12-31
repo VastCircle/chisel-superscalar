@@ -42,7 +42,7 @@ case class DataPathConfig(
  * 
  */
 class WriteBackReq(implicit p: Parameters) extends SSBundle {
-  val pdest = UInt(log2Ceil(ssParams.pregSz).W)
+  val pdest = UInt(log2Ceil(ssParams.numPregs).W)
   val data = UInt(ssParams.xlen.W)
 }
 
@@ -54,7 +54,7 @@ class WriteBackReq(implicit p: Parameters) extends SSBundle {
  * 
  */
 class BypassData(implicit p: Parameters) extends SSBundle {
-  val pdest = UInt(log2Ceil(ssParams.pregSz).W)
+  val pdest = UInt(log2Ceil(ssParams.numPregs).W)
   val data = UInt(ssParams.xlen.W)
 }
 
@@ -156,7 +156,7 @@ class DataPath(implicit p: Parameters) extends SSModule {
     
     // ========== Architectural Register Read Interface (for Difftest) ==========
     val archRegRead = Vec(32, new Bundle {
-      val addr = Input(UInt(log2Ceil(ssParams.pregSz).W))
+      val addr = Input(UInt(log2Ceil(ssParams.numPregs).W))
       val data = Output(UInt(ssParams.xlen.W))
     })
   })

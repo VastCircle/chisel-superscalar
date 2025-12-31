@@ -11,33 +11,33 @@ import chisel3.util._
 
 class MapReq()(implicit p:Parameters) extends SSBundle
 {
-  val lrs1 = UInt(log2Ceil(ssParams.lregSz).W)
-  val lrs2 = UInt(log2Ceil(ssParams.lregSz).W)
-  val lrs3 = UInt(log2Ceil(ssParams.lregSz).W)
-  val ldst = UInt(log2Ceil(ssParams.lregSz).W)
+  val lrs1 = UInt(log2Ceil(ssParams.numLregs).W)
+  val lrs2 = UInt(log2Ceil(ssParams.numLregs).W)
+  val lrs3 = UInt(log2Ceil(ssParams.numLregs).W)
+  val ldst = UInt(log2Ceil(ssParams.numLregs).W)
 }
 
 class MapResp()(implicit p:Parameters) extends SSBundle
 {
-  val prs1 = UInt(log2Ceil(ssParams.pregSz).W)
-  val prs2 = UInt(log2Ceil(ssParams.pregSz).W)
-  val prs3 = UInt(log2Ceil(ssParams.pregSz).W)
-  val old_pdst = UInt(log2Ceil(ssParams.pregSz).W) // 被替换的旧物理寄存器编号
+  val prs1 = UInt(log2Ceil(ssParams.numPregs).W)
+  val prs2 = UInt(log2Ceil(ssParams.numPregs).W)
+  val prs3 = UInt(log2Ceil(ssParams.numPregs).W)
+  val old_pdst = UInt(log2Ceil(ssParams.numPregs).W) // 被替换的旧物理寄存器编号
 }
 
 class RemapReq()(implicit p:Parameters) extends SSBundle
 {
-  val ldst = UInt(log2Ceil(ssParams.lregSz).W)
-  val pdst = UInt(log2Ceil(ssParams.pregSz).W)
+  val ldst = UInt(log2Ceil(ssParams.numLregs).W)
+  val pdst = UInt(log2Ceil(ssParams.numPregs).W)
   // val valid = Bool()
 
 }
 
 class CommitReq()(implicit p:Parameters) extends SSBundle
 {
-  val ldst = UInt(log2Ceil(ssParams.lregSz).W)
-  val pdst = UInt(log2Ceil(ssParams.pregSz).W)
-  val old_pdst = UInt(log2Ceil(ssParams.pregSz).W)
+  val ldst = UInt(log2Ceil(ssParams.numLregs).W)
+  val pdst = UInt(log2Ceil(ssParams.numPregs).W)
+  val old_pdst = UInt(log2Ceil(ssParams.numPregs).W)
   val valid = Bool()
 
 }
@@ -54,7 +54,7 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
       val commit_req = Flipped(Vec(ssParams.commitWidth, Valid(new CommitReq))) // 提交请求
       val redirect = Input(Bool())
       // Export architectural register mappings for Difftest
-      val archRegMap = Output(Vec(32, UInt(log2Ceil(ssParams.pregSz).W)))
+      val archRegMap = Output(Vec(32, UInt(log2Ceil(ssParams.numPregs).W)))
     })
 
     // 香山的map_table 用的也是寄存器

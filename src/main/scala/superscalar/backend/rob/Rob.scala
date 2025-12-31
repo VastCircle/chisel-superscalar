@@ -113,11 +113,11 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     val wb_res = Flipped(Vec(ssParams.writebackWidth, Valid(new ExuOutputBundle)))
 
     // Interface to read architectural register state through rename map
-    val archRegMap = Input(Vec(32, UInt(log2Ceil(ssParams.pregSz).W)))
+    val archRegMap = Input(Vec(32, UInt(log2Ceil(ssParams.numPregs).W)))
     
     // Interface to read physical register file
     val archRegRead = Vec(32, new Bundle {
-      val addr = Output(UInt(log2Ceil(ssParams.pregSz).W))
+      val addr = Output(UInt(log2Ceil(ssParams.numPregs).W))
       val data = Input(UInt(ssParams.xlen.W))
     })
 
@@ -293,6 +293,8 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     // Difftest fields
     io.commit(i).isRVC     := robMem(idx.value).isRVC
     io.commit(i).isMMIO    := robMem(idx.value).isMMIO
+
+    io.commit(i).ftqPtr    := robMem(idx.value).ftq_ptr
     
     // 如果当前这条指令要提交，且它有异常
     when (commitMask(i) && robMem(idx.value).exception) {

@@ -11,17 +11,17 @@ import org.chipsalliance.cde.config.Parameters
 
 // 
 class FreeListReq()(implicit p: Parameters) extends SSBundle {
-    val ldst = UInt(ssParams.lregSz.W)
+    val ldst = UInt(log2Ceil(ssParams.numLregs).W)
 }
 
 class FreeListResp()(implicit p: Parameters) extends SSBundle {
-    val pdst = UInt(ssParams.pregSz.W)
+    val pdst = UInt(log2Ceil(ssParams.numPregs).W)
 }
 
 class FreeListPtr(entries: Int) extends CircularQueuePtr[FreeListPtr](
       entries
     ) {
-  def this()(implicit p: Parameters) = this(p(SSCoreParamsKey).pregSz)
+  def this()(implicit p: Parameters) = this(p(SSCoreParamsKey).numPregs - p(SSCoreParamsKey).numLregs)
 }
 
 object FreeListPtr {

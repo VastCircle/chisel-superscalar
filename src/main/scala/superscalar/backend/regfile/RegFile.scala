@@ -28,7 +28,7 @@ class RegisterReadResp ()(implicit p: Parameters) extends SSBundle {
  * - s1_data: 读数据（组合逻辑输出）
  */
 class readPort()(implicit p: Parameters) extends SSBundle {
-  val t0_addr = Input(UInt(log2Ceil(ssParams.pregSz).W))
+  val t0_addr = Input(UInt(log2Ceil(ssParams.numPregs).W))
   val t1_data = Output(UInt(ssParams.xlen.W))
 }
 
@@ -42,7 +42,7 @@ class readPort()(implicit p: Parameters) extends SSBundle {
  */
 class WritePort()(implicit p: Parameters) extends SSBundle {
   val valid = Input(Bool())
-  val addr  = Input(UInt(log2Ceil(ssParams.pregSz).W))
+  val addr  = Input(UInt(log2Ceil(ssParams.numPregs).W))
   val data  = Input(UInt(ssParams.xlen.W))
 }
 
@@ -78,7 +78,7 @@ class RegFile(numReadPorts: Int, numWritePorts: Int)(implicit p: Parameters) ext
   // ========== 物理寄存器阵列 ==========
   // 使用 RegInit 初始化所有寄存器为 0
   // 寄存器数量由 ssParams.pregSz 配置
-  val regs = RegInit(VecInit(Seq.fill(ssParams.pregSz)(0.U(ssParams.xlen.W))))
+  val regs = RegInit(VecInit(Seq.fill(ssParams.numPregs)(0.U(ssParams.xlen.W))))
 
   // ========== 读取端口实现 ==========
   // 组合逻辑读取，支持同周期写后读（需要配合 bypass 网络）

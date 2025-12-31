@@ -8,6 +8,7 @@ import superscalar.common._
 
 import superscalar.frontend._
 import bus.simplebus.SimpleBusCmd
+import superscalar.backend.BackendBundles.CommitSignal
 
 
 
@@ -19,7 +20,7 @@ class CommitBundle(implicit p: Parameters) extends SSBundle {
 
 class BackendtoFrontendIO(implicit p: Parameters) extends SSBundle {
   val redirect = Valid(new RedirectBundle)
-  val commit = Valid(new CommitBundle)
+  val commit = Vec(ssParams.commitWidth, new CommitSignal)
 }
 
 

@@ -161,6 +161,8 @@ object BackendBundles {
     val exception = Bool()
     val exceptionVec = UInt(16.W)
 
+    val ftqPtr = new superscalar.frontend.FtqPtr 
+
     // Difftest fields
     val isRVC = Bool()              // Is compressed instruction (16-bit)
     val isMMIO = Bool()             // Is MMIO operation (skip difftest comparison)

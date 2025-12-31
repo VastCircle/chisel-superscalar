@@ -131,11 +131,11 @@ class MicroOp(implicit p: Parameters) extends SSBundle
   // val ldq_idx          = UInt(ldqAddrSz.W)
   // val stq_idx          = UInt(stqAddrSz.W)
   // val rxq_idx          = UInt(log2Ceil(numRxqEntries).W)
-  val pdst             = UInt(log2Ceil(ssParams.pregSz).W)
-  val prs1             = UInt(log2Ceil(ssParams.pregSz).W)
-  val prs2             = UInt(log2Ceil(ssParams.pregSz).W)
-  val prs3             = UInt(log2Ceil(ssParams.pregSz).W)
-  val old_pdst         = UInt(log2Ceil(ssParams.pregSz).W)
+  val pdst             = UInt(log2Ceil(ssParams.numPregs).W)
+  val prs1             = UInt(log2Ceil(ssParams.numPregs).W)
+  val prs2             = UInt(log2Ceil(ssParams.numPregs).W)
+  val prs3             = UInt(log2Ceil(ssParams.numPregs).W)
+  val old_pdst         = UInt(log2Ceil(ssParams.numPregs).W)
 
   // val ppred            = UInt(log2Ceil(ftqSz).W)
 
@@ -169,10 +169,10 @@ class MicroOp(implicit p: Parameters) extends SSBundle
   //                               // else copy rs2 to dst
 
   // // logical specifiers (only used in Decode->Rename), except rollback (ldst)
-  val ldst             = UInt(log2Ceil(ssParams.lregSz).W)
-  val lrs1             = UInt(log2Ceil(ssParams.lregSz).W)
-  val lrs2             = UInt(log2Ceil(ssParams.lregSz).W)
-  val lrs3             = UInt(log2Ceil(ssParams.lregSz).W)
+  val ldst             = UInt(log2Ceil(ssParams.numLregs).W)
+  val lrs1             = UInt(log2Ceil(ssParams.numLregs).W)
+  val lrs2             = UInt(log2Ceil(ssParams.numLregs).W)
+  val lrs3             = UInt(log2Ceil(ssParams.numLregs).W)
 
   val dst_rtype        = UInt(2.W)
   val lrs1_rtype       = UInt(2.W)

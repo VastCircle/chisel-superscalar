@@ -262,16 +262,10 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
     val toIfu = new FtqToIfuIO
     val toIcache = new ftqToIcacheIO
 
-
     val fromIfu = Flipped(Valid(new ftqRespBundle))
-
-    
-    
     // ========== 后端接口 ==========
     // 后端提交接口
     val fromBackend = Flipped(new BackendtoFrontendIO)
-    
-
 
   })
 
@@ -288,9 +282,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   dontTouch(ifuWbPtr)
   dontTouch(ifuPtr)
 
-
   // ftq 和 bpu 的交互
-
   // ========== BPU 分配 ==========
   // TODO:还有一个条件是有条目可以提交，释放空间后也是有有效空间的
   val canAlloc = validEntries < ssParams.ftqSize.U
@@ -313,7 +305,6 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   //   numWrite = 1, // BPU 写入
   // ))
 
-
   val ftq_wb_mem = Module(new SyncDataModuleTemplate(
     new FTQWbEntry, 
     ssParams.ftqSize, 
@@ -321,7 +312,9 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
     numWrite = 1, // 写回写入
   ))
 
-
+  // 取指块内部的每一条指令需要有提交状态
+  val commitqueue = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(
+       VecInit(Seq.fill(ssParams.bankWidth)(false.B)))))
 
 
   val redirect = io.fromBackend.redirect
@@ -351,6 +344,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   ftq_pc_mem.io.wen(0) := io.fromBpu.fire || RegNext(redirect.valid)
   ftq_pc_mem.io.waddr(0) := Mux(RegNext(redirect.valid), redirect_bits.ftqPtr.value, bpuPtr.value)
   ftq_pc_mem.io.wdata(0) := Mux(RegNext(redirect.valid), redirect_bits.asTypeOf(new ftq_pc_entry), io.fromBpu.bits.asTypeOf(new ftq_pc_entry))
+
   
   
   // 当和bpu成功握手
@@ -391,6 +385,12 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   // BUG:为了通过编译先这么写
   ftq_wb_mem.io.raddr(0) := commitPtr.value
 
+  // 反转一下，先写入
+  when (fromifu_valid) {
+    commitqueue(fromifu_bits.ftqPtr.value) := ifu_wb_data.inst_mask.asTypeOf(commitqueue(fromifu_bits.ftqPtr.value)).map(~_)
+  }
+
+
   // 当 IFU 成功取指后，标记该表项为已取指
   when(fromifu_valid) {
 
@@ -426,7 +426,6 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
     entry_can_send := ifuPtr =/= bpuPtr  // 先试一下， 理论上 ifuPtr 应该落后于 bpuPtr, 在追上 bpu 的时候，就是发送完了
   }
 
-
   // 发送请求给 IFU
   // 使用打拍后的信号，确保和 SRAM 读出的数据时序对齐
   io.toIfu.req.valid := entry_can_send && !redirect.valid && !RegNext(redirect.valid)
@@ -435,7 +434,6 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
 
 
   // BUG: 后面需要处理重定向
-
 
   io.toIcache.req.valid := entry_can_send && !redirect.valid && !RegNext(redirect.valid)
   // io.toIcache.bits.ftqPtr := ifuPtr
@@ -446,10 +444,19 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
 
   dontTouch(io.toIfu)
 
-  
+  // 一个取指块8条指令
+  io.fromBackend.commit.map { i => 
+    when (i.valid) {
+     commitqueue(i.ftqPtr.value)(i.pc(log2Ceil(ssParams.bankWidth),1)) := true.B
+    }
+  }
+
+  when(commitqueue(commitPtr.value).reduce(_&_)) {
+    commitPtr := commitPtr + 1.U
+  }
+
   // 当 IFU 接受请求后，ifuPtr 前进
 
-  
   // 重定向时需要调整 ifuPtr, 和bpuPtr
 
   // 当后端触发重定向的时候,更新bpuPtr指针和ifuPtr 指针到重定向指针
@@ -497,6 +504,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   dontTouch(s1_redirect)
   dontTouch(s2_redirect)
   dontTouch(s3_redirect)
+
 
 
 

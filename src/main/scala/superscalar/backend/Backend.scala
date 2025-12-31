@@ -370,7 +370,8 @@ class Backend(implicit p: Parameters) extends SSModule {
 
 
   // BUG: 先不管
-  io.toFrontend.commit <> DontCare
+  // 一个ftq 块会包含多条指令，需要等那些指令都提交了之后才能够把ftq块清除
+  io.toFrontend.commit <> rob.io.commit
 
 
 

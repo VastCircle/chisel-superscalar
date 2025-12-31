@@ -19,8 +19,8 @@ case object SSCoreParamsKey extends Field[SSCoreParams]
 case class SSCoreParams(
   xlen: Int = 64,              // 数据位宽
   numWays: Int = 2,            // 发射宽度（2-way superscalar）
-  numPhysRegs: Int = 64,       // 物理寄存器数量
-  numArchRegs: Int = 32,       // 架构寄存器数量
+  // numPhysRegs: Int = 64,       // 物理寄存器数量
+  // numArchRegs: Int = 32,       // 架构寄存器数量
   iqDepth: Int = 16,           // Issue Queue 深度
   robEntries: Int = 32,        // ROB 条目数
   loadQueueSize: Int = 8,      // Load Queue 大小
@@ -38,10 +38,10 @@ case class SSCoreParams(
   fetchBytes: Int = 8,
   IbufferSize:Int = 32,
   renameWidth:Int = 2,
-  lregSz:Int = 32,
-  pregSz:Int = 64,
+  // lregSz:Int = 32,
+  // pregSz:Int = 128,
   numLregs:Int = 32,
-  numPregs:Int = 96,
+  numPregs:Int = 128,
   renameSnapshotNum:Int = 2,
   dispatchWidth:Int = 2,
   issueParams: Seq[IssueParams] = Seq(  // 发射队列的配置 ,内存 ，加减，乘除，浮点指令
