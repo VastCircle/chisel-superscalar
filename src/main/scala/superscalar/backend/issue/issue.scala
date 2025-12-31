@@ -28,9 +28,11 @@ class IssueSlot(implicit p: Parameters) extends SSBundle {
 class IssueQueueIO(params: IssueParams)(implicit p: Parameters) extends SSBundle {
   private val depth = params.numEntries
 
-  val FromDispatch = Vec(params.dispatchWidth, Flipped(Decoupled(new MicroOp)))
-  val toIssue = Vec(params.issueWidth, Decoupled(new MicroOp))
-  val FromIssue = Input(Vec(params.issueWidth, Vec(FC_SZ, Bool()))) // 告知issue 队列Fu的类型
+  val FromDispatch = Vec(params.dispatchWidth, Flipped(Valid(new MicroOp)))
+  val toDispatch = UInt((log2Ceil(params.numEntries) + 1).W)
+
+  val toDataPath = Vec(params.issueWidth, Decoupled(new MicroOp))
+  val FromDataPath = Input(Vec(params.issueWidth, Vec(FC_SZ, Bool()))) // 告知issue 队列Fu的类型
 
   val FromWriteBack = Flipped(Vec(ssParams.writebackWidth, Valid(new ExuOutputBundle)))
 
@@ -65,12 +67,16 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
   val EntriesValid = PopCount(Entries.map(_.valid))
 
   // TODO : 这样valid 和 ready 的耦合度其实挺高的,对关键路径也是有影响的
-  io.FromDispatch.zipWithIndex.foreach {
-    case (d,i) => d.ready :=  PopCount(io.FromDispatch.take(i).map(_.valid))  <  EntriesValid
-  }
+  // io.FromDispatch.zipWithIndex.foreach {
+  //   case (d,i) => d.ready :=  PopCount(io.FromDispatch.take(i+1).map(_.valid))  < depth.U - EntriesValid
+  // }
 
   io.empty := EntriesValid === 0.U
   io.full := EntriesValid === depth.U
+
+  io.toDispatch := depth.U -  EntriesValid
+
+  // dontTouch(io.toDispatch)
 
   // 如果直接移到头的话只需要计算当前表项前面有多少个空位, 
   // 但是如果最多移动dispatch 的话 ，就要根据前面移动多少来判断，就是一条比较长的串行链
@@ -93,14 +99,21 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
 
   // 计算出每一个发射队列表项需要移动的距离,这里移动的距离是没有考虑这个cycle 被issue 出去的指令的 ， 要是考虑的话路径会非常长
 
+  // dontTouch(io.FromDispatch)
+
+  // dontTouch(io.toDataPath) // 总的读取路径
+
   // 聚合 dispatch 入口与队列表项的 valid 位，方便统一处理
   val valid_maps = VecInit(Entries.map(_.valid) ++ io.FromDispatch.map(_.valid))
   val uop_maps = VecInit(Entries.map(_.uop) ++ io.FromDispatch.map(_.bits))
 
 
+  // dontTouch(valid_maps)
+
+
   val move_distances = valid_maps.scanLeft(0.U.asTypeOf(UInt(enqCountWidth.W))) { (acc, v) =>
     Mux(!v && acc =/= params.dispatchWidth.U, acc + 1.U, acc)
-  }.tail
+  }
 
 
   // will_valids 需要计算本周期issue 出去的指令的
@@ -111,41 +124,82 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
   val enq_uops = VecInit.fill(depth)(0.U.asTypeOf(new MicroOp()))
 
   // 这个是需要输入队列的valid 和 uops
-  val next_enq_valids = VecInit.fill(depth)(false.B)
-  val next_enq_uops = VecInit.fill(depth)(0.U.asTypeOf(new MicroOp()))
+  val entry_next_enq_valids = VecInit.fill(depth)(false.B)
+  val entry_next_enq_uops = VecInit.fill(depth)(0.U.asTypeOf(new MicroOp()))
+
+  val next_enq_valids = VecInit(entry_next_enq_valids ++ io.FromDispatch.map(_.valid))
+  val next_enq_uops = VecInit(entry_next_enq_uops ++ io.FromDispatch.map(_.bits))
+
+
+
+  val clears = (0 until depth).map (move_distances(_) =/= 0.U)
+  // 代表槽位i 需要进行移位置
+
+
+
+  // dontTouch(next_enq_valids)
+
 
 
   // 更新发射队列的表项
-  for (i <- 0 until depth) {
+  // 这样的写法有非常严重的问题 
+  // for (i <- 0 until depth + ssParams.dispatchWidth) {
+  //   val move_distance = move_distances(i)
+  //   val can_move = move_distance =/= 0.U
 
-    val move_distance = move_distances(i)
-    val can_move = move_distance =/= 0.U
+  //   // 计算目标
+  //   val src_idx = i.U + move_distance
 
-    val src_idx = i.U + move_distance
+  //   dontTouch(src_idx)
 
    
-    enq_valids(src_idx) :=  next_enq_valids(i)
-    enq_uops(src_idx) := next_enq_uops(i)
+  //   enq_valids(src_idx) :=  next_enq_valids(i)
+  //   enq_uops(src_idx) := next_enq_uops(i)
 
+  // }
+
+  // 这里是不包含自己内部的处理的
+  for (i <- 0 until depth) {
+    for (j <- 1 to ssParams.dispatchWidth by 1) {
+      when (move_distances(i + j) === j.U) {
+        enq_valids(i) := next_enq_valids(i+j)
+        enq_uops(i) := next_enq_uops(i+j)
+      }
+    }
   }
+
+
+  dontTouch(enq_valids)
+  dontTouch(enq_uops)
 
   // 对于每个issue_entry , 需要维护是否是否发射的逻辑
 
+  // 还少了一个逻辑，就是移位后原本槽位的valid应该是清空的
   // 哪些指令可以发射了
   val iss_readys = Entries.zipWithIndex.map { case (entry, idx) => 
 
-    val ps1_ready = entry.uop.prs1_ready ||  io.FromWriteBack.map {i => i.bits.pdest === entry.uop.prs1 && i.valid}.reduce(_ || _).asBool
-    val ps2_ready = entry.uop.prs2_ready ||  io.FromWriteBack.map {i => i.bits.pdest === entry.uop.prs2 && i.valid}.reduce(_ || _).asBool
-    val ps3_ready = entry.uop.prs3_ready ||  io.FromWriteBack.map {i => i.bits.pdest === entry.uop.prs3 && i.valid}.reduce(_ || _).asBool
-    val iss_ready  = ps1_ready && ps2_ready && (ps3_ready && params.isFp.B)
+
+    val ps1_hit = io.FromWriteBack.map {i => i.bits.pdest === entry.uop.prs1 && i.valid}.reduce(_ || _).asBool
+    val ps2_hit = io.FromWriteBack.map {i => i.bits.pdest === entry.uop.prs2 && i.valid}.reduce(_ || _).asBool
+    val ps3_hit = io.FromWriteBack.map {i => i.bits.pdest === entry.uop.prs3 && i.valid}.reduce(_ || _).asBool
+
+    val ps1_ready = entry.uop.prs1_ready 
+    val ps2_ready = entry.uop.prs2_ready
+    val ps3_ready = entry.uop.prs3_ready 
+    val iss_ready  = ps1_ready && ps2_ready && (ps3_ready && !params.isFp.B)
 
     when(io.flush) {
       entry.valid := false.B
-    }.elsewhen(enq_valids(idx)) {
+    }.elsewhen(enq_valids(idx)) { // 移位过来的valid 信号
       entry.valid := true.B
       entry.uop := enq_uops(idx)
     }.elsewhen(entryIssued(idx)) { // 被issue 出去了
       entry.valid := false.B
+    }.elsewhen(clears(idx)) {
+      entry.valid := false.B
+    }.otherwise {
+      entry.valid := next_enq_valids(idx) 
+      entry.uop := next_enq_uops(idx) 
     }
 
     // // 这样会有组合逻辑环
@@ -162,25 +216,28 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
     // 就是要保证不会被再一次issue 出去
     // 对于拉高，这一周期拉高的是dis过来的，或者本来就是高的，应该是没必要高的
     when (entry.valid && entryIssued(idx)) {
-      next_enq_valids(idx) := false.B
+      entry_next_enq_valids(idx) := false.B
     }.otherwise {
-      next_enq_valids(idx) := entry.valid
+      entry_next_enq_valids(idx) := entry.valid
     }
 
-    next_enq_uops(idx) := entry.uop 
+    entry_next_enq_uops(idx) := entry.uop 
 
     // 更新prs_ready位
-    next_enq_uops(idx).prs1_ready := ps1_ready
-    next_enq_uops(idx).prs2_ready := ps2_ready
-    next_enq_uops(idx).prs3_ready := ps3_ready
+    entry_next_enq_uops(idx).prs1_ready := entry.uop.prs1_ready || ps1_hit
+    entry_next_enq_uops(idx).prs2_ready := entry.uop.prs2_ready || ps2_hit
+    entry_next_enq_uops(idx).prs3_ready := entry.uop.prs3_ready || ps3_hit
 
 
     iss_ready && entry.valid
 
+    dontTouch(iss_ready)
   }
 
   // 遍历每一个issue端口，依次挑选最早就绪且功能单元匹配的指令
   val readyMask = VecInit(iss_readys).asUInt
+
+  // dontTouch(readyMask)
 
   // 功能单元匹配函数
   def fuMatch(entry: IssueSlot, portMask: Vec[Bool]): Bool =
@@ -193,25 +250,37 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
   // 两个累计值 ，一个是ready , 还有一个是选择结果的列表
   val grantSeqRev = (0 until params.issueWidth).foldLeft((readyMask, List.empty[UInt])) {
     case ((avail, acc), w) => // avail , 当前未被选走的slot,acc 为为前面端口生成的选择结果列表
-      val canUsePort = io.toIssue(w).ready && !io.flush // 还是需要确定当前端口可以使用的
+      val canUsePort = io.toDataPath(w).ready && !io.flush // 还是需要确定当前端口可以使用的
+
+      val fuMatchs = VecInit((0 until depth).map {idx => fuMatch(Entries(idx),io.FromDataPath(w))})
+
+      // dontTouch(fuMatchs)
+
       val portMask = VecInit((0 until depth).map { idx => 
-        iss_readys(idx) && fuMatch(Entries(idx), io.FromIssue(w))
+        iss_readys(idx) && fuMatch(Entries(idx), io.FromDataPath(w))
       }).asUInt  // portMask 标记该端口可以接受的槽位
+      dontTouch(portMask)
+      dontTouch(canUsePort)
 
       val selOH = Mux(canUsePort,PriorityEncoderOH(avail & portMask),0.U)  // 从可用的端口选择一个 ， 并且需要通过 avali 表示当前未被选择的槽位
       (avail & ~selOH, selOH :: acc) // 更新积累值
   }._2
 
+
+  dontTouch(io.FromDataPath)
+
   val grants_oh = VecInit(grantSeqRev.reverse) // 保存每一个端口选择的表项
+
+  // dontTouch(grants_oh)
 
   for (w <- 0 until params.issueWidth) {
     val grant_oh = grants_oh(w) //
     val payload = Mux(grant_oh.orR, Mux1H(grant_oh, Entries.map(_.uop)), 0.U.asTypeOf(new MicroOp))
-    io.toIssue(w).valid := !io.flush && grant_oh.orR
-    io.toIssue(w).bits := payload
+    io.toDataPath(w).valid := !io.flush && grant_oh.orR
+    io.toDataPath(w).bits := payload
   }
 
-  val portFires = VecInit((0 until params.issueWidth).map { w => io.toIssue(w).valid && io.toIssue(w).ready })
+  val portFires = VecInit((0 until params.issueWidth).map { w => io.toDataPath(w).valid && io.toDataPath(w).ready })
 
   // 这个cycle 会被issue 出去的指令
   // 对于每一个entry , 遍历所有issue 端口，如果issue 端口握手了，并且选择的是这个entry , 就为1
@@ -222,13 +291,7 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
   // })
 
   // 选择本周期issue出去的指令
-  entryIssued := grants_oh.foldLeft(0.U) ( (a, b) => a | UIntToOH(b,depth) ).asBools
-
-
-
-
-
-
+  entryIssued := grants_oh.foldLeft(0.U) ( (a, b) => a | b ).asBools
 
 
 

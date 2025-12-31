@@ -74,7 +74,7 @@ class MemoryRequest(implicit p: Parameters) extends SSBundle {
  * 
  * Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 4.6
  */
-class ExuIO(implicit p: Parameters) extends SSBundle {
+class ExuIO(implicit p: Parameters) extends baseExuIO {
   // 输入：来自 DataPath 的寄存器读取响应
   val req = Flipped(Decoupled(new RegisterReadResp))
   
@@ -91,7 +91,7 @@ class ExuIO(implicit p: Parameters) extends SSBundle {
  * 
  * Requirements: 3.7
  */
-class AguExuIO(implicit p: Parameters) extends SSBundle {
+class AguExuIO(implicit p: Parameters) extends baseExuIO {
   // 输入：来自 DataPath 的寄存器读取响应
   val req = Flipped(Decoupled(new RegisterReadResp))
   
@@ -103,4 +103,9 @@ class AguExuIO(implicit p: Parameters) extends SSBundle {
   
   // 控制信号
   val flush = Input(Bool())
+}
+
+
+trait baseExuIO extends SSBundle {
+  val fu_type = Output(Vec(FC_SZ, Bool()))
 }

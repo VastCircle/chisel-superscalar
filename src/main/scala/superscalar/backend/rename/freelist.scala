@@ -96,7 +96,7 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
 
       // 将释放的物理寄存器写入freelist
       when (commit_valids(i)) {
-        freeList(enqPtr.value) := io.commit(i).bits.pdst
+        freeList(enqPtr.value) := io.commit(i).bits.old_pdst
       }
     }
 

@@ -132,12 +132,12 @@ trait ScalarOpConstants
   val IQ_SZ  = 4
   val IQ_MEM = 0
   val IQ_UNQ = 1
-  val IQ_ALU = 2
+  val IQ_INT = 2
   val IQ_FP  = 3
 
   // Functional unit select
   // bit mask, since a given execution pipeline may support multiple functional units
-  val FC_SZ  = 10
+  val FC_SZ  = 11
 
   val FC_ALU  = 0
   val FC_AGEN = 1
@@ -149,6 +149,7 @@ trait ScalarOpConstants
   val FC_FDV  = 7
   val FC_I2F  = 8
   val FC_F2I  = 9
+  val FC_BRU  = 10
 
   def NullMicroOp(implicit p: Parameters) = 0.U.asTypeOf(new superscalar.common.MicroOp)
 }

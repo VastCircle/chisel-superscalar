@@ -83,7 +83,7 @@ class RegFile(numReadPorts: Int, numWritePorts: Int)(implicit p: Parameters) ext
   // ========== 读取端口实现 ==========
   // 组合逻辑读取，支持同周期写后读（需要配合 bypass 网络）
   // 特殊处理：0 号寄存器永远返回 0
-  io.readPorts.map {r => r.t1_data := Mux( r.t0_addr === 0.U, 0.U, regs(r.t0_addr))}
+  io.readPorts.map {r => r.t1_data := Mux( RegNext(r.t0_addr === 0.U), 0.U, RegNext(regs(r.t0_addr)))}
 
   // ========== 写入端口实现 ========== 
   // 时序逻辑写入，下一周期生效

@@ -111,9 +111,6 @@ class DataPath(implicit p: Parameters) extends SSModule {
   
   // 计算总读端口数：Σ(每个 IQ 的 totalReadPorts)
   // 不同类型的执行单元需要不同数量的读端口：
-  // - ALU: 2 个读端口（rs1, rs2）
-  // - MEM: 2 个读端口（地址, 数据）
-  // - FPU: 3 个读端口（rs1, rs2, rs3）
   val totalReadPorts = ssParams.issueParams.map(_.totalReadPorts).sum
   
   // 计算总写端口数：numAluExu + numLsuExu + numBruExu
@@ -198,7 +195,7 @@ class DataPath(implicit p: Parameters) extends SSModule {
     val bypass_hits = bypassSources.map { bp =>
         bp.valid && bp.bits.pdest === prs && prs =/= 0.U
     }
-      
+
       // 检查是否有任何 Bypass 命中
     val bypass_valid = bypass_hits.reduce(_ || _)
       
@@ -210,7 +207,8 @@ class DataPath(implicit p: Parameters) extends SSModule {
     
     result
   }
-  
+
+  // 理论上现在不需要bypass ， 因为没有做推测唤醒  
   /**
    * 聚合所有 Bypass 源
    * 
@@ -287,6 +285,9 @@ class DataPath(implicit p: Parameters) extends SSModule {
         0.U  // 不需要 rs3 的执行单元，默认为 0
       }
 
+      dontTouch(t1_rf_rs1_data)
+      dontTouch(t1_rf_rs2_data)
+
 
       val t1_prs1 = RegNext(io.fromIssueQueues(iqIdx)(portIdx).bits.prs1)
       val t1_prs2 = RegNext(io.fromIssueQueues(iqIdx)(portIdx).bits.prs2)
@@ -317,12 +318,15 @@ class DataPath(implicit p: Parameters) extends SSModule {
       io.toExeUnits(iqIdx)(portIdx).bits.prs1_data := t1_rs1_data
       io.toExeUnits(iqIdx)(portIdx).bits.prs2_data := t1_rs2_data
       io.toExeUnits(iqIdx)(portIdx).bits.prs3_data := t1_rs3_data
+
       
       // ========== 握手信号逻辑 ==========
       io.fromIssueQueues(iqIdx)(portIdx).ready := io.toExeUnits(iqIdx)(portIdx).ready
 
     }
   }
+
+  dontTouch(io.toExeUnits)
 
 
   
@@ -331,6 +335,7 @@ class DataPath(implicit p: Parameters) extends SSModule {
     regFile.io.writePorts(i).addr := io.writeBack(i).bits.pdest
     regFile.io.writePorts(i).data := io.writeBack(i).bits.data
   }
+  
   
 
   
@@ -378,5 +383,8 @@ class DataPath(implicit p: Parameters) extends SSModule {
       regFile.io.readPorts(portIdx).t1_data
     )
   }
+
+
+
   
 }

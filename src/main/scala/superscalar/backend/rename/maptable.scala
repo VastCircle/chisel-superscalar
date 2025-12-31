@@ -37,6 +37,7 @@ class CommitReq()(implicit p:Parameters) extends SSBundle
 {
   val ldst = UInt(log2Ceil(ssParams.lregSz).W)
   val pdst = UInt(log2Ceil(ssParams.pregSz).W)
+  val old_pdst = UInt(log2Ceil(ssParams.pregSz).W)
   val valid = Bool()
 
 }
@@ -75,6 +76,10 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
     val t0_rreqs = io.read_req  
 
     // 返回的物理寄存器
+    val t0_rename_req_lrs1s = t0_rreqs.map{req => req.bits.lrs1}
+    val t0_rename_req_lrs2s = t0_rreqs.map{req => req.bits.lrs2}
+    val t0_rename_req_lrs3s = t0_rreqs.map{req => req.bits.lrs3}
+    val t0_rename_req_ldsts = t0_rreqs.map{req => req.bits.ldst}
     val t0_rename_resp_prs1s = t0_rreqs.map{req => map_table(req.bits.lrs1)}
     val t0_rename_resp_prs2s = t0_rreqs.map{req => map_table(req.bits.lrs2)}
     val t0_rename_resp_prs3s = t0_rreqs.map{req => map_table(req.bits.lrs3)}
@@ -90,29 +95,35 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
 
     // 第二个cycle的旁路，对于t0阶段的指令，如果发现t1阶段有修改了rename_table , 有效源寄存器的重命名需要修改
     // 其实就是要取到最后的那一个和源寄存器相同的目的架构寄存器的物理寄存器
+    // 写入的bypass
     val t0_resp_prs1s = (0 until ssParams.renameWidth).map {
         i => (0 until ssParams.renameWidth).foldLeft(t0_rename_resp_prs1s(i)) {
-            (acc, j) => Mux(t1_wreq_valids(j) && t1_wreq_ldsts(j) === t0_rename_resp_prs1s(i), t1_wreq_pdsts(j), acc)
+            (acc, j) => Mux(t1_wreq_valids(j) && t1_wreq_ldsts(j) === t0_rename_req_lrs1s(i), t1_wreq_pdsts(j), acc)
         }
     }
 
+
+
     val t0_resp_prs2s = (0 until ssParams.renameWidth).map {
         i => (0 until ssParams.renameWidth).foldLeft(t0_rename_resp_prs2s(i)) {
-            (acc, j) => Mux(t1_wreq_valids(j) && t1_wreq_ldsts(j) === t0_rename_resp_prs2s(i), t1_wreq_pdsts(j), acc)
+            (acc, j) => Mux(t1_wreq_valids(j) && t1_wreq_ldsts(j) === t0_rename_req_lrs2s(i), t1_wreq_pdsts(j), acc)
         }
     }
 
     val t0_resp_prs3s = (0 until ssParams.renameWidth).map {
         i => (0 until ssParams.renameWidth).foldLeft(t0_rename_resp_prs3s(i)) {
-            (acc, j) => Mux(t1_wreq_valids(j) && t1_wreq_ldsts(j) === t0_rename_resp_prs3s(i), t1_wreq_pdsts(j), acc)
+            (acc, j) => Mux(t1_wreq_valids(j) && t1_wreq_ldsts(j) === t0_rename_req_lrs3s(i), t1_wreq_pdsts(j), acc)
         }
     }
 
     val t0_resp_dest = (0 until ssParams.renameWidth).map {
         i => (0 until ssParams.renameWidth).foldLeft(t0_rename_resp_old_pdsts(i)) {
-            (acc, j) => Mux(t1_wreq_valids(j) && t1_wreq_ldsts(j) === t0_rename_resp_old_pdsts(i), t1_wreq_pdsts(j), acc)
+            (acc, j) => Mux(t1_wreq_valids(j) && t1_wreq_ldsts(j) === t0_rename_req_ldsts(i), t1_wreq_pdsts(j), acc)
         }
     }
+
+    dontTouch(VecInit(t0_resp_prs1s))
+    dontTouch(VecInit(t0_resp_prs2s))
     
 
     // 返回结果
@@ -143,29 +154,25 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
     }
 
 
+    io.commit_req.foreach { req =>
+      when(req.valid) {
+        arch_table(req.bits.ldst) := req.bits.pdst
+      }
+    }
+
+
     // TODO: 还需要做快照
-
-   
-
-
-
-
-    
-
-
-
     // BUG: snaptshot逻辑先不写
     // if (io.redirect) {
 
     // }
 
-
     // 当出现redirect 的时候
     // 这里也会有bypass，这一个cycle 如果目的寄存器都相同，就写入最后的目的寄存器
-
     // ========== Export Architectural Register Mappings ==========
     // Export the architectural register map for Difftest
     // This provides the mapping from logical registers to physical registers
     io.archRegMap := arch_table
+
 
 }

@@ -10,6 +10,10 @@ import superscalar.backend.BackendBundles._
 
 import utility._
 import difftest._
+import freechips.rocketchip.regmapper.RRTestCombinational.delay
+
+import superscalar.frontend._
+
 
 // TODO: 目前rob 用 reg来实现
 
@@ -22,9 +26,9 @@ class RobEntry(implicit p: Parameters) extends SSBundle {
 
   val exception = Bool() // 异常信号
 
-  val ldst = UInt()     // 逻辑寄存器号
-  val pdst = UInt()     // 物理寄存器号
-  val old_pdest = UInt() // 旧的物理寄存器号,指令提交时需要释放
+  val ldst = UInt(log2Ceil(ssParams.numLregs).W)     // 逻辑寄存器号
+  val pdst = UInt(log2Ceil(ssParams.numPregs).W)     // 物理寄存器号
+  val old_pdst = UInt(log2Ceil(ssParams.numPregs).W) // 旧的物理寄存器号,指令提交时需要释放
 
   val pc = UInt(ssParams.vaddrBitsExtended.W) // 先用pc 做存储吧,其它的后面再说
 
@@ -34,6 +38,10 @@ class RobEntry(implicit p: Parameters) extends SSBundle {
   val isMMIO = Bool()             // Is MMIO operation (skip difftest comparison)
   val exceptionVec = UInt(32.W)  // Exception vector
   val exceptionPC = UInt(64.W)   // PC for exception
+
+
+  val ftq_ptr = new FtqPtr  // 通过ftq表项和 offset 就可以直接寻址pc
+
 
   // val ftq_ptr = new FTQPtr()  // 通过ftq表项和 offset 就可以直接寻址pc
   // val ftq_offset = UInt(ssParams.fetchWidth.W)
@@ -85,13 +93,16 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
   val io = IO(new Bundle {
 
-    val fromDispatch = Flipped(Vec(ssParams.dispatchWidth, Decoupled(new MicroOp))) 
+    val fromDispatch = Flipped(Vec(ssParams.dispatchWidth, Valid(new MicroOp))) 
+    
+    val toDispatch = Output(UInt((log2Ceil(ssParams.robEntries) + 1).W))
 
     // val rob_idxs     = Output(Vec(ssParams.dispatchWidth, UInt(ptrWidth.W))) 
     val robptr = new RobPtr
 
     // 提交信号输出
     val commit = Output(Vec(ssParams.commitWidth, new CommitSignal))
+
 
     // 调试和控制
     // val stall = Input(Bool())
@@ -112,9 +123,16 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
   })
 
+  // 提交的时候需要把物理寄存器的值写入到架构寄存器里面去
+  val archRegFiles = RegInit(VecInit(Seq.fill(32)(0.U(ssParams.xlen.W))))
+
+  archRegFiles(0) := 0.U
+
+
 
   // ROB 存储堆 (使用 Reg 实现，FPGA 上通常映射为分布式 RAM)
-  val robMem = Reg(Vec(robSize, new RobEntry))
+  val robMem = RegInit(VecInit(Seq.fill(robSize)(0.U.asTypeOf(new RobEntry))))
+  dontTouch(robMem)
 
   // enqPtr: 分配指针 (对应 Tail，新指令由此进入)
   // deqPtr: 提交指针 (对应 Head，老指令由此离开)
@@ -133,13 +151,24 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   // 计算当前 ROB 中的条目数量
   val validEntries = distanceBetween(enqPtr , deqPtr)
 
+
+  dontTouch(validEntries)
+
+
   // 计算剩余空间
   val freeEntries = robSize.U - validEntries
 
-  // dispatch 阶段
-  val canDispatch = (0 until ssParams.dispatchWidth).map{ i => freeEntries >= PopCount(io.fromDispatch.take(i).map(_.valid))}
 
-  io.fromDispatch.zipWithIndex.foreach {case (fromDispatch,i) => fromDispatch.ready := canDispatch(i)}
+  io.toDispatch := freeEntries
+
+  dontTouch(io.toDispatch)
+  
+
+
+  // dispatch 阶段
+  // val canDispatch = (0 until ssParams.dispatchWidth).map{ i => freeEntries >= PopCount(io.fromDispatch.take(i+1).map(_.valid))}
+
+  // io.fromDispatch.zipWithIndex.foreach {case (fromDispatch,i) => fromDispatch.ready := canDispatch(i)}
 
   // 生成分配给当前指令的 ROB Index，供 Rename 阶段记录到 MapTable
   // 有两种可能性的valid 信号 ，1种是已经分配到rob 了 ， 还有一种就是没有分配的rob的，该怎么去处理是个问题,可以根据valid 信号来处理,dispatch 处理好就行了
@@ -150,45 +179,43 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   // 这个valid 信号已经做好处理了,包括需要顺序的处理之类的
 
   // ready 信号是依赖于valid信号的,
-
-
     for (i <- 0 until ssParams.dispatchWidth) {
+      when (io.fromDispatch(i).valid) {
+        val offset = PopCount(io.fromDispatch.take(i).map(_.valid))
 
-      val offset = PopCount(io.fromDispatch.take(i).map(_.fire))
+        val idx = enqPtr + offset
 
-      val idx = enqPtr + offset
+        val uop = io.fromDispatch(i).bits
 
+        robMem(idx.value).valid     := true.B
+        robMem(idx.value).executed  := false.B // 刚分配，未执行
+        robMem(idx.value).exception := false.B
+        // robMem(idx).is_mispred := false.B
+        robMem(idx.value).pc        := uop.pc
+        robMem(idx.value).ldst      := uop.ldst
+        robMem(idx.value).pdst      := uop.pdst
+        robMem(idx.value).old_pdst := uop.old_pdst
+        
+        // Difftest fields
+        robMem(idx.value).instr     := uop.inst
+        robMem(idx.value).isRVC     := uop.inst(1,0) =/= 3.U  // RVC instructions have bits [1:0] != 2'b11
+        robMem(idx.value).isMMIO    := false.B  // TODO: Set based on memory address range
+        robMem(idx.value).exceptionVec := 0.U
+        robMem(idx.value).exceptionPC  := uop.pc
+        robMem(idx.value).ftq_ptr := uop.ftqPtr
 
-      val uop = io.fromDispatch(i).bits
-
-      
-      robMem(idx.value).valid     := true.B
-      robMem(idx.value).executed  := false.B // 刚分配，未执行
-      robMem(idx.value).exception := false.B
-      // robMem(idx).is_mispred := false.B
-      robMem(idx.value).pc        := uop.pc
-      robMem(idx.value).ldst      := uop.ldst
-      robMem(idx.value).pdst      := uop.pdst
-      robMem(idx.value).old_pdest := uop.old_pdest
-      
-      // Difftest fields
-      robMem(idx.value).instr     := uop.inst
-      robMem(idx.value).isRVC     := uop.inst(1,0) =/= 3.U  // RVC instructions have bits [1:0] != 2'b11
-      robMem(idx.value).isMMIO    := false.B  // TODO: Set based on memory address range
-      robMem(idx.value).exceptionVec := 0.U
-      robMem(idx.value).exceptionPC  := uop.pc
+      }
     }
 
     // 更新入队指针
-    enqPtr := enqPtr + PopCount(io.fromDispatch.map(_.fire))
+    enqPtr := enqPtr + PopCount(io.fromDispatch.map(_.valid))
 
-
+    // rob 写回逻辑
     for (w <- 0 until ssParams.writebackWidth) {
       val wb = io.wb_res(w)
       when (wb.valid) {
 
         val idx = wb.bits.robIdx // 假设 ExuOutput 包含 robIdx
-        
         // 标记执行完成
         robMem(idx).executed := true.B
         
@@ -203,7 +230,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
         }
       }
 
-
+      // rob 提交逻辑
       // 3.1 扫描逻辑: 从 deqPtr 开始，找出连续 N 个 "executed=true" 的指令
       val canCommitVec = Wire(Vec(ssParams.commitWidth, Bool()))
       // val commitMask   = Wire(Vec(ssParams.commitWidth, Bool()))
@@ -214,7 +241,10 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
       for (i <- 0 until ssParams.commitWidth) {
         val idx = deqPtr + i.U
         // 检查: 1. 指针范围内有有效指令 2. 该指令已执行完 3. 之前没有遇到阻断
-        val entryExists = distanceBetween(deqPtr,enqPtr) < i.U // 简单的防溢出检查逻辑(实际需用 distance)
+        val entryExists = i.U <  distanceBetween(enqPtr,deqPtr)  // 简单的防溢出检查逻辑(实际需用 distance)
+
+        dontTouch(entryExists)
+        dontTouch(canCommitVec)
         
         // 基本提交条件: 这一项是 Valid 的 且 已执行完毕 (Executed)
         canCommitVec(i) := entryExists && robMem(idx.value).valid && robMem(idx.value).executed
@@ -223,15 +253,12 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
       // 生成掩码: 必须连续提交，比如 (1, 1, 0, 1) -> (1, 1, 0, 0)
       // 只要前面有一个不能提交，后面的都不能提交
-      // commitMask(0) := canCommitVec(0)
-      // for (i <- 1 until ssParams.commitWidth) {
-      //   commitMask(i) := canCommitVec(i) && commitMask(i-1)
-      // }
-
   val commitMask = VecInit(canCommitVec.toSeq.scanLeft(true.B)(_ && _).tail)
 
+  dontTouch(commitMask)
+  dontTouch(io.commit)
 
-  // TODO: 需要修改的
+
   io.commit <> DontCare
 
   // 3.2 异常检测与 Flush
@@ -252,7 +279,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     // 输出给 Arch State / RCU
     io.commit(i).valid     := commitMask(i)
     io.commit(i).rfWen     := commitMask(i) && (robMem(idx.value).ldst =/= 0.U) // 写 0 寄存器无效
-    io.commit(i).oldPdest  := robMem(idx.value).old_pdest
+    io.commit(i).oldPdest  := robMem(idx.value).old_pdst
     io.commit(i).pdest     := robMem(idx.value).pdst // 有些设计需要这个释放 PRF
     io.commit(i).exception := robMem(idx.value).exception
     
@@ -267,7 +294,6 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     io.commit(i).isRVC     := robMem(idx.value).isRVC
     io.commit(i).isMMIO    := robMem(idx.value).isMMIO
     
-    // 简单的 Flush 逻辑示例:
     // 如果当前这条指令要提交，且它有异常
     when (commitMask(i) && robMem(idx.value).exception) {
       exceptionDetected := true.B
@@ -279,6 +305,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
       robMem(idx.value).valid := false.B
     }
   }
+
 
   // 3.4 更新出队指针
   // 如果发生异常，指针怎么移动取决于处理器设计（是全清空，还是只走到异常指令）
@@ -305,7 +332,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   // ========== Difftest Integration ==========
   // Create DiffInstrCommit probes for each commit port
   for (i <- 0 until ssParams.commitWidth) {
-    val diffInstrCommit = DifftestModule(new DiffInstrCommit)
+    val diffInstrCommit = DifftestModule(new DiffInstrCommit(32),delay = 2)
     diffInstrCommit.valid := io.commit(i).valid
     diffInstrCommit.pc := io.commit(i).pc
     diffInstrCommit.instr := io.commit(i).inst
@@ -344,7 +371,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   }
   
   // Create DiffArchIntRegState probe
-  val diffArchIntRegState = DifftestModule(new DiffArchIntRegState, delay = 1, dontCare = false)
+  val diffArchIntRegState = DifftestModule(new DiffArchIntRegState)
   diffArchIntRegState.coreid := 0.U  // Single core system
   
   // Connect all 32 register values to probe

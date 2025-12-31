@@ -43,18 +43,13 @@ class SuperscalarSim(implicit p: Parameters) extends Module with HasDiffTestInte
   // Data memory interface (TODO: connect when LSU is implemented)
   // val dmem = IO(new MemIO)
   
-  // ========== Initialization Interface ==========
-  // These are internal signals with default values for difftest simulation
-  // In a real testbench, these could be overridden
+
   val initPC_internal = WireDefault("h80000000".U(64.W))  // Default reset vector
   val start_internal = WireDefault(true.B)                 // Start immediately after reset
   
   // ========== Optional UART Interface ==========
   // TODO: Connect UART when implemented
-  // val uart = IO(new Bundle {
-  //   val tx = Output(Bool())
-  //   val rx = Input(Bool())
-  // })
+
   
   
   // ========== Instantiate Core ==========
@@ -109,6 +104,7 @@ class SuperscalarSim(implicit p: Parameters) extends Module with HasDiffTestInte
   
   // Note: The Difftest SimTop wrapper will connect clock and reset automatically
   // when it instantiates this module using Module(cpuGen)
+
 }
 
 /**

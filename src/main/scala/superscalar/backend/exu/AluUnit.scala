@@ -26,6 +26,14 @@ class AluUnit(implicit p: Parameters) extends SSModule
 {
   val io = IO(new ExuIO)
 
+  val fu_type = WireInit(0.U.asTypeOf(io.fu_type))
+
+  fu_type(FC_ALU) := true.B
+
+  io.fu_type := fu_type 
+
+
+
   // 符号位扩展
   def Sext (x: UInt, length: Int): UInt = {
     if (x.getWidth == length) return x
@@ -43,13 +51,13 @@ class AluUnit(implicit p: Parameters) extends SSModule
   val imm = ImmGen(uop.imm_packed, uop.imm_sel)
 
   val op1_data = MuxLookup(uop.op1_sel, 0.U)(Seq(
-    OP1_RS1    -> io.req.bits.prs1_data
+    OP1_RS1    -> rs1_data 
     // OP1_RS1SHL  -> op1_shl // 指令指令先不管
   ))
 
   val op2_data = MuxLookup(uop.op2_sel, 0.U)(Seq(
     OP2_IMM  -> Sext(imm, ssParams.xlen),
-    OP2_RS2  -> io.req.bits.prs2_data
+    OP2_RS2  -> rs2_data
   ))
 
   // ========== ALU 计算逻辑 ==========

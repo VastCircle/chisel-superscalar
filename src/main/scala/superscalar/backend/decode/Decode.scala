@@ -90,9 +90,9 @@ class Decode(implicit p: Parameters) extends SSModule {
     decoder.io.enq := ifu_bit 
   }
 
-  io.toRename.zip(decoders).map { case (rename, decoder) =>
+  io.toRename.zip(decoders).zipWithIndex.map { case ((rename, decoder),i) =>
 
-    rename.valid := decoder.io.deq.valid
+    rename.valid := ifu_valids(i) 
     rename.bits := decoder.io.deq
 
   }
@@ -220,7 +220,7 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
   // uop.is_mov     := inst === ADD && LRS1 === 0.U
 
   uop.iq_type(IQ_UNQ) := Seq(FC_MUL , FC_DIV, FC_CSR, FC_I2F).map { c => cs.fu_code(c) }.reduce(_||_)
-  uop.iq_type(IQ_ALU) := Seq(FC_ALU                         ).map { c => cs.fu_code(c) }.reduce(_||_)
+  uop.iq_type(IQ_INT) := Seq(FC_ALU,  FC_BRU                ).map { c => cs.fu_code(c) }.reduce(_||_)
   uop.iq_type(IQ_MEM) := Seq(FC_AGEN, FC_DGEN               ).map { c => cs.fu_code(c) }.reduce(_||_)
   uop.iq_type(IQ_FP ) := Seq(FC_FPU , FC_FDV, FC_F2I        ).map { c => cs.fu_code(c) }.reduce(_||_)
 
@@ -344,7 +344,9 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
 
   io.deq <> DontCare
 
+
   io.deq := uop
+
 
 
 }

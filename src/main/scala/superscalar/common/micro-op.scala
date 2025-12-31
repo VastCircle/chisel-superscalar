@@ -127,7 +127,7 @@ class MicroOp(implicit p: Parameters) extends SSBundle
 
   // val fp_ctrl          = new freechips.rocketchip.tile.FPUCtrlSigs
 
-  // val rob_idx          = UInt(robAddrSz.W)
+  val rob_idx          = UInt(log2Ceil(ssParams.robEntries).W)
   // val ldq_idx          = UInt(ldqAddrSz.W)
   // val stq_idx          = UInt(stqAddrSz.W)
   // val rxq_idx          = UInt(log2Ceil(numRxqEntries).W)
@@ -135,7 +135,7 @@ class MicroOp(implicit p: Parameters) extends SSBundle
   val prs1             = UInt(log2Ceil(ssParams.pregSz).W)
   val prs2             = UInt(log2Ceil(ssParams.pregSz).W)
   val prs3             = UInt(log2Ceil(ssParams.pregSz).W)
-  val old_pdest        = UInt(log2Ceil(ssParams.pregSz).W)
+  val old_pdst         = UInt(log2Ceil(ssParams.pregSz).W)
 
   // val ppred            = UInt(log2Ceil(ftqSz).W)
 

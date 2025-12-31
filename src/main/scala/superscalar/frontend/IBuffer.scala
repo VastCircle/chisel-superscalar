@@ -53,14 +53,10 @@ class IBufferIO(implicit p: Parameters) extends SSBundle {
   // val out = Decoupled(Vec(ssParams.decodeWidth, new IBufEntry))
   val out = new FTQtoBackendIO
   // 控制信号
-
   // 状态信息
   val full = Output(Bool())
   val empty = Output(Bool())
   val count = Output(UInt(log2Ceil(ssParams.ftqSize * ssParams.fetchWidth + 1).W))
-
-
-
 }
 
 /**
@@ -154,7 +150,6 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
         ibuffer(write_idx.value).predTaken := io.in.bits.predTaken && is_last_valid
         ibuffer(write_idx.value).predTarget := io.in.bits.predTarget
       }
-
     }
   }
 
@@ -169,7 +164,9 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
   
   val harazd = io.out.ibuf.map(i => i.valid && !i.ready).reduce(_ || _)
 
-  // 这个就需要做一下掩码了
+  // 我希望在这组数据全部都成功握手的时候再deq 换成下一组
+  // TODO : 会不会出现一种情况就是前面的本来已经进入下一级流水了，然后ready 为 false 
+  // 然后即使后面的都握手成功了，但是还是没有办法deq
   val can_deq = !empty && !harazd && !flush
 
   val actual_deq_num = Mux(can_deq, out_valid_count, 0.U)

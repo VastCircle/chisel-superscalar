@@ -13,6 +13,7 @@ import bus.simplebus.SimpleBusCmd
 
 class CommitBundle(implicit p: Parameters) extends SSBundle {
   val pc = UInt(ssParams.xlen.W)
+  val ftq_ptr = new FtqPtr
 }
 
 

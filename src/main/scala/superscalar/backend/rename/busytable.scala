@@ -6,6 +6,9 @@ import superscalar._
 import org.chipsalliance.cde.config.Parameters
 import utility._
 import superscalar.common._
+import freechips.rocketchip.util.SeqToAugmentedSeq
+import os.read
+import freechips.rocketchip.tilelink.TLFIFOFixer.all
 
 
 class ReadyResp extends Bundle
@@ -44,7 +47,7 @@ class BusyTable()(implicit p: Parameters) extends SSModule {
     val allocReqs = Vec(ssParams.renameWidth, Flipped(ValidIO(new BusyTableRenameReq)))
     
     // 设置物理寄存器为ready状态（写回阶段）
-    val wbReqs = Vec(ssParams.commitWidth, Flipped(ValidIO(new BusyTableWbReq)))
+    val wbReqs = Vec(ssParams.writebackWidth, Flipped(ValidIO(new BusyTableWbReq)))
 
     // 返回寄存器的状态
     val ready_resps = Vec(ssParams.renameWidth, new ReadyResp())
@@ -60,7 +63,10 @@ class BusyTable()(implicit p: Parameters) extends SSModule {
     // wbMask 负责清零
     val wbMask = ~(io.wbReqs.map {req => Mux(req.valid, UIntToOH(req.bits.pdest), 0.U(log2Ceil(ssParams.numPregs).W))}.reduce(_ | _))
 
-    table := table | allocMask & wbMask
+    dontTouch(allocMask)
+    dontTouch(wbMask)
+
+    table := (table | allocMask) & wbMask
 
   // BusyTable寄存器
   // 每个物理寄存器一个bit：0表示ready，1表示busy
@@ -73,10 +79,24 @@ class BusyTable()(implicit p: Parameters) extends SSModule {
     val readBypass2 = VecInit(io.wbReqs.map(x => x.valid && x.bits.pdest === req.bits.prs2))  
     val readBypass3 = VecInit(io.wbReqs.map(x => x.valid && x.bits.pdest === req.bits.prs3))  
 
+    dontTouch(readBypass3)
+    dontTouch(readBypass2)
+    dontTouch(readBypass3)
+
+    val allocBypass1 = VecInit(io.allocReqs.map(x => x.valid && x.bits.pdest === req.bits.prs1))
+    val allocBypass2 = VecInit(io.allocReqs.map(x => x.valid && x.bits.pdest === req.bits.prs2))
+    val allocBypass3 = VecInit(io.allocReqs.map(x => x.valid && x.bits.pdest === req.bits.prs3))
+
+    dontTouch(allocBypass1)
+    dontTouch(allocBypass2)
+    dontTouch(allocBypass3)
+
     // 返回ready状态：table中为0且没有同周期分配
-    res.prs1_ready := !(table(req.bits.prs1)) || readBypass1.asUInt.orR
-    res.prs2_ready := !(table(req.bits.prs2)) || readBypass2.asUInt.orR
-    res.prs3_ready := !(table(req.bits.prs3)) || readBypass3.asUInt.orR
+    // 为1的话代表是忙碌的
+    res.prs1_ready := !(table(req.bits.prs1) || allocBypass1.asUInt.orR) || readBypass1.asUInt.orR
+    res.prs2_ready := !(table(req.bits.prs2) || allocBypass2.asUInt.orR) || readBypass2.asUInt.orR
+    res.prs3_ready := !(table(req.bits.prs3) || allocBypass3.asUInt.orR) || readBypass3.asUInt.orR
+
   }
 
 

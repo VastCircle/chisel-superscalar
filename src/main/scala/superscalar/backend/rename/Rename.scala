@@ -15,7 +15,7 @@ class RenameIO(implicit p: Parameters) extends SSBundle {
 
     val commit = Vec(ssParams.commitWidth, Flipped(Valid(new CommitReq)))
 
-    val writeback = Vec(ssParams.commitWidth, Flipped(ValidIO(new BusyTableWbReq)))
+    val writeback = Vec(ssParams.writebackWidth, Flipped(ValidIO(new BusyTableWbReq)))
 
 
     // rename 传递给dispatch 有前一个cycle的
@@ -80,8 +80,15 @@ class Rename(implicit p: Parameters) extends SSModule {
     val fromDecode = io.fromDecode
 
 
-    val t0_fires ,t1_fires = WireInit(VecInit(Seq.fill(ssParams.renameWidth)(false.B)))
-    val t0_readys ,t1_readys,t2_readys = WireInit(VecInit(Seq.fill(ssParams.renameWidth)(false.B)))
+    // t1_fire 是 rename 第二级和后面的 issue queue 的握手
+    // rob 一般也是dispatch 的时候发出去 
+    // t1_ready 就需要保证 ， (rob 是不满的 ，issue queue 是不满的 , lsu 是不满的)  可以通过 dispatch_ready 来判断
+    // dispatch 发送给 rob , issue queue lsu 的时机 ，不是 dispatch 和 rename 握手的时候 
+    // 是 dispatch 和 这些都握手的时候 
+    // 那 rename 到 dispatch 的 ready 信号 包括哪些
+    // ready = !valid || fire  = !valid || ready
+    val t0_fires,t1_fires = WireInit(VecInit(Seq.fill(ssParams.renameWidth)(false.B)))
+    val t0_readys ,t1_readys = WireInit(VecInit(Seq.fill(ssParams.renameWidth)(false.B)))
 
 
 
@@ -96,10 +103,15 @@ class Rename(implicit p: Parameters) extends SSModule {
     // ========== Stage 1: 读取映射表和查询忙状态 ==========
 
     // 1. 准备读取请求，从当前的微指令中提取逻辑寄存器
+    // 第一个 cycle 的ready 需要 , 指的是和 from_decode_ready 
+    // ready = ((!valid) || fire )&& freelist 有表项
+    // 第二个cycle 的 ready 指的是 用于一个cycle 和 第二个cycle 的ready
+    // 还有dispatch 的 ready 信号
+    // ready = (!valid || fire)
     val t0_mapReadReqs = Wire(Vec(ssParams.renameWidth, Valid(new MapReq)))
 
-    t0_mapReadReqs.zip(fromDecode).foreach{ case (req, uop) =>
-      req.valid := uop.valid 
+    t0_mapReadReqs.zip(fromDecode).zipWithIndex.foreach{ case ((req, uop),i) =>
+      req.valid := t0_fires(i) 
       req.bits.lrs1 := uop.bits.lrs1
       req.bits.lrs2 := uop.bits.lrs2
       req.bits.lrs3 := uop.bits.lrs3
@@ -119,6 +131,9 @@ class Rename(implicit p: Parameters) extends SSModule {
       ready := !t0_valids(index) || t0_fires(index)
     }
 
+    t0_fires.zipWithIndex.map {case (fire,i) => fire := t0_valids(i) && t1_readys(i)}
+
+
     io.fromDecode.zip(t0_readys).foreach { case (uop, ready) =>
       uop.ready := ready
     }
@@ -132,8 +147,8 @@ class Rename(implicit p: Parameters) extends SSModule {
     // 1. 准备FreeList的分配请求
     // val t0_freeListReqs = Wire(Vec(ssParams.renameWidth, new FreeListReq))
 
-    freeList.io.req.zip(fromDecode).foreach{ case (req, uop) =>
-      req.valid := uop.valid && (uop.bits.ldst =/= 0.U)
+    freeList.io.req.zip(fromDecode).zipWithIndex.foreach{ case ((req, uop),i) =>
+      req.valid := t0_fires(i) && (uop.bits.ldst =/= 0.U)
       req.bits.ldst := uop.bits.ldst
     }
 
@@ -144,7 +159,7 @@ class Rename(implicit p: Parameters) extends SSModule {
     val t1_valids = RegInit(VecInit(Seq.fill(ssParams.renameWidth)(false.B)))
 
     for (i <- 0 until ssParams.renameWidth) {
-      t1_fires(i) := t1_valids(i) && t2_readys(i)
+      t1_fires(i) := t1_valids(i) && io.toDispatch(i).ready
     }
 
 
@@ -173,6 +188,12 @@ class Rename(implicit p: Parameters) extends SSModule {
     val t0_freeListResp = freeList.io.resp
     val t1_freeListResp = Wire(Vec(ssParams.renameWidth, new FreeListResp))
 
+    
+    t1_readys.zipWithIndex.foreach { case (ready, index) =>
+      ready := !t1_valids(index) || io.toDispatch(index).ready
+    }
+
+
     t1_freeListResp.zipWithIndex.foreach { case (resp,index) => 
        resp := RegEnable(t0_freeListResp(index), t0_valids(index) && t1_readys(index))
     }
@@ -194,10 +215,11 @@ class Rename(implicit p: Parameters) extends SSModule {
     // val t1_busyAllocReqs = Wire(Vec(ssParams.renameWidth, Valid(new BusyTableRenameReq)))
 
     busyTable.io.allocReqs.zipWithIndex.foreach{ case (req,index) =>
-      req.valid := t1_valids(index)
-      req.bits.prs1 := t1_mapReadResp(index).prs1
-      req.bits.prs2 := t1_mapReadResp(index).prs2
-      req.bits.prs3 := t1_mapReadResp(index).prs3
+      req.valid := t1_fires(index)
+      // 读取busy_table 需要纠正过的prs1 , prs2
+      req.bits.prs1 := io.toDispatch(index).bits.prs1
+      req.bits.prs2 := io.toDispatch(index).bits.prs2
+      req.bits.prs3 := io.toDispatch(index).bits.prs3
       req.bits.pdest := t1_freeListResp(index).pdst
     }
 
@@ -209,40 +231,37 @@ class Rename(implicit p: Parameters) extends SSModule {
       val uop = Wire(new MicroOp)
 
       uop := t1_reqs(index)  // 先把原来的微指令传递过去
+      out_uop.bits := uop
 
       // 更新源操作数的物理寄存器
       // 这里还需要做一次bypass
       // bpyass 的逻辑 就是 ，对于每个源寄存器，需要去检查前面的目的寄存器 ， 然后最老的那个就要直接bypass 过来
       // 不过foldLeft 是一个串行链 , 效率确实可能没有掩码的效果好
-
       val prs1_bypass = (0 until index).foldLeft(t1_mapReadResp(index).prs1) { (acc,i) => 
-        Mux(uop.ldst === t1_reqs(i).ldst, t1_freeListResp(i).pdst, acc)
+        Mux(uop.lrs1 === t1_reqs(i).ldst, t1_freeListResp(i).pdst, acc)
       }
 
       val prs2_bypass = (0 until index).foldLeft(t1_mapReadResp(index).prs2) { (acc,i) => 
-        Mux(uop.ldst === t1_reqs(i).ldst, t1_freeListResp(i).pdst, acc)
+        Mux(uop.lrs2 === t1_reqs(i).ldst, t1_freeListResp(i).pdst, acc)
       }
       val prs3_bypass = (0 until index).foldLeft(t1_mapReadResp(index).prs3) { (acc,i) => 
-        Mux(uop.ldst === t1_reqs(i).ldst, t1_freeListResp(i).pdst, acc)
+        Mux(uop.lrs3 === t1_reqs(i).ldst, t1_freeListResp(i).pdst, acc)
       }
 
-      uop.prs1 :=  prs1_bypass
-      uop.prs2 :=  prs2_bypass
-      uop.prs3 :=  prs3_bypass
+      out_uop.bits.prs1 :=  prs1_bypass
+      out_uop.bits.prs2 :=  prs2_bypass
+      out_uop.bits.prs3 :=  prs3_bypass
 
       // 更新目标寄存器的物理寄存器
-      uop.pdst := t1_freeListResp(index).pdst
+      out_uop.bits.pdst := t1_freeListResp(index).pdst
+      out_uop.bits.old_pdst := t1_mapReadResp(index).old_pdst
 
       // 更新源操作数的就绪状态
-      uop.prs1_ready := busyTable.io.ready_resps(index).prs1_ready
-      uop.prs2_ready := busyTable.io.ready_resps(index).prs2_ready
-      uop.prs3_ready := busyTable.io.ready_resps(index).prs3_ready
-
-      out_uop.bits := uop
+      out_uop.bits.prs1_ready := busyTable.io.ready_resps(index).prs1_ready || uop.lrs1_rtype =/= RT_FIX
+      out_uop.bits.prs2_ready := busyTable.io.ready_resps(index).prs2_ready || uop.lrs2_rtype =/= RT_FIX 
+      out_uop.bits.prs3_ready := busyTable.io.ready_resps(index).prs3_ready 
 
       out_uop.valid := t1_valids(index)
-
-      t2_readys(index) := out_uop.ready
 
     }
 

@@ -15,7 +15,7 @@ case class BackendParams(
   issueQueueDepth: Int = 16,      // 发射队列深度
 
   // 执行单元参数
-  numAluExu: Int = 2,             // ALU 执行单元数量
+  numAluExu: Int = 1,             // ALU 执行单元数量
   numLsuExu: Int = 1,             // LSU 执行单元数量
   numBruExu: Int = 1,             // BRU 执行单元数量
 

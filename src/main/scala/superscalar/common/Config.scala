@@ -5,6 +5,7 @@ import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
 import org.chipsalliance.cde.config.Field
 import superscalar.backend.issue._
+import superscalar.backend.BackendParams
 
 
 
@@ -45,10 +46,10 @@ case class SSCoreParams(
   dispatchWidth:Int = 2,
   issueParams: Seq[IssueParams] = Seq(  // 发射队列的配置 ,内存 ，加减，乘除，浮点指令
     IssueParams(issueWidth=1, numEntries=16, iqType=IQ_MEM, dispatchWidth=2, numReadPortsPerExu=2),  // MEM: 地址 + 数据
-    IssueParams(issueWidth=2, numEntries=16, iqType=IQ_ALU, dispatchWidth=2, numReadPortsPerExu=2),  // ALU: rs1 + rs2
-    IssueParams(issueWidth=1, numEntries=16, iqType=IQ_UNQ, dispatchWidth=2, isFp=true, numReadPortsPerExu=3)),  // FPU: rs1 + rs2 + rs3
+    IssueParams(issueWidth=3, numEntries=16, iqType=IQ_INT, dispatchWidth=2, numReadPortsPerExu=2)),  // INT: 2 ALU + 1 BRU (rs1 + rs2)
+    // IssueParams(issueWidth=1, numEntries=16, iqType=IQ_FP, dispatchWidth=2, isFp=true, numReadPortsPerExu=3)),  // FPU: rs1 + rs2 + rs3
   robSize:Int = 32,
-  writebackWidth:Int = 2,
+  writebackWidth:Int = 4,
 
 )
 

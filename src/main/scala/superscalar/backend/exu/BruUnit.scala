@@ -22,6 +22,13 @@ class BruUnit(implicit p: Parameters) extends SSModule
   with freechips.rocketchip.rocket.constants.ScalarOpConstants
 {
   val io = IO(new ExuIO)
+
+
+  val fu_type = WireInit(0.U.asTypeOf(io.fu_type))
+
+  fu_type(FC_BRU) := true.B
+
+  io.fu_type := fu_type 
   
   // ========== 输入信号 ==========
   val valid = io.req.valid && !io.flush

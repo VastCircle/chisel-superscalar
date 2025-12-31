@@ -24,6 +24,14 @@ class AguUnit(implicit p: Parameters) extends SSModule
   with MemoryOpConstants
 {
   val io = IO(new AguExuIO)
+
+  val fu_type = WireInit(0.U.asTypeOf(io.fu_type))
+
+  fu_type(FC_AGEN) := true.B
+  fu_type(FC_DGEN) := true.B
+
+  io.fu_type := fu_type 
+
   
   // ========== 输入信号 ==========
   val valid = io.req.valid && !io.flush
