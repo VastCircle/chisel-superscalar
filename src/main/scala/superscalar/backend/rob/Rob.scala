@@ -39,6 +39,12 @@ class RobEntry(implicit p: Parameters) extends SSBundle {
   val exceptionVec = UInt(32.W)  // Exception vector
   val exceptionPC = UInt(64.W)   // PC for exception
 
+  val lqIdx            = UInt(log2Ceil(ssParams.loadQueueSize).W)   // LoadQueue 索引
+  val sqIdx            = UInt(log2Ceil(ssParams.storeQueueSize).W)  // StoreQueue 索引
+
+  val uses_ldq         = Bool()
+  val uses_stq         = Bool()
+
 
   val ftq_ptr = new FtqPtr  // 通过ftq表项和 offset 就可以直接寻址pc
 
@@ -204,6 +210,12 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
         robMem(idx.value).exceptionPC  := uop.pc
         robMem(idx.value).ftq_ptr := uop.ftqPtr
 
+        robMem(idx.value).lqIdx := uop.lqIdx
+        robMem(idx.value).sqIdx := uop.sqIdx
+
+        robMem(idx.value).uses_ldq := uop.uses_ldq
+        robMem(idx.value).uses_stq := uop.uses_stq
+
       }
     }
 
@@ -295,6 +307,12 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     io.commit(i).isMMIO    := robMem(idx.value).isMMIO
 
     io.commit(i).ftqPtr    := robMem(idx.value).ftq_ptr
+
+    io.commit(i).lqIdx := robMem(idx.value).lqIdx
+    io.commit(i).sqIdx := robMem(idx.value).sqIdx
+
+    io.commit(i).uses_ldq := robMem(idx.value).uses_ldq
+    io.commit(i).uses_stq := robMem(idx.value).uses_stq
     
     // 如果当前这条指令要提交，且它有异常
     when (commitMask(i) && robMem(idx.value).exception) {

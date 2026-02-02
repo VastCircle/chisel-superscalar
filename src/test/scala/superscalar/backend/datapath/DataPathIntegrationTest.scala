@@ -11,7 +11,6 @@ import superscalar.common._
  * 
  * Tests the complete DataPath module with RegFile and RegisterReadControl integration
  * 
- * Requirements: 1.1, 1.2, 1.3, 2.1, 2.2, 2.3, 2.4, 3.1, 3.2, 3.3, 3.4, 3.5, 4.1, 4.2
  */
 class DataPathIntegrationTest extends AnyFlatSpec with ChiselScalatestTester {
   implicit val p: Parameters = new SuperscalarConfig().toInstance

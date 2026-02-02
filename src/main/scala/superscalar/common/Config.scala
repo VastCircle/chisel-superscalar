@@ -29,6 +29,7 @@ case class SSCoreParams(
   numLSUs: Int = 1,            // Load/Store Unit 数量
   fetchWidth: Int = 4,         // 取指宽度
   decodeWidth: Int = 2,        // 译码宽度
+  dispatchWidth: Int = 2,      // 分发宽度
   issueWidth: Int = 2,         // 发射宽度
   commitWidth: Int = 2,        // 提交宽度
   ftqSize: Int = 16 ,           // FTQ 大小（解耦式前端）
@@ -43,13 +44,13 @@ case class SSCoreParams(
   numLregs:Int = 32,
   numPregs:Int = 128,
   renameSnapshotNum:Int = 2,
-  dispatchWidth:Int = 2,
   issueParams: Seq[IssueParams] = Seq(  // 发射队列的配置 ,内存 ，加减，乘除，浮点指令
     IssueParams(issueWidth=1, numEntries=16, iqType=IQ_MEM, dispatchWidth=2, numReadPortsPerExu=2),  // MEM: 地址 + 数据
     IssueParams(issueWidth=3, numEntries=16, iqType=IQ_INT, dispatchWidth=2, numReadPortsPerExu=2)),  // INT: 2 ALU + 1 BRU (rs1 + rs2)
     // IssueParams(issueWidth=1, numEntries=16, iqType=IQ_FP, dispatchWidth=2, isFp=true, numReadPortsPerExu=3)),  // FPU: rs1 + rs2 + rs3
   robSize:Int = 32,
-  writebackWidth:Int = 4,
+  writebackWidth:Int = 5,
+  idBits:Int = 5,
 
 )
 

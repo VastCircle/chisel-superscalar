@@ -29,20 +29,16 @@ class Core(implicit p: Parameters) extends SSModule {
   val io = IO(new Bundle {
     // ========== 内存接口 ==========
     val imem = new MemIO  // 指令内存接口
-    // TODO: 添加数据内存接口
-    // val dmem = new MemIO  // 数据内存接口
+    val dmem = new MemIO  // 数据内存接口
     
     // ========== 初始化接口 ==========
     val initPC = Input(UInt(ssParams.vaddrBitsExtended.W))
     val start = Input(Bool())
-    
    
   })
 
-  // ========== 实例化前端模块 ==========
   val frontend = Module(new DecoupledFrontend)
   
-  // 连接前端初始化信号
   frontend.io.initPC := io.initPC
   frontend.io.start := io.start
   
@@ -52,6 +48,11 @@ class Core(implicit p: Parameters) extends SSModule {
   // ========== 实例化后端模块 ==========
   val backend = Module(new Backend)
 
+  backend.io.dmem <> io.dmem
+
+  dontTouch(io.dmem)
+  dontTouch(backend.io.dmem)
+
   // ========== 连接前端到后端 ==========
   // Frontend 将取到的指令发送给 Backend
   backend.io.fromFrontend <> frontend.io.toBackend
@@ -60,11 +61,7 @@ class Core(implicit p: Parameters) extends SSModule {
   // Backend 将重定向信号和提交信号发送给 Frontend
   frontend.io.fromBackend <> backend.io.toFrontend
 
-  // ========== 连接数据内存接口 ==========
-  // TODO: 当 LSU 实现后，连接数据内存接口
-  // backend.io.dmem <> io.dmem
-
-  // ========== 调试接口连接 ==========
+  backend.io.tlb <> DontCare
  
 }
 

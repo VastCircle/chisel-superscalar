@@ -111,14 +111,6 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
     Cat(addr(ssParams.xlen - 1, log2Ceil(bytes)), 0.U(log2Ceil(bytes).W))
   }
 
-  def generatePipeControl(lastFire: Bool, thisFire: Bool, thisFlush: Bool, lastFlush: Bool): Bool = {
-    val valid = RegInit(false.B)
-    when(thisFlush)(valid := false.B)
-      .elsewhen(lastFire && !lastFlush)(valid := true.B)
-      .elsewhen(thisFire)(valid := false.B)
-    valid
-  }
-
   def fetchMask(addr: UInt) = {
     val idx = addr(log2Ceil(ssParams.fetchWidth)+log2Ceil(ssParams.coreInstBytes)-1, log2Ceil(ssParams.coreInstBytes))
       ((1 << ssParams.fetchWidth)-1).U << idx
@@ -213,11 +205,6 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
 
   val f2_inst = VecInit.tabulate(ssParams.fetchWidth)(i =>( 
   if (i == ssParams.fetchWidth - 1) { 0.U(32.W) } else icache_resp_data((i+2)*16-1, i*16))) // 直接按照32bit进行划分
-
-
-
-
-
 
 
   dontTouch(f2_inst)

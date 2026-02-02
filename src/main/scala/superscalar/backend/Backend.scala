@@ -15,6 +15,7 @@ import superscalar.backend.datapath._
 import superscalar.backend.exu._
 import superscalar.backend.rob._
 import superscalar.backend.csr._
+import superscalar.lsu._
 import superscalar.{FTQtoBackendIO, BackendtoFrontendIO}
 import superscalar.backend
 
@@ -43,18 +44,13 @@ class Backend(implicit p: Parameters) extends SSModule {
     val toFrontend = new BackendtoFrontendIO        // 向前端发送重定向信号
     
     // ========== 内存接口 ==========
-    // TODO: 添加 LSU 的内存接口
+    // TLB 接口（连接到 LSU）
+    val tlb = Vec(backendParams.numLsuExu * 2, new TLBReq)
     
+    // DCache 接口（连接到 LSU）
+    val dmem = new superscalar.MemIO
 
   })
-
-  def generatePipeControl(lastFire: Bool, thisFire: Bool, thisFlush: Bool, lastFlush: Bool): Bool = {
-    val valid = RegInit(false.B)
-    when(thisFlush)(valid := false.B)
-      .elsewhen(lastFire && !lastFlush)(valid := true.B)
-      .elsewhen(thisFire)(valid := false.B)
-    valid
-  }
 
 
   // ========== 1. 指令译码模块 (Decode) ==========
@@ -68,6 +64,7 @@ class Backend(implicit p: Parameters) extends SSModule {
     Module(new IssueQueue(iqParam))
   }
 
+
   val dataPath = Module(new DataPath)
 
   val aluUnits = Seq.fill(backendParams.numAluExu)(Module(new AluUnit))
@@ -77,6 +74,11 @@ class Backend(implicit p: Parameters) extends SSModule {
   val csrFile = Module(new CSRFile)
 
   val rob = Module(new Rob)
+  
+  // ========== LSU 模块 ==========
+  val lsuModule = Module(new LSU)
+
+  io.dmem <> lsuModule.io.dmem
 
   // 连接前端到译码
   // 这里不用插入寄存器，因为已经有队列插在里面了
@@ -86,24 +88,22 @@ class Backend(implicit p: Parameters) extends SSModule {
   // 这个stall 应该是给 decode , ibuffer ready用的 ， 
 
   // 这个其实写里面也行，后面再看
-  val decode2rename_stalls = decode.io.toRename.zip(rename.io.fromDecode).map 
-                           {case (d,r) => d.valid && !r.ready}.scanLeft(false.B)(_ || _).tail
-
-  val decode2rename_stall = decode2rename_stalls.last
-
-
-  // 给ibuf 的 ready 加一个条件
-  (0 until ssParams.decodeWidth).map { i =>
-    io.fromFrontend.ibuf(i).ready := decode.io.fromFrontend.ibuf(i).ready && !decode2rename_stall
-  }
-
-  
+ 
   // 因为有可以存在有valid 已经握手了，握手了的下一个cycle 就mask掉
   val decode2rename_masks = RegInit(VecInit(Seq.fill(ssParams.decodeWidth)(false.B)))
 
+
+  val decode2rename_stalls = decode.io.toRename.zipWithIndex.map { case (t, idx) => !t.fire && ! (t.valid && decode2rename_masks(idx))}.scanLeft(false.B)(_ || _).tail
+
+  val decode2rename_stall = decode2rename_stalls.last
+
   decode2rename_masks.zipWithIndex.map{ case (mask, i) => 
-    when(decode.io.fromFrontend.ibuf(i).fire) {mask := false.B} // 或者也可以通过没有stall了
+    when(io.fromFrontend.ibuf(i).fire) {mask := false.B} // 或者也可以通过没有stall了
     .elsewhen(decode.io.toRename(i).fire) {mask := true.B}
+  }
+  // 给ibuf 的 ready 加一个条件
+  (0 until ssParams.decodeWidth).map { i =>
+    io.fromFrontend.ibuf(i).ready := decode.io.fromFrontend.ibuf(i).ready && !decode2rename_stall
   }
 
   (0 until ssParams.decodeWidth).map { i => 
@@ -129,13 +129,13 @@ class Backend(implicit p: Parameters) extends SSModule {
   rename.io.commit <> DontCare 
   rename.io.writeback <> writeback_busytable
 
-  // ========== 3. 指令分发模块 (Dispatch) ==========
+  // ==========  指令分发模块 (Dispatch) ==========
   
   // 连接重命名到分发
   // dispatch 和 rename 的 第二个cycle 之间我是没有pipeline的
   dispatch.io.FromRename <> rename.io.toDispatch
 
-  // ========== 4. 发射队列 (Issue Queues) ==========
+  // ==========  发射队列 (Issue Queues) ==========
   // 根据 issueParams 创建多个发射队列
   
   
@@ -145,8 +145,11 @@ class Backend(implicit p: Parameters) extends SSModule {
     dispatch.io.fromIssue(i) <> issueQueues(i).io.toDispatch
   }
 
+  dispatch.io.toLsu <> lsuModule.io.allocate
+  dispatch.io.fromLsu <> lsuModule.io.todispatch
 
-  // ========== 5. 数据通路模块 (DataPath) ==========
+
+  // ==========  数据通路模块 (DataPath) ==========
   // DataPath 包含寄存器文件、寄存器读取控制和 Bypass 网络
   
   // 连接发射队列到 DataPath
@@ -161,7 +164,7 @@ class Backend(implicit p: Parameters) extends SSModule {
   }
 
 
-  // ========== 6. 执行单元 (Execution Units) ==========
+  // ==========  执行单元 (Execution Units) ==========
   // 根据 BackendParams 创建执行单元
 
 
@@ -214,11 +217,25 @@ class Backend(implicit p: Parameters) extends SSModule {
     // aguUnits(i).io.req <> dataPath.io.toExeUnits(aguIqIdx)(i)
     issueQueues(0).io.FromDataPath(i) := aguUnits(i).io.fu_type
     aguUnits(i).io.flush := false.B  // TODO: 连接 flush 信号
-    aguUnits(i).io.memReq.ready := false.B // TODO : 需要调整
-    // TODO: 连接 AGU 的访存请求到 LSU
+    
+    // ========== Task 9: 连接 AGU 到 LSU ==========
+    // 根据访存类型（Load/Store）将请求路由到 LSU
+    val isLoad = aguUnits(i).io.memReq.bits.uop.uses_ldq
+    val isStore = aguUnits(i).io.memReq.bits.uop.uses_stq
+    
+    // 连接 Load 请求
+    lsuModule.io.memReq(i).valid := aguUnits(i).io.memReq.valid
+    lsuModule.io.memReq(i).bits := aguUnits(i).io.memReq.bits
+
+    // AGU 的 memReq.ready 信号：Load 或 Store 任一准备好即可
+    aguUnits(i).io.memReq.ready := lsuModule.io.memReq(i).ready
+
   }
 
-  // ========== 7. 写回网络 (WriteBack) ==========
+  // TODO: 先这样写
+  lsuModule.io.writeBack.map(_.ready := true.B)
+
+  // ==========  写回网络 (WriteBack) ==========
   // 聚合所有执行单元的写回请求
   
   // ALU 写回
@@ -226,6 +243,7 @@ class Backend(implicit p: Parameters) extends SSModule {
     writeBackReqs(i).valid := aluUnits(i).io.writeBack.valid
     writeBackReqs(i).bits.pdest := aluUnits(i).io.writeBack.bits.uop.pdst
     writeBackReqs(i).bits.data := aluUnits(i).io.writeBack.bits.data
+    writeBackReqs(i).bits.debug_pc := aluUnits(i).io.writeBack.bits.debug_pc
   }
   
   // BRU 写回
@@ -234,14 +252,29 @@ class Backend(implicit p: Parameters) extends SSModule {
     writeBackReqs(bruOffset + i).valid := bruUnits(i).io.writeBack.valid
     writeBackReqs(bruOffset + i).bits.pdest := bruUnits(i).io.writeBack.bits.uop.pdst
     writeBackReqs(bruOffset + i).bits.data := bruUnits(i).io.writeBack.bits.data
+    writeBackReqs(bruOffset + i).bits.debug_pc := bruUnits(i).io.writeBack.bits.debug_pc
   }
   
-  // AGU 写回
+  // AGU 写回（Store 指令的地址计算完成）
   val aguOffset = backendParams.numAluExu + backendParams.numBruExu
   for (i <- 0 until backendParams.numLsuExu) {
     writeBackReqs(aguOffset + i).valid := aguUnits(i).io.writeBack.valid
     writeBackReqs(aguOffset + i).bits.pdest := aguUnits(i).io.writeBack.bits.uop.pdst
     writeBackReqs(aguOffset + i).bits.data := aguUnits(i).io.writeBack.bits.data
+    writeBackReqs(aguOffset + i).bits.debug_pc := aguUnits(i).io.writeBack.bits.debug_pc
+  }
+  
+  // ==========  LSU Load 写回 ==========
+  // LSU Load 写回到 DataPath（Load 指令的数据返回）
+  val lsuLoadOffset = backendParams.numAluExu + backendParams.numBruExu + backendParams.numLsuExu
+  for (i <- 0 until backendParams.numLsuExu) {
+    // 检查是否有足够的写回端口
+    if (lsuLoadOffset + i < ssParams.writebackWidth) {
+      writeBackReqs(lsuLoadOffset + i).valid := lsuModule.io.writeBack(i).valid
+      writeBackReqs(lsuLoadOffset + i).bits.pdest := lsuModule.io.writeBack(i).bits.uop.pdst
+      writeBackReqs(lsuLoadOffset + i).bits.data := lsuModule.io.writeBack(i).bits.data
+      writeBackReqs(lsuLoadOffset + i).bits.debug_pc := lsuModule.io.writeBack(i).bits.debug_pc
+    }
   }
   
   // 连接写回到 DataPath
@@ -317,6 +350,7 @@ class Backend(implicit p: Parameters) extends SSModule {
       robWbReqs(i).bits.rfWen := aluUnits(i).io.writeBack.bits.uop.dst_rtype =/= RT_X
       robWbReqs(i).bits.exceptionVec := 0.U
       robWbReqs(i).bits.memAddr := 0.U
+      robWbReqs(i).bits.debug_pc := aluUnits(i).io.writeBack.bits.debug_pc
   }
 
   for (i <- 0 until  backendParams.numBruExu) {
@@ -332,6 +366,27 @@ class Backend(implicit p: Parameters) extends SSModule {
       robWbReqs(wb_idx).bits.rfWen := bruUnits(i).io.writeBack.bits.uop.dst_rtype =/= RT_X
       robWbReqs(wb_idx).bits.exceptionVec := 0.U
       robWbReqs(wb_idx).bits.memAddr := 0.U
+      robWbReqs(wb_idx).bits.debug_pc := bruUnits(i).io.writeBack.bits.debug_pc
+  }
+  
+  // ========== Task 9: LSU Load 写回到 ROB ==========
+  val lsuLoadWbOffset = backendParams.numAluExu + backendParams.numBruExu + backendParams.numLsuExu
+  for (i <- 0 until backendParams.numLsuExu) {
+    if (lsuLoadWbOffset + i < ssParams.writebackWidth) {
+      val wb_idx = lsuLoadWbOffset + i
+      robWbReqs(wb_idx).valid := lsuModule.io.writeBack(i).valid
+      robWbReqs(wb_idx).bits.robIdx := lsuModule.io.writeBack(i).bits.uop.rob_idx
+      robWbReqs(wb_idx).bits.pdest := lsuModule.io.writeBack(i).bits.uop.pdst
+      robWbReqs(wb_idx).bits.data := lsuModule.io.writeBack(i).bits.data
+      robWbReqs(wb_idx).bits.redirect := false.B  // Load 不产生重定向
+      robWbReqs(wb_idx).bits.exception := false.B  // TODO: 连接 LSU 的异常信号
+      robWbReqs(wb_idx).bits.redirectTarget := 0.U
+      robWbReqs(wb_idx).bits.mispredicted := false.B
+      robWbReqs(wb_idx).bits.rfWen := lsuModule.io.writeBack(i).bits.uop.dst_rtype =/= RT_X
+      robWbReqs(wb_idx).bits.exceptionVec := 0.U  // TODO: 连接 LSU 的异常向量
+      robWbReqs(wb_idx).bits.memAddr := 0.U  // TODO: 连接 LSU 的访存地址
+      robWbReqs(wb_idx).bits.debug_pc := lsuModule.io.writeBack(i).bits.debug_pc
+    }
   }
 
   
@@ -347,6 +402,9 @@ class Backend(implicit p: Parameters) extends SSModule {
     rename.io.commit(i).bits.old_pdst := rob.io.commit(i).oldPdest
     rename.io.commit(i).bits.pdst := rob.io.commit(i).pdest
   }
+  
+  // ========== Task 9: ROB 提交信号连接到 LSU ==========
+  lsuModule.io.commit <> rob.io.commit
 
   // ========== 11. 控制信号连接 ==========
   // flush 信号
@@ -354,14 +412,26 @@ class Backend(implicit p: Parameters) extends SSModule {
   rename.io.flush := flush
   dataPath.io.flush := flush
   
+  // ========== Task 9: 连接 LSU 的 flush 信号 ==========
+  lsuModule.io.flush := flush
+  
   // redirect 信号
   val redirect = rob.io.flush  // 简化：flush 即为 redirect
   rename.io.redirect := redirect
   
+  // ========== Task 9: 处理 LSU 的重定向信号 ==========
+  // LSU 可能因为 RAW 违例产生重定向
+  // 优先级：ROB flush > LSU redirect
+  val lsuRedirect = lsuModule.io.redirect.valid && !flush
+  
   // 连接 ROB 的重定向信号到前端
-  io.toFrontend.redirect.valid := rob.io.flush
-  io.toFrontend.redirect.bits.ftqPtr := 0.U.asTypeOf(new FtqPtr)  // TODO: 连接正确的 FTQ 指针
-  io.toFrontend.redirect.bits.target := rob.io.redirect_target
+  io.toFrontend.redirect.valid := rob.io.flush || lsuRedirect
+  io.toFrontend.redirect.bits.ftqPtr := Mux(rob.io.flush, 
+    0.U.asTypeOf(new FtqPtr),  // TODO: 连接正确的 FTQ 指针
+    lsuModule.io.redirect.bits.ftqPtr)
+  io.toFrontend.redirect.bits.target := Mux(rob.io.flush,
+    rob.io.redirect_target,
+    0.U)  // TODO: 连接 LSU 重定向目标
   io.toFrontend.redirect.bits.mispredict := true.B
   io.toFrontend.redirect.bits.taken := true.B
   io.toFrontend.redirect.bits.cfi_type := CFI_BR
@@ -372,6 +442,8 @@ class Backend(implicit p: Parameters) extends SSModule {
   // BUG: 先不管
   // 一个ftq 块会包含多条指令，需要等那些指令都提交了之后才能够把ftq块清除
   io.toFrontend.commit <> rob.io.commit
+
+  dontTouch(lsuModule.io.dmem)
 
 
 
@@ -385,6 +457,12 @@ class Backend(implicit p: Parameters) extends SSModule {
     issueQueues(i).io.flush := flush
     
   }
+  
+  // ========== Task 9: 连接 LSU 的外部接口 ==========
+  
+  // 连接 TLB 接口
+  io.tlb <> lsuModule.io.tlb
+  
 
 
 }

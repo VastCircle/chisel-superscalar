@@ -83,10 +83,10 @@ class SimpleBusCrossbar1toN(addressSpace: List[(Long, Long)]) extends Module {
 
 }
 
-class SimpleBusCrossbarNto1(n: Int, userBits:Int = 0) extends Module {
+class SimpleBusCrossbarNto1(n: Int, userBits:Int = 0,idBits:Int = 0) extends Module {
   val io = IO(new Bundle {
-    val in = Flipped(Vec(n, new SimpleBusUC(userBits)))
-    val out = new SimpleBusUC(userBits)
+    val in = Flipped(Vec(n, new SimpleBusUC(userBits,idBits = idBits)))
+    val out = new SimpleBusUC(userBits,idBits = idBits)
   })
 
   val s_idle :: s_readResp :: s_writeResp :: Nil = Enum(3)

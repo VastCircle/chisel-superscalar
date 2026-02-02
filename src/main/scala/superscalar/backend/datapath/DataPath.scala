@@ -44,6 +44,7 @@ case class DataPathConfig(
 class WriteBackReq(implicit p: Parameters) extends SSBundle {
   val pdest = UInt(log2Ceil(ssParams.numPregs).W)
   val data = UInt(ssParams.xlen.W)
+  val debug_pc = UInt(ssParams.vaddrBitsExtended.W)
 }
 
 /**
@@ -125,8 +126,6 @@ class DataPath(implicit p: Parameters) extends SSModule {
     // 外层 Vec: 每个发射队列（ALU IQ, LSU IQ, BRU IQ）
     // 内层 Vec: 每个队列的发射端口
     // 
-    // Requirements: 5.1, 5.4, 5.5
-    // 从发射队列发射过来的指令
     // TODO:先使用MicroOp
     val fromIssueQueues = MixedVec(
       ssParams.issueParams.map { iqParam =>
@@ -143,13 +142,8 @@ class DataPath(implicit p: Parameters) extends SSModule {
     )
     
     // ========== 写回接口（来自所有执行单元）==========
-    // Requirement 5.2: WHEN 配置执行单元数量 THEN DataPath 模块 SHALL 提供相应数量的写回端口和 Bypass 源
     val writeBack = Vec(totalWritePorts, Flipped(Valid(new WriteBackReq)))
     
-
-    // ========== 调试接口 ==========
-    // 在任务 7 中实现完整的调试功能
-    // val debug = new DataPathDebugIO
     
     // ========== 刷新信号 ==========
     val flush = Input(Bool())
@@ -182,7 +176,6 @@ class DataPath(implicit p: Parameters) extends SSModule {
    * @param bypassSources Bypass 源列表（按优先级排序）
    * @return 最终选择的数据（Bypass 数据或寄存器文件数据）
    * 
-   * Requirements: 3.1, 3.2, 3.3, 3.6
    */
   def getBypassedData(
     prs: UInt,
@@ -215,7 +208,6 @@ class DataPath(implicit p: Parameters) extends SSModule {
    * 将 WriteBack 阶段的 Bypass 数据聚合到一个列表中
    * 优先级顺序：WriteBack Bypass（索引 0 到 numExu-1）
    * 
-   * Requirements: 3.4
    */
   val bypassSources = Wire(Vec(numBypassSources, Valid(new BypassData)))
   
@@ -369,9 +361,7 @@ class DataPath(implicit p: Parameters) extends SSModule {
     s"Number of issue queues (${io.fromIssueQueues.length}) must match config (${ssParams.issueParams.length})")
   
   // ========== Architectural Register State Export (for Difftest) ==========
-  // Read all 32 architectural registers using dedicated read ports
-  // These ports are allocated at the end of the regFile read port array
-  // This is done combinationally for Difftest export
+
   for (i <- 0 until 32) {
     val portIdx = totalReadPorts + i  // Use ports after the issue queue ports
     // Connect the address from the ROB (which gets it from the rename map table)

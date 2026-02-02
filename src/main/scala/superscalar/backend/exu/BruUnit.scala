@@ -15,8 +15,6 @@ import freechips.rocketchip.rocket.ALU._
  * - 条件分支：BEQ, BNE, BLT, BGE, BLTU, BGEU
  * - 无条件跳转：JAL, JALR
  * 
- * 参考设计文档：.kiro/specs/execution-units/design.md
- * Requirements: 2.1-2.7, 4.1-4.6, 6.4, 10.5
  */
 class BruUnit(implicit p: Parameters) extends SSModule
   with freechips.rocketchip.rocket.constants.ScalarOpConstants
@@ -61,8 +59,7 @@ class BruUnit(implicit p: Parameters) extends SSModule
 
   
   
-  // ========== Task 3.1: 分支比较逻辑 ==========
-  // Requirements: 2.1
+  // ========== 分支比较逻辑 ==========
   val branch_taken = MuxLookup(uop.br_type, false.B)(Seq(
     B_N   -> false.B,
     B_EQ  -> (rs1_data === rs2_data),                    // BEQ: equal
@@ -75,7 +72,7 @@ class BruUnit(implicit p: Parameters) extends SSModule
     B_JR  -> true.B                                      // JALR: always taken
   ))
   
-  // ========== Task 3.2: 目标地址计算 ==========
+  // ========== :目标地址计算 ==========
   val target_offset = imm(20,0).asSInt
   val target_pc = Wire(UInt(ssParams.vaddrBitsExtended.W))
 
@@ -83,40 +80,31 @@ class BruUnit(implicit p: Parameters) extends SSModule
     target_pc := (rs1_data + imm) & ~1.U
   } .elsewhen (uop.br_type === B_J || branch_taken.asBool) {
     // JAL or taken branch: PC + imm
-    // Requirements: 2.2, 2.4
     target_pc := uop.pc + imm
   } .otherwise {
     // Not taken: PC + 4
-    // Requirement: 2.3
     target_pc := uop.pc + 4.U
   }
   
-  // ========== Task 3.3: 返回地址计算 ==========
-  // Requirements: 2.6
   // JAL/JALR 返回地址计算（PC + 4）
   
-  // ========== Task 3.4: 分支预测错误检测 ==========
-  // Requirements: 2.7
   // 实现预测结果与实际结果比较
   val mispredicted = (branch_taken =/= uop.pred_taken) || 
                      (branch_taken.asBool && (target_pc =/= uop.pred_target))
   
-  // ========== Task 3.5: 控制逻辑 ==========
   
-  // 跳转目标对齐检查 - Requirement: 6.4
+  // 跳转目标对齐检查 
   // RISC-V 要求指令地址 4 字节对齐
   val target_misaligned = target_pc(1, 0) =/= 0.U
   
   
-  // 写回请求生成 - Requirements: 4.2, 4.5, 4.6, 10.5
   io.writeBack.valid := io.req.valid
   io.writeBack.bits.uop := uop
   io.writeBack.bits.data := alu.io.out   // 返回地址（PC + 4）
   io.writeBack.bits.redirect := mispredicted
   io.writeBack.bits.redirect_pc := target_pc // 先pc吧
-
+  io.writeBack.bits.debug_pc := uop.pc
   
-  // flush 信号处理 - Requirements: 4.4, 10.3
   // 当 flush 信号有效时，取消所有输出
   when (io.flush) {
     io.writeBack.valid := false.B

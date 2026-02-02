@@ -18,8 +18,6 @@ import scala.annotation.meta.param
  * - 比较运算：SLT, SLTU, SLTI, SLTIU
  * - 移位运算：SLL, SRL, SRA, SLLI, SRLI, SRAI, SLLW, SRLW, SRAW
  * 
- * 参考设计文档：.kiro/specs/execution-units/design.md
- * Requirements: 1.1-1.8, 4.1-4.6, 6.6, 9.1-9.5
  */
 class AluUnit(implicit p: Parameters) extends SSModule
   with freechips.rocketchip.rocket.constants.ScalarOpConstants
@@ -75,9 +73,9 @@ class AluUnit(implicit p: Parameters) extends SSModule
   io.writeBack.bits.data := alu.io.out
   io.writeBack.bits.redirect := false.B
   io.writeBack.bits.redirect_pc := 0.U
+  io.writeBack.bits.debug_pc := uop.pc
   
-  
-  // flush 信号处理 - Requirements: 4.4
+  // flush 信号处理
   // 当 flush 信号有效时，取消所有输出
   when (io.flush) {
     io.writeBack.valid := false.B

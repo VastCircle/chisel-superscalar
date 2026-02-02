@@ -8,6 +8,14 @@ import superscalar.common._
 import superscalar.backend.rob._
 
 
+class FromLSUIO(implicit p: Parameters) extends SSBundle {
+  val ldq_num = Input(UInt((log2Ceil(ssParams.loadQueueSize) + 1).W))
+  val ldq_idx = Input(UInt(log2Ceil(ssParams.loadQueueSize).W))
+  val stq_num = Input(UInt((log2Ceil(ssParams.storeQueueSize) + 1).W))
+  val stq_idx = Input(UInt(log2Ceil(ssParams.storeQueueSize).W))
+} 
+
+
 
 
 class DispatchIO (implicit p: Parameters) extends SSBundle {
@@ -34,9 +42,10 @@ class DispatchIO (implicit p: Parameters) extends SSBundle {
 
     val robptr = Input(new RobPtr)
 
+    val fromLsu = new FromLSUIO
 
+    val toLsu = Vec(ssParams.dispatchWidth, Valid(new MicroOp)) // 发射到ROB的接口
 
-    
 }
 
 
@@ -53,6 +62,9 @@ class Dispatch(implicit p: Parameters) extends SSModule {
   val free_issue_queues = VecInit(io.fromIssue.map(d=>d))
   val free_rob_queues = io.fromRob
 
+  val free_ldq = io.fromLsu.ldq_num
+  val free_stq = io.fromLsu.stq_num
+
   dontTouch(free_issue_queues)
   dontTouch(free_rob_queues)
 
@@ -67,10 +79,14 @@ class Dispatch(implicit p: Parameters) extends SSModule {
     val now_data = io.FromRename(i)
     val before_valid_cnt = PopCount(before_data.map(i => i.valid && i.bits.iq_type === now_data.bits.iq_type))
     val before_rob_cnt = PopCount(before_data.map(i => i.valid))
+    val before_ldq_cnt = PopCount(before_data.map(i => i.valid && i.bits.uses_ldq))
+    val before_stq_cnt = PopCount(before_data.map(i => i.valid && i.bits.uses_stq))
     val free_iq = free_issue_queues(OHToUInt(now_data.bits.iq_type))
     val free_rob = free_rob_queues
     val iq_ready = before_valid_cnt < free_iq 
     val rob_ready = before_rob_cnt < free_rob
+    val ldq_ready = before_ldq_cnt < free_ldq || !now_data.bits.uses_ldq
+    val stq_ready = before_stq_cnt < free_stq || !now_data.bits.uses_stq
 
     dontTouch(now_data)
     // dontTouch(before_rob_cnt)
@@ -81,15 +97,21 @@ class Dispatch(implicit p: Parameters) extends SSModule {
 
 
     // 这样做的原因就是，如果前面的是valid 但是没有握手成功，后面的都不应该成功了
-    (iq_ready && rob_ready && now_data.valid && !(v && !acc) ,now_data.valid)
+    (stq_ready && ldq_ready  && iq_ready && rob_ready && now_data.valid && !(v && !acc) ,now_data.valid)
 
   }.tail
 
   val final_fires_vec = VecInit(final_fires.map(_._1))
 
+  val use_ldq_vec = VecInit(io.FromRename.map(_.bits.uses_ldq))
+  val use_stq_vec = VecInit(io.FromRename.map(_.bits.uses_stq))
 
-  out_uop.zipWithIndex.map{case (uop,i) => uop.rob_idx  := io.robptr.value + PopCount(final_fires_vec.take(i))}
 
+  out_uop.zipWithIndex.map{case (uop,i) => 
+    uop.rob_idx  := io.robptr.value + PopCount(final_fires_vec.take(i))
+    uop.lqIdx    := io.fromLsu.ldq_idx + PopCount(final_fires_vec.zip(use_ldq_vec).map{case(a,b)=>a&b}.take(i)) 
+    uop.sqIdx    := io.fromLsu.stq_idx + PopCount(final_fires_vec.zip(use_stq_vec).map{case(a,b)=>a&b}.take(i)) 
+  }
 
 
   dontTouch(final_fires_vec)
@@ -111,14 +133,16 @@ class Dispatch(implicit p: Parameters) extends SSModule {
   }
 
   dontTouch(io.toIssue)
+
+  for (i <- 0 until ssParams.dispatchWidth) {
+    val lsu_uop = io.toLsu(i)
+    lsu_uop.valid :=  final_fires_vec(i) && (out_uop(i).uses_ldq || out_uop(i).uses_stq)
+    lsu_uop.bits  := out_uop(i)
+  }
  
-  
-
-
 
   for (i <- 0 until ssParams.dispatchWidth) {
     val rob_uop = io.toRob(i)
-    val ren_uop = io.FromRename(i)
 
     rob_uop.valid :=  final_fires_vec(i)
 
@@ -129,4 +153,5 @@ class Dispatch(implicit p: Parameters) extends SSModule {
 
 
 }
+
 

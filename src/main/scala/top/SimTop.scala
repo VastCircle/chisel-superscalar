@@ -9,6 +9,7 @@ import chisel3.stage.ChiselGeneratorAnnotation
 import superscalar._
 import bus.simplebus._
 import device._
+import bus.axi4.AXI4Parameters.idBits
 
 
 // import ced for circt.stage in Chisel 7.0.0
@@ -33,7 +34,7 @@ import device._
  *   val simTop = DifftestModule.top(new SuperscalarCore)
  *   ```
  */
-class SuperscalarSim(implicit p: Parameters) extends Module with HasDiffTestInterfaces {
+class SuperscalarSim(implicit p: Parameters) extends SSModule with HasDiffTestInterfaces {
   override def cpuName: Option[String] = Some("SuperscalarCore")
   
   // ========== Memory Interfaces ==========
@@ -61,25 +62,48 @@ class SuperscalarSim(implicit p: Parameters) extends Module with HasDiffTestInte
 
 
   val mem = Module(new AXI4RAM(memByte = 2L * 1024 * 1024 * 1024, useBlackBox = true))
-  val simplebus = WireInit(0.U.asTypeOf(new SimpleBusUC))
 
 
-  simplebus.req.valid := core.io.imem.req.valid
-  core.io.imem.req.ready := simplebus.req.ready
-  simplebus.req.bits.addr := core.io.imem.req.bits.addr
-  simplebus.req.bits.cmd  := core.io.imem.req.bits.cmd
-  simplebus.req.bits.size  := core.io.imem.req.bits.size
+  val xbar = Module(new SimpleBusCrossbarNto1(2,idBits = ssParams.idBits))
 
-  core.io.imem.resp.valid := simplebus.resp.valid
-  core.io.imem.resp.bits.data := simplebus.resp.bits.rdata
-  core.io.imem.resp.bits.last := simplebus.resp.bits.isReadLast
-  simplebus.resp.ready := core.io.imem.resp.ready
+  val simplebus_i = WireInit(0.U.asTypeOf(new SimpleBusUC(idBits = ssParams.idBits)))
+  val simplebus_d = WireInit(0.U.asTypeOf(new SimpleBusUC(idBits = ssParams.idBits)))
+
+  simplebus_i.req.valid := core.io.imem.req.valid
+  core.io.imem.req.ready := simplebus_i.req.ready
+  simplebus_i.req.bits.addr := core.io.imem.req.bits.addr
+  simplebus_i.req.bits.cmd  := core.io.imem.req.bits.cmd
+  simplebus_i.req.bits.size  := core.io.imem.req.bits.size
+  simplebus_i.req.bits.id.get  := core.io.imem.req.bits.id
+
+  core.io.imem.resp.valid := simplebus_i.resp.valid
+  core.io.imem.resp.bits.data := simplebus_i.resp.bits.rdata
+  core.io.imem.resp.bits.last := simplebus_i.resp.bits.isReadLast
+  core.io.imem.resp.bits.id := simplebus_i.resp.bits.id.get
+  simplebus_i.resp.ready := core.io.imem.resp.ready
 
 
+  simplebus_d.req.valid := core.io.dmem.req.valid
+  core.io.dmem.req.ready := simplebus_d.req.ready
+  simplebus_d.req.bits.addr := core.io.dmem.req.bits.addr
+  simplebus_d.req.bits.cmd  := core.io.dmem.req.bits.cmd
+  simplebus_d.req.bits.size  := core.io.dmem.req.bits.size
+  simplebus_d.req.bits.id.get  := core.io.dmem.req.bits.id
 
-  mem.io.in <> simplebus.toAXI4(true)
+  core.io.dmem.resp.valid := simplebus_d.resp.valid
+  core.io.dmem.resp.bits.data := simplebus_d.resp.bits.rdata
+  core.io.dmem.resp.bits.last := simplebus_d.resp.bits.isReadLast
+  core.io.dmem.resp.bits.id := simplebus_d.resp.bits.id.get
+  simplebus_d.resp.ready := core.io.dmem.resp.ready
 
-  dontTouch(simplebus)
+  simplebus_i <> xbar.io.in(0)
+  simplebus_d <> xbar.io.in(1)
+
+  dontTouch(xbar.io.in)
+
+  mem.io.in <> xbar.io.out.toAXI4(true)
+
+  // dontTouch(simplebus)
   dontTouch(mem.io.in)
 
   // dmem <> core.io.dmem  // TODO: Connect when LSU is implemented

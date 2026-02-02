@@ -17,6 +17,8 @@ case class BackendParams(
   // 执行单元参数
   numAluExu: Int = 1,             // ALU 执行单元数量
   numLsuExu: Int = 1,             // LSU 执行单元数量
+  numLoadPipe: Int = 1,             // LSU 执行单元数量
+  numStorePipe: Int = 1,             // LSU 执行单元数量
   numBruExu: Int = 1,             // BRU 执行单元数量
 
   // 寄存器文件参数
@@ -38,9 +40,10 @@ case class BackendParams(
   // LSU 参数
   loadQueueSize: Int = 8,         // Load Queue 大小
   storeQueueSize: Int = 8,        // Store Queue 大小
+  sbufferSize: Int = 4,           // Store Buffer 大小
 )(implicit p: Parameters) {
 
-  def numExu = numAluExu + numLsuExu + numBruExu
+  def numExu = numAluExu + numLsuExu + numBruExu + numLoadPipe
 
   def numWakeupPorts = numExu  // 唤醒端口数量等于执行单元数量
 
@@ -74,7 +77,8 @@ object BackendParams {
       issueWidth = ssParams.issueWidth,
       commitWidth = ssParams.commitWidth,
       loadQueueSize = ssParams.loadQueueSize,
-      storeQueueSize = ssParams.storeQueueSize
+      storeQueueSize = ssParams.storeQueueSize,
+      sbufferSize = 4  // 默认 4 个 SBuffer 条目
     )
   }
 }

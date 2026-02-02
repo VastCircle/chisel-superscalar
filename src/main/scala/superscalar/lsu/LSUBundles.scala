@@ -1,0 +1,442 @@
+package superscalar.lsu
+
+import chisel3._
+import chisel3.util._
+import org.chipsalliance.cde.config.Parameters
+import superscalar.common._
+import superscalar.backend.BackendParams
+import superscalar.backend.exu.MemoryRequest
+import superscalar.backend.BackendBundles._
+import superscalar.lsu.dcache._
+
+/**
+ * LSU Bundles
+ * 定义 LSU 相关的数据结构和接口
+ * 
+ */
+
+/**
+ * LoadQueueEntry - LoadQueue 条目
+ * 保存已发射但未提交的 Load 指令信息
+ * 
+ */
+class LoadQueueEntry(implicit p: Parameters) extends SSBundle {
+  private val backendParams = BackendParams()
+  private val dcacheParams = dcache.NonBlockingDCacheParams()
+  
+  val valid = Bool()                                    // 该项是否有效
+  val allocated = Bool()                                // 是否已分配
+  val executed = Bool()                                 // 是否已执行
+  val committed = Bool()                                // 是否已提交
+  val need_replay = Bool()                              // 是否需要重发
+  val mshr_can_replay = Bool()                          // 对应 MSHR 是否已完成 refill，可以 replay
+  
+  val uop = new MicroOp()                               // 微操作
+  val paddr = Valid(UInt(PAddrBits.W))                // 物理地址)
+  val vaddr = Valid(UInt(ssParams.vaddrBitsExtended.W))        // 虚拟地址
+  val data = Valid(UInt(ssParams.xlen.W))                      // Load 数据
+
+  val mshr_id = UInt(log2Ceil(dcacheParams.nMSHRs).W)
+  
+  // RAW 违例检测
+  val raw_check_valid = Bool()                          // 是否需要 RAW 检查
+  val older_store_mask = UInt(backendParams.storeQueueSize.W)  // 更老的 Store 掩码
+}
+
+/**
+ * StoreQueueEntry - StoreQueue 条目
+ * 保存已发射但未提交的 Store 指令信息
+ * 
+ */
+class StoreQueueEntry(implicit p: Parameters) extends SSBundle {
+  private val backendParams = BackendParams()
+  
+  val valid = Bool()                                    // 该项是否有效
+  val committed = Bool()                                // 是否已提交
+  
+  val uop = new MicroOp()                               // 微操作
+  val paddr = UInt(PAddrBits.W)                // 物理地址
+  val vaddr = Valid(UInt(ssParams.vaddrBitsExtended.W))        // 虚拟地址
+  val data = Valid(UInt(ssParams.xlen.W))                      // Store 数据
+  val mask = UInt((ssParams.xlen/8).W)                  // 字节掩码
+}
+
+/**
+ * SBufferEntry - SBuffer 条目
+ * 缓存已提交但未写入 DCache 的 Store 数据
+ * 
+ */
+class SBufferEntry(implicit p: Parameters) extends SSBundle {
+  val cacheLineBytes = 64  // 假设 cache line 为 64 字节
+  
+  val valid = Bool()                                    // 该项是否有效
+  val paddr = UInt(PAddrBits.W)                // 物理地址（cache 块对齐）
+  val data = Vec(cacheLineBytes, UInt(8.W))             // 数据（一个 cache 块）
+  val mask = Vec(cacheLineBytes, Bool())                // 字节掩码
+  val age = UInt(20.W)                                  // 年龄计数器（用于超时刷新）
+}
+
+/**
+ * StoreForwardIO - Store-to-Load 前递接口
+ * 用于 LoadUnit 查询 StoreQueue 和 SBuffer 中的数据
+ * 
+ * 注意：这个接口从 StoreQueue/SBuffer（响应者）的角度定义
+ * - StoreQueue/SBuffer 直接使用 new StoreForwardIO（可以写入 Output 字段）
+ * - LoadUnit 使用 Flipped(new StoreForwardIO)（反转所有方向）
+ * 
+ */
+class StoreForwardIO(implicit p: Parameters) extends SSBundle {
+  private val backendParams = BackendParams()
+  
+  // 查询接口（从 LoadUnit 接收查询）
+  val vaddr = Input(UInt(ssParams.vaddrBitsExtended.W))
+  val paddr = Input(UInt(PAddrBits.W))
+  val size = Input(UInt(2.W))
+  val lqIdx = Input(UInt(log2Ceil(backendParams.loadQueueSize).W))
+  
+  // 响应接口（向 LoadUnit 发送响应）
+  val valid = Output(Bool())           // 是否找到匹配的 Store
+  val data_ready = Output(Bool())      // Store 数据是否已就绪
+  val data = Output(UInt(ssParams.xlen.W))
+  val mask = Output(UInt((ssParams.xlen/8).W))
+}
+
+/**
+ * LoadQueueRAWCheckIO - LoadQueue RAW 违例检查接口
+ * 用于 StoreUnit 检查是否有更年轻的 Load 已执行
+ * 
+ * 注意：这个接口从 LoadQueue（响应者）的角度定义
+ * - LoadQueue 直接使用 new LoadQueueRAWCheckIO（接收请求，发送响应）
+ * - StoreUnit 使用 Flipped(new LoadQueueRAWCheckIO)（发送请求，接收响应）
+ * 
+ */
+class LoadQueueRAWCheckIO(implicit p: Parameters) extends SSBundle {
+  private val backendParams = BackendParams()
+  
+  val check = new Bundle {
+    val valid = Input(Bool())
+    val bits = Input(new Bundle {
+      val sqIdx = UInt(log2Ceil(backendParams.storeQueueSize).W)
+      val paddr = UInt(PAddrBits.W)
+    })
+    val resp = Output(new Bundle {
+      val violation = Bool()
+      val lqIdx = UInt(log2Ceil(backendParams.loadQueueSize).W)
+    })
+  }
+}
+
+/**
+ * LoadQueueAllocReq - LoadQueue 分配请求
+ * 
+ */
+class LoadQueueAllocReq(implicit p: Parameters) extends SSBundle {
+  val uop = new MicroOp()
+  val vaddr = Valid(UInt(ssParams.vaddrBitsExtended.W))
+}
+
+/**
+ * LoadQueueUpdateReq - LoadQueue 更新请求
+ * 
+ */
+class LoadQueueUpdateReq(implicit p: Parameters) extends SSBundle {
+  private val backendParams = BackendParams()
+  private val DcacheParams = dcache.NonBlockingDCacheParams()
+  
+  val lqIdx = UInt(log2Ceil(backendParams.loadQueueSize).W)
+  val paddr = Valid(UInt(PAddrBits.W))
+  val data = Valid(UInt(ssParams.xlen.W))
+  val need_replay = Bool()
+  val success = Bool()
+  val mshr_id = UInt(log2Ceil(DcacheParams.nMSHRs).W)
+}
+
+/**
+ * LoadQueueCommitReq - LoadQueue 提交请求
+ * 
+ */
+class LoadQueueCommitReq(implicit p: Parameters) extends SSBundle {
+  private val backendParams = BackendParams()
+  
+  val lqIdx = UInt(log2Ceil(backendParams.loadQueueSize).W)
+
+
+}
+
+/**
+ * LoadReplayReq - Load 重发请求
+ * 
+ */
+class LoadReplayReq(implicit p: Parameters) extends SSBundle {
+  private val backendParams = BackendParams()
+  
+  val lqIdx = UInt(log2Ceil(backendParams.loadQueueSize).W)
+  val uop = new MicroOp()
+  val addr = UInt(ssParams.vaddrBitsExtended.W)
+  val is_paddr = Bool()
+}
+
+
+class FromMissQueueIO(implicit p: Parameters) extends SSBundle {
+  // 来自 DCache/MissQueue 的信息，用于控制 Load replay 等
+  private val dcacheParams = dcache.NonBlockingDCacheParams()
+
+  // 是否有任意 MSHR 在本周期完成 refill（可选调试/性能统计用途）
+  val refill_valid = Bool()
+  // 每个 MSHR 是否已经完成一整行 refill（即 MissEntry.refill_ready），用于 replay gating
+  val mshr_ready = Vec(dcacheParams.nMSHRs, Bool())
+}
+
+/**
+ * StoreQueueAllocReq - StoreQueue 分配请求
+ * 
+ */
+class StoreQueueAllocReq(implicit p: Parameters) extends SSBundle {
+  val uop = new MicroOp()
+  val vaddr = Valid(UInt(ssParams.vaddrBitsExtended.W))
+}
+
+/**
+ * StoreQueueAddrUpdateReq - StoreQueue 地址更新请求
+ * 
+ */
+class StoreQueueAddrUpdateReq(implicit p: Parameters) extends SSBundle {
+  private val backendParams = BackendParams()
+  
+  val sqIdx = UInt(log2Ceil(backendParams.storeQueueSize).W)
+  val paddr = UInt(PAddrBits.W)
+  val data = UInt(ssParams.xlen.W)
+  val mask = UInt((ssParams.xlen/8).W)
+}
+
+/**
+ * StoreQueueDataUpdateReq - StoreQueue 数据更新请求
+ * 
+ */
+class StoreQueueDataUpdateReq(implicit p: Parameters) extends SSBundle {
+  private val backendParams = BackendParams()
+  
+  val sqIdx = UInt(log2Ceil(backendParams.storeQueueSize).W)
+  val data = UInt(ssParams.xlen.W)
+}
+
+/**
+ * StoreQueueCommitReq - StoreQueue 提交请求
+ * 
+ */
+class StoreQueueCommitReq(implicit p: Parameters) extends SSBundle {
+  private val backendParams = BackendParams()
+  
+  val sqIdx = UInt(log2Ceil(backendParams.storeQueueSize).W)
+}
+
+/**
+ * TLBReq - TLB 请求接口
+ * 
+ */
+class TLBReq(implicit p: Parameters) extends SSBundle {
+  val req = Decoupled(new Bundle {
+    val vaddr = UInt(ssParams.vaddrBitsExtended.W)
+    val cmd = UInt(freechips.rocketchip.rocket.M_SZ.W)
+  })
+  
+  val resp = Input(new Bundle {
+    val paddr = UInt(PAddrBits.W)
+    val miss = Bool()
+    val exception = Bool()
+    val exc_cause = UInt(ssParams.xlen.W)
+  })
+}
+
+/**
+ * DCacheLoadIO - DCache Load 接口
+ * 
+ */
+class DCacheLoadIO(params:NonBlockingDCacheParams)(implicit p: Parameters) extends SSBundle {
+  // Stage 0: Tag access
+  val s0_valid = Output(Bool())
+  val s0_vaddr = Output(UInt(ssParams.vaddrBitsExtended.W))
+  
+  // Stage 1: Data access
+  val s1_paddr = Output(UInt(PAddrBits.W))
+  val s1_kill = Output(Bool())
+  
+  // Stage 2: Response
+  val s2_hit = Input(Bool())
+  val s2_data = Input(UInt(ssParams.xlen.W))
+  val s2_miss = Input(Bool())
+  val s2_mshr_id = Input(UInt(log2Ceil(params.nMSHRs).W))
+}
+
+/**
+ * DCacheStoreReq - DCache Store 请求
+ * 
+ */
+class DCacheStoreReq(implicit p: Parameters) extends SSBundle {
+  val cacheLineBytes = 64  // 假设 cache line 为 64 字节
+  
+  val paddr = UInt(PAddrBits.W)
+  val data = UInt((cacheLineBytes * 8).W)
+  val mask = UInt(cacheLineBytes.W)
+}
+
+/**
+ * RedirectReq - 重定向请求
+ * 用于 RAW 违例恢复
+ * 
+ */
+class RedirectReq(implicit p: Parameters) extends SSBundle {
+  private val backendParams = BackendParams()
+  
+  val valid = Bool()
+  val robIdx = UInt(backendParams.robIdxWidth.W)
+  val ftqPtr = new superscalar.frontend.FtqPtr
+  val ftqOffset = UInt(log2Ceil(ssParams.decodeWidth).W)
+}
+
+
+// These bundles support the LSU refactoring to use unified interfaces
+
+/**
+ * CommitReq - Unified commit request for both loads and stores
+ * Replaces separate LoadQueueCommitReq and StoreQueueCommitReq
+ * 
+ * The LSU will internally route to LoadQueue or StoreQueue based on
+ * uop.uses_ldq and uop.uses_stq flags
+ * 
+ */
+class CommitReq(implicit p: Parameters) extends SSBundle {
+  val robIdx = UInt(log2Ceil(ssParams.robEntries).W)
+  val uop = new MicroOp  // Contains uses_ldq/uses_stq to determine queue
+}
+
+/**
+ * LSUAllocateResp - Response from LSU allocation
+ * Indicates how many LoadQueue and StoreQueue entries are available
+ * 
+ */
+class LSUAllocateResp(implicit p: Parameters) extends SSBundle {
+  val ldqReady = UInt((log2Ceil(ssParams.dispatchWidth) + 1).W)  // How many LDQ entries available
+  val stqReady = UInt((log2Ceil(ssParams.dispatchWidth) + 1).W)  // How many STQ entries available
+}
+
+/**
+ * LoadQueueAllocateResp - Response from LoadQueue multi-entry allocation
+ * 
+ */
+class LoadQueueAllocateResp(implicit p: Parameters) extends SSBundle {
+  val ldq_num = UInt((log2Ceil(ssParams.loadQueueSize) + 1).W)
+  val ldq_idx = UInt(log2Ceil(ssParams.loadQueueSize).W)
+}
+
+/**
+ * StoreQueueAllocateResp - Response from StoreQueue multi-entry allocation
+ * 
+ */
+class StoreQueueAllocateResp(implicit p: Parameters) extends SSBundle {
+  val stq_num = UInt((log2Ceil(ssParams.loadQueueSize) + 1).W)
+  val stq_idx = UInt(log2Ceil(ssParams.storeQueueSize).W)
+}
+
+/**
+ * LoadQueueIORefactored - Refactored LoadQueue interface with multi-entry allocation
+ * 
+ * This replaces LoadQueueIO to support multi-entry allocation per cycle
+ * 
+ */
+class LoadQueueIO(implicit p: Parameters) extends SSBundle {
+  private val backendParams = BackendParams()
+  private val dcacheParams = dcache.NonBlockingDCacheParams()
+  
+  // Multi-entry allocation (from Dispatch via LSU)
+  val allocate = Vec(ssParams.dispatchWidth, Flipped(Valid(new MicroOp)))
+  val allocateResp = Output(new LoadQueueAllocateResp)
+  
+  // Update interface (from LoadUnit) - support multiple updates per cycle with backpressure
+  val update = Vec(backendParams.numLsuExu, Flipped(Decoupled(new LoadQueueUpdateReq)))
+  
+  // RAW check interface - support multiple checks per cycle
+  val raw_check = Vec(backendParams.numLsuExu, new LoadQueueRAWCheckIO)
+  
+  // Commit interface (from ROB via LSU) - support multiple commits per cycle
+  val commit = Vec(ssParams.commitWidth, Flipped(Valid(new LoadQueueCommitReq)))
+  
+  // Replay interface
+  val replay = Decoupled(new LoadReplayReq)
+  // 来自 MissQueue 的 MSHR ready 信息，用于控制哪些 load 可以真正 replay
+  val mshr_ready = Input(Vec(dcacheParams.nMSHRs, Bool()))
+
+  // Control signals
+  val flush = Input(Bool())
+}
+
+/**
+ * StoreQueueIORefactored - Refactored StoreQueue interface with multi-entry allocation
+ * 
+ * This replaces StoreQueueIO to support multi-entry allocation per cycle
+ * 
+ */
+class StoreQueueIO(implicit p: Parameters) extends SSBundle {
+  private val backendParams = BackendParams()
+  
+  // Multi-entry allocation (from Dispatch via LSU)
+  val allocate = Vec(ssParams.dispatchWidth,Flipped(Valid(new MicroOp)))
+  val allocateResp = Output(new StoreQueueAllocateResp)
+  
+  // Update interfaces (from StoreUnit) - support multiple updates per cycle with backpressure
+  val update_addr = Vec(backendParams.numLsuExu, Flipped(Decoupled(new StoreQueueAddrUpdateReq)))
+  val update_data = Vec(backendParams.numLsuExu, Flipped(Decoupled(new StoreQueueDataUpdateReq)))
+  
+  // Store-to-Load forwarding interface - support multiple queries per cycle
+  val forward = Vec(backendParams.numLsuExu, new StoreForwardIO)
+  
+  // Commit interface (from ROB via LSU) - support multiple commits per cycle
+  val commit = Vec(ssParams.commitWidth, Flipped(Valid(new StoreQueueCommitReq)))
+  
+  // SBuffer write interface
+  val sbuffer = Decoupled(new SBufferEntry)
+  
+  // Control signals
+  val flush = Input(Bool())
+}
+
+/**
+ * LSUIORefactored - Refactored LSU top-level interface with unified memory operations
+ * 
+ * This replaces the old LSUIO with separate load/store interfaces
+ * Key changes:
+ * - Unified memReq instead of separate loadReq/storeReq
+ * - Unified writeBack instead of separate loadWriteBack/storeWriteBack
+ * - Unified commit instead of separate loadCommit/storeCommit
+ * - Added allocate interface from Dispatch for multi-entry queue allocation
+ * 
+ */
+class LSUIO(implicit p: Parameters) extends SSBundle {
+  private val backendParams = BackendParams()
+  
+  // ========== From Dispatch (NEW) ==========
+  // Multi-entry allocation interface
+  val allocate = Vec(ssParams.dispatchWidth, Flipped(Valid(new MicroOp)))
+  val todispatch = Flipped(new superscalar.backend.dispatch.FromLSUIO)
+  
+  // ========== From Execution Units ==========
+  val memReq = Vec(backendParams.numLsuExu, Flipped(Decoupled(new superscalar.backend.exu.MemoryRequest)))
+  
+  val writeBack = Vec(backendParams.numLsuExu, Decoupled(new superscalar.backend.exu.WriteBackReq))
+  
+  // ========== From ROB ==========
+  val commit = Vec(ssParams.commitWidth, Flipped(new CommitSignal))
+  
+  // ========== Control Signals ==========
+  val redirect = Output(Valid(new RedirectReq))
+  val flush = Input(Bool())
+  
+  // ========== External Interfaces ==========
+  val tlb = Vec(backendParams.numLsuExu * 2, new TLBReq)
+
+  val dmem = new superscalar.MemIO()
+
+  // 来自 DCache/MissQueue 的状态信息（例如 MSHR ready），用于 LSU 内部控制
+  val fromMissQueue = Output(new FromMissQueueIO)
+
+}

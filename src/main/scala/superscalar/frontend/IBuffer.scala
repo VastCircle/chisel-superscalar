@@ -62,17 +62,11 @@ class IBufferIO(implicit p: Parameters) extends SSBundle {
 /**
  * IBuffer - 指令缓冲区
  *
- * 参考香山设计，简化实现：
  * 1. 在IFU和后端解码单元之间缓冲指令
  * 2. 提供流水线解耦，允许IFU和后端以不同速率工作
  * 3. 处理多条指令的入队和出队
  * 4. 支持flush操作清空缓冲区
  *
- * 简化点：
- * - 去除复杂的跨cacheline处理
- * - 简化的指令对齐逻辑
- * - 不处理RVC压缩指令的展开（假设已在IFU完成）
- * - 简化的异常和MMIO处理
  */
 class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelper {
   val io = IO(new IBufferIO)

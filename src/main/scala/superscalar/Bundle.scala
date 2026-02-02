@@ -31,13 +31,14 @@ class FTQtoBackendIO(implicit p: Parameters) extends SSBundle {
 
 class MemReq (implicit p: Parameters) extends SSBundle {
   val addr = UInt(ssParams.xlen.W)
-  val size = UInt(2.W)
   val cmd  = SimpleBusCmd()
+  val size = UInt(2.W)
+  val id = UInt(ssParams.idBits.W)
 }
 
 class MemResp (implicit p: Parameters) extends SSBundle {
   val data = UInt(ssParams.xlen.W)
-  // val size = UInt(2.W)
+  val id = UInt(ssParams.idBits.W)
   val last = Bool()
 }
 

@@ -18,7 +18,6 @@ import freechips.rocketchip.rocket.constants.MemoryOpConstants
  * 注意：AguExu 只负责地址计算和请求生成，实际的访存操作由独立的 LSU 模块处理。
  * 
  * 参考设计文档：.kiro/specs/execution-units/design.md
- * Requirements: 3.1-3.7, 4.2, 4.4, 6.5, 9.6, 9.7
  */
 class AguUnit(implicit p: Parameters) extends SSModule
   with MemoryOpConstants
@@ -48,7 +47,6 @@ class AguUnit(implicit p: Parameters) extends SSModule
   val addr = base + offset
   
   // ========== Task 4.2: 地址对齐检查 ==========
-  // Requirements: 3.6, 6.5
   
   // 根据访存大小检查对齐
   // mem_size: 0=byte, 1=half, 2=word, 3=double
@@ -60,19 +58,18 @@ class AguUnit(implicit p: Parameters) extends SSModule
   ))
   
   // ========== Task 4.3: 访存请求生成 ==========
-  // Requirements: 3.4, 3.5
   
   // 生成访存请求到 LSU
   io.memReq.valid := valid && !misaligned
   io.memReq.bits.uop := uop
   io.memReq.bits.addr := addr
+  io.memReq.bits.is_paddr := true.B
   io.memReq.bits.data := storeData  // Store 数据
-  io.memReq.bits.cmd := uop.mem_cmd  // 访存命令 (Load/Store)
-  io.memReq.bits.size := uop.mem_size  // 访存大小
-  io.memReq.bits.signed := uop.mem_signed  // 符号扩展标记
+  // io.memReq.bits.cmd := uop.mem_cmd  // 访存命令 (Load/Store)
+  // io.memReq.bits.size := uop.mem_size  // 访存大小
+  // io.memReq.bits.signed := uop.mem_signed  // 符号扩展标记
   
   // ========== Task 4.4: RV64I 访存指令支持 ==========
-  // Requirements: 9.6, 9.7
   // 
   // RV64I 扩展访存指令：
   // - LWU: 32 位无符号加载 (mem_size=2, mem_signed=false)
@@ -83,7 +80,6 @@ class AguUnit(implicit p: Parameters) extends SSModule
   // AGU 只需要正确传递这些信息到访存请求
   
   // ========== Task 4.5: AguExu 控制逻辑 ==========
-  // Requirements: 4.2, 4.4
   
   // Store 指令的写回逻辑
   // Store 指令在 AGU 完成地址计算后即可写回（写回 x0，表示完成）
@@ -101,7 +97,8 @@ class AguUnit(implicit p: Parameters) extends SSModule
   io.writeBack.bits.data := 0.U  // Store 不需要写回数据
   io.writeBack.bits.redirect := false.B
   io.writeBack.bits.redirect_pc := 0.U
-  
+
+  io.writeBack.bits.debug_pc := uop.pc
 
   
   // flush 信号处理

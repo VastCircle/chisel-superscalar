@@ -1,0 +1,461 @@
+package superscalar.lsu.dcache
+
+import chisel3._
+import chisel3.util._
+import org.chipsalliance.cde.config.Parameters
+import superscalar.common._
+import superscalar.lsu._
+
+/**
+ * MainPipe IO 定义
+ *
+ * 单独抽成 Bundle，便于在其他模块中复用和阅读
+ */
+class MainPipeIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extends SSBundle {
+  import params._
+
+    // 输入请求
+    val store_req = Flipped(Decoupled(new Bundle {
+      val paddr = UInt(PAddrBits.W)
+      val data = Vec(params.wordsPerBlock, UInt(params.wordBits.W))
+      val mask = UInt(params.blockBytes.W)
+    }))
+    
+    val refill_req = Flipped(Decoupled(new Bundle {
+      val paddr = UInt(PAddrBits.W)
+      val mshr_id = UInt(log2Ceil(params.nMSHRs).W)
+    }))
+
+    val refill_data = Input(UInt((params.blockBytes * 8).W))
+    
+    val probe_req = Flipped(Decoupled(new Bundle {
+      val paddr = UInt(PAddrBits.W)
+      val param = UInt(3.W)
+    }))
+    
+    // 输出响应
+    val store_resp = Valid(new Bundle {
+      val success = Bool()
+    })
+    
+    val refill_resp = Valid(new Bundle {
+      val mshr_id = UInt(log2Ceil(params.nMSHRs).W)
+    })
+    
+    val probe_resp = Valid(new Bundle {
+      val success = Bool()
+    })
+    
+    // Tag 数组读写接口
+    val tagArray_read = new Bundle {
+      val req = Output(new Bundle {
+        val valid = Bool()
+        val bits = UInt(params.indexBits.W)
+      })
+      val resp = Input(Vec(params.nWays, UInt(params.tagBits.W)))
+    }
+    
+    val tagArray_write = Output(new Bundle {
+      val valid = Bool()
+      val set = UInt(params.indexBits.W)
+      val way = UInt(log2Ceil(params.nWays).W)
+      val tag = UInt(params.tagBits.W)
+    })
+    
+    // Data 数组读写接口
+    // 对于 MainPipe，我们希望一次性读出一个 set 下所有 bank、指定 way 的数据，
+    // 因此 read.req 需要提供 set 索引和 way 索引，resp 返回所有 bank 上该 way 的数据。
+    val dataArray_read = new Bundle {
+      val req = Output(new Bundle {
+        val valid = Bool()
+        // {set, way}
+        val bits = UInt((params.indexBits + log2Ceil(params.nWays)).W)
+      })
+      // [bank] 上选定 way 的数据
+      val resp = Input(Vec(params.nBanks, UInt(params.wordBits.W)))
+    }
+    
+    val dataArray_write = Output(new Bundle {
+      val valid = Bool()
+      val set = UInt(params.indexBits.W)
+      val bank = UInt(log2Ceil(params.nBanks).W)
+      val way = UInt(log2Ceil(params.nWays).W)
+      val data = UInt((8 * params.wordBits).W)
+    })
+    
+    // Meta 数组读写接口
+    val metaArray_read = new Bundle {
+      val set = Output(UInt(params.indexBits.W))
+      val meta = Input(Vec(params.nWays, UInt(2.W)))
+    }
+    
+    val metaArray_write = Output(new Bundle {
+      val valid = Bool()
+      val set = UInt(params.indexBits.W)
+      val way = UInt(log2Ceil(params.nWays).W)
+      val meta = UInt(2.W)
+    })
+    
+    // Valid/Dirty bit 数组接口
+    val validArray_write = Output(new Bundle {
+      val valid = Bool()
+      val set = UInt(params.indexBits.W)
+      val way = UInt(log2Ceil(params.nWays).W)
+      val data = Bool()
+    })
+    
+    val dirtyArray_write = Output(new Bundle {
+      val valid = Bool()
+      val set = UInt(params.indexBits.W)
+      val way = UInt(log2Ceil(params.nWays).W)
+      val data = Bool()
+    })
+    
+    // PLRU 接口
+    val plru_victim = new Bundle {
+      val set = Output(UInt(params.indexBits.W))
+      val way = Input(UInt(log2Ceil(params.nWays).W))
+    }
+    
+    val plru_update = Output(new Bundle {
+      val valid = Bool()
+      val set = UInt(params.indexBits.W)
+      val way = UInt(log2Ceil(params.nWays).W)
+    })
+    
+    // WritebackQueue 接口
+    val wb_req = Decoupled(new Bundle {
+      val paddr = UInt(PAddrBits.W)
+      val data = Vec(params.wordsPerBlock, UInt(params.wordBits.W))
+      val cmd = UInt(2.W)  // 0: Release, 1: ProbeAck
+      val param = UInt(3.W)
+    })
+
+    val toMissQueue = Output(new Bundle {
+      val s2_valid = Bool()
+      val s2_mshr_id  = UInt(log2Ceil(params.nMSHRs).W)
+    })
+    
+    // Flush 信号
+    val flush = Input(Bool())
+}
+
+/**
+ * MainPipe - 主流水线
+ * 
+ * 4 级流水线处理 Store、Refill、Probe 和原子操作：
+ * - Stage 0: 仲裁请求，读取 tag 和 meta
+ * - Stage 1: Tag 比较，读取 data，PLRU 替换选择
+ * - Stage 2: 数据合并，Miss 处理
+ * - Stage 3: 写入 cache，发送 writeback 请求
+ * 
+ * 优先级：probe_req > refill_req > store_req > amo_req
+ * 
+ */
+class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends SSModule {
+  val io = IO(new MainPipeIO(params))
+  
+  import params._
+  
+  // ========== 流水线控制信号 ==========
+  val s0_valid = WireInit(false.B)
+  val s1_valid = RegInit(false.B)
+  val s2_valid = RegInit(false.B)
+  val s3_valid = RegInit(false.B)
+  
+  val s0_ready = WireInit(false.B)
+  val s1_ready = WireInit(false.B)
+  val s2_ready = WireInit(false.B)
+  
+  val s0_fire = WireInit(false.B)
+  val s1_fire = WireInit(false.B)
+  val s2_fire = WireInit(false.B)
+  val s3_fire = WireInit(false.B)
+  
+  // ========== Stage 0: 仲裁和 Tag 访问 ==========
+  // 请求类型
+  val REQ_STORE = 0.U(2.W)
+  val REQ_REFILL = 1.U(2.W)
+  val REQ_PROBE = 2.U(2.W)
+  
+  // 优先级仲裁：probe > refill > store
+  val s0_req_type = WireInit(REQ_STORE)
+  val s0_req_paddr = WireInit(0.U(PAddrBits.W))
+  val s0_req_valid = WireInit(false.B)
+  
+  when (io.probe_req.valid) {
+    s0_req_type := REQ_PROBE
+    s0_req_paddr := io.probe_req.bits.paddr
+    s0_req_valid := true.B
+  } .elsewhen (io.refill_req.valid) {
+    s0_req_type := REQ_REFILL
+    s0_req_paddr := io.refill_req.bits.paddr
+    s0_req_valid := true.B
+  } .elsewhen (io.store_req.valid) {
+    s0_req_type := REQ_STORE
+    s0_req_paddr := io.store_req.bits.paddr
+    s0_req_valid := true.B
+  }
+  
+  s0_valid := s0_req_valid
+  
+  // Set 冲突检查
+  val s0_idx = s0_req_paddr(untagBits-1, offsetBits)
+  val s1_idx = WireInit(0.U(indexBits.W))
+  val s2_idx = WireInit(0.U(indexBits.W))
+  val s3_idx = WireInit(0.U(indexBits.W))
+  
+  val s0_s1_conflict = s1_valid && (s0_idx === s1_idx)
+  val s0_s2_conflict = s2_valid && (s0_idx === s2_idx)
+  val s0_s3_conflict = s3_valid && (s0_idx === s3_idx)
+  val s0_set_conflict = s0_s1_conflict || s0_s2_conflict || s0_s3_conflict
+  
+  s0_ready := s1_ready && !s0_set_conflict
+  s0_fire := s0_valid && s0_ready && !io.flush
+  
+  // 握手信号
+  io.probe_req.ready := s0_fire && (s0_req_type === REQ_PROBE)
+  io.refill_req.ready := s0_fire && (s0_req_type === REQ_REFILL)
+  io.store_req.ready := s0_fire && (s0_req_type === REQ_STORE)
+  
+  // 读取 tag 数组
+  io.tagArray_read.req.valid := s0_fire
+  io.tagArray_read.req.bits := s0_idx
+  
+  // ========== Stage 1: Tag 比较和 Data 访问 ==========
+  when (io.flush) {
+    s1_valid := false.B
+  } .elsewhen (s0_fire) {
+    s1_valid := true.B
+  } .elsewhen (s1_fire) {
+    s1_valid := false.B
+  }
+  
+  s1_fire := s1_valid && s2_ready && !io.flush
+  s1_ready := s2_ready || !s1_valid
+  
+  val s1_req_type = RegEnable(s0_req_type, 0.U, s0_fire)
+  val s1_paddr = RegEnable(s0_req_paddr, 0.U, s0_fire)
+  val s1_store_data = RegEnable(io.store_req.bits.data, 0.U.asTypeOf(io.store_req.bits.data), s0_fire)
+  val s1_store_mask = RegEnable(io.store_req.bits.mask, 0.U, s0_fire)
+  val s1_refill_mshr_id = RegEnable(io.refill_req.bits.mshr_id, 0.U, s0_fire)
+  val s1_probe_param = RegEnable(io.probe_req.bits.param, 0.U, s0_fire)
+  
+  s1_idx := RegEnable(s0_idx, 0.U, s0_fire)
+  val s1_tag = s1_paddr(PAddrBits-1, untagBits)
+  
+  // Tag 比较
+  val s1_tag_rdata = io.tagArray_read.resp
+  val s1_tag_hit = Wire(Vec(nWays, Bool()))
+  
+  for (i <- 0 until nWays) {
+    s1_tag_hit(i) := s1_tag_rdata(i) === s1_tag
+  }
+  
+  val s1_hit = s1_tag_hit.reduce(_||_)
+  val s1_hit_way = OHToUInt(s1_tag_hit)
+  
+  // PLRU 替换选择
+  io.plru_victim.set := s1_idx
+  val s1_victim_way = io.plru_victim.way
+  
+  // 选择要访问的路（hit 时用 hit_way，miss 时用 victim_way）
+  val s1_access_way = Mux(s1_hit, s1_hit_way, s1_victim_way)
+  
+  // 读取 data 数组（所有 bank）：提供 set 和选中的 way，底层会在每个 bank 上返回该 way 的数据
+  val s1_data_idx = Cat(s1_idx, s1_access_way)
+  io.dataArray_read.req.valid := s1_fire
+  io.dataArray_read.req.bits := s1_data_idx
+  
+  // ========== Stage 2: 数据合并和 Miss 处理 ==========
+  when (io.flush) {
+    s2_valid := false.B
+  } .elsewhen (s1_fire) {
+    s2_valid := true.B
+  } .elsewhen (s2_fire) {
+    s2_valid := false.B
+  }
+  
+  s2_fire := s2_valid && s2_ready && !io.flush
+  s2_ready := true.B  // s2 总是 ready
+  
+  val s2_req_type = RegEnable(s1_req_type, 0.U, s1_fire)
+  val s2_paddr = RegEnable(s1_paddr, 0.U, s1_fire)
+  val s2_hit = RegEnable(s1_hit, false.B, s1_fire)
+  val s2_hit_way = RegEnable(s1_hit_way, 0.U, s1_fire)
+  val s2_victim_way = RegEnable(s1_victim_way, 0.U, s1_fire)
+  val s2_access_way = RegEnable(s1_access_way, 0.U, s1_fire)
+  val s2_store_data = RegEnable(s1_store_data, 0.U.asTypeOf(s1_store_data), s1_fire)
+  val s2_store_mask = RegEnable(s1_store_mask, 0.U, s1_fire)
+  val s2_refill_mshr_id = RegEnable(s1_refill_mshr_id, 0.U, s1_fire)
+  val s2_probe_param = RegEnable(s1_probe_param, 0.U, s1_fire)
+  
+  s2_idx := RegEnable(s1_idx, 0.U, s1_fire)
+  val s2_tag = s2_paddr(PAddrBits-1, untagBits)
+  
+  // Data 数组响应
+  // io.dataArray_read.resp: Vec[nBanks][wordBits]
+  // 这里根据 bank 顺序组成一个 cache line
+  val s2_data_rdata = io.dataArray_read.resp
+  val s2_old_data = Wire(Vec(wordsPerBlock, UInt(wordBits.W)))
+  for (i <- 0 until wordsPerBlock) {
+    // 当前设计中 nBanks == wordsPerBlock，每个 bank 存一个 word
+    val bankIdx = i
+    s2_old_data(i) := s2_data_rdata(bankIdx)
+  }
+
+  io.toMissQueue.s2_valid := s2_valid
+  io.toMissQueue.s2_mshr_id := s2_refill_mshr_id
+  
+  // 数据合并
+  val s2_new_data = Wire(Vec(wordsPerBlock, UInt(wordBits.W)))
+  
+  when (s2_req_type === REQ_STORE) {
+    // Store: 合并 store 数据和旧数据
+    for (i <- 0 until wordsPerBlock) {
+      val byte_mask = s2_store_mask((i+1)*8-1, i*8)
+      s2_new_data(i) := Mux(byte_mask.orR, s2_store_data(i), s2_old_data(i))
+    }
+  } .elsewhen (s2_req_type === REQ_REFILL) {
+    // Refill: 使用 MSHR 前递的数据
+    s2_new_data := io.refill_data.asTypeOf(s2_new_data)
+  } .otherwise {
+    // Probe: 不修改数据
+    s2_new_data := s2_old_data
+  }
+  
+  // ========== Stage 3: 写入 Cache 和 Writeback ==========
+  when (io.flush) {
+    s3_valid := false.B
+  } .elsewhen (s2_fire) {
+    s3_valid := true.B
+  } .elsewhen (s3_fire) {
+    s3_valid := false.B
+  }
+  
+  s3_fire := s3_valid && !io.flush
+  
+  val s3_req_type = RegEnable(s2_req_type, 0.U, s2_fire)
+  val s3_paddr = RegEnable(s2_paddr, 0.U, s2_fire)
+  val s3_hit = RegEnable(s2_hit, false.B, s2_fire)
+  val s3_hit_way = RegEnable(s2_hit_way, 0.U, s2_fire)
+  val s3_victim_way = RegEnable(s2_victim_way, 0.U, s2_fire)
+  val s3_access_way = RegEnable(s2_access_way, 0.U, s2_fire)
+  val s3_new_data = RegEnable(s2_new_data, 0.U.asTypeOf(s2_new_data), s2_fire)
+  val s3_old_data = RegEnable(s2_old_data, 0.U.asTypeOf(s2_old_data), s2_fire)
+  val s3_refill_mshr_id = RegEnable(s2_refill_mshr_id, 0.U, s2_fire)
+  val s3_probe_param = RegEnable(s2_probe_param, 0.U, s2_fire)
+  
+  s3_idx := RegEnable(s2_idx, 0.U, s2_fire)
+  val s3_tag = s3_paddr(PAddrBits-1, untagBits)
+  
+  // 写入 Tag 数组
+  io.tagArray_write.valid := s3_fire && (s3_req_type === REQ_REFILL)
+  io.tagArray_write.set := s3_idx
+  io.tagArray_write.way := s3_access_way
+  io.tagArray_write.tag := s3_tag
+
+  dontTouch(io.tagArray_write)
+  
+  // 写入 Data 数组（所有 bank）
+  io.dataArray_write.valid := s3_fire
+  io.dataArray_write.set := s3_idx
+  io.dataArray_write.bank := 0.U
+  io.dataArray_write.way := s3_access_way
+  io.dataArray_write.data := s3_new_data.asUInt
+
+  dontTouch(io.dataArray_write)
+
+  // // 先不管mata了
+  // // 写入 Meta 数组
+  val s3_new_meta = WireInit(0.U(2.W))
+  when (s3_req_type === REQ_STORE) {
+    s3_new_meta := 3.U  // Dirty
+  } .elsewhen (s3_req_type === REQ_REFILL) {
+    s3_new_meta := 2.U  // Trunk (exclusive)
+  } .elsewhen (s3_req_type === REQ_PROBE) {
+    // 根据 probe_param 更新
+    s3_new_meta := Mux(s3_probe_param === 0.U, 0.U, 1.U)  // 简化
+  }
+  
+  io.metaArray_write.valid := s3_fire
+  io.metaArray_write.set := s3_idx
+  io.metaArray_write.way := s3_access_way
+  io.metaArray_write.meta := s3_new_meta
+
+  io.metaArray_read <> DontCare
+  
+  // 写入 Valid bit
+  io.validArray_write.valid := s3_fire && (s3_req_type === REQ_REFILL)
+  io.validArray_write.set := s3_idx
+  io.validArray_write.way := s3_access_way
+  io.validArray_write.data := true.B
+
+  dontTouch(io.validArray_write)
+  
+  // 写入 Dirty bit
+  io.dirtyArray_write.valid := s3_fire && (s3_req_type === REQ_STORE)
+  io.dirtyArray_write.set := s3_idx
+  io.dirtyArray_write.way := s3_access_way
+  io.dirtyArray_write.data := true.B
+  
+  // 更新 PLRU
+  io.plru_update.valid := s3_fire && s3_hit
+  io.plru_update.set := s3_idx
+  io.plru_update.way := s3_hit_way
+  
+  // 发送 Writeback 请求
+  val s3_need_wb = WireInit(false.B)
+  val s3_wb_cmd = WireInit(0.U(2.W))
+  val s3_wb_param = WireInit(0.U(3.W))
+  val s3_wb_data = WireInit(s3_old_data)
+  
+  when (s3_req_type === REQ_REFILL && !s3_hit) {
+    // Refill miss: 需要替换，如果 victim 是 valid 则写回
+    s3_need_wb := true.B  // 简化：总是写回
+    s3_wb_cmd := 0.U  // Release
+    s3_wb_param := 0.U
+  } .elsewhen (s3_req_type === REQ_PROBE) {
+    // Probe: 需要返回 ProbeAck
+    s3_need_wb := true.B
+    s3_wb_cmd := 1.U  // ProbeAck
+    s3_wb_param := s3_probe_param
+  }
+  
+  io.wb_req.valid := s3_fire && s3_need_wb
+  io.wb_req.bits.paddr := s3_paddr
+  io.wb_req.bits.data := s3_wb_data
+  io.wb_req.bits.cmd := s3_wb_cmd
+  io.wb_req.bits.param := s3_wb_param
+  
+  // 响应信号
+  io.store_resp.valid := s3_fire && (s3_req_type === REQ_STORE)
+  io.store_resp.bits.success := s3_hit
+  
+  io.refill_resp.valid := s3_fire && (s3_req_type === REQ_REFILL)
+  io.refill_resp.bits.mshr_id := s3_refill_mshr_id
+  
+  io.probe_resp.valid := s3_fire && (s3_req_type === REQ_PROBE)
+  io.probe_resp.bits.success := true.B
+  
+  // ========== 调试信息 ==========
+  when (s3_fire) {
+    when (s3_req_type === REQ_STORE) {
+      when (s3_hit) {
+        printf(p"[MainPipe] Store hit: paddr=0x${Hexadecimal(s3_paddr)}\n")
+      } .otherwise {
+        printf(p"[MainPipe] Store miss: paddr=0x${Hexadecimal(s3_paddr)}\n")
+      }
+    } .elsewhen (s3_req_type === REQ_REFILL) {
+      printf(p"[MainPipe] Refill: paddr=0x${Hexadecimal(s3_paddr)}, mshr_id=$s3_refill_mshr_id\n")
+    } .elsewhen (s3_req_type === REQ_PROBE) {
+      printf(p"[MainPipe] Probe: paddr=0x${Hexadecimal(s3_paddr)}\n")
+    }
+  }
+}
+
+object MainPipe {
+  def apply(params: NonBlockingDCacheParams)(implicit p: Parameters): MainPipe = {
+    Module(new MainPipe(params))
+  }
+}

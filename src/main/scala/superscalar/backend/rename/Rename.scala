@@ -125,19 +125,38 @@ class Rename(implicit p: Parameters) extends SSModule {
     // val t0_valid = io.fromDecode.valid
     val t0_valids = io.fromDecode.map(uop => uop.valid)  // 单独的valid 信号
 
+    val t1_valids = RegInit(VecInit(Seq.fill(ssParams.renameWidth)(false.B)))
+
+
+    val t0_stalls = (0 until ssParams.renameWidth).scanLeft(false.B) { case (stall, index) =>
+      stall || (t0_valids(index) &&  !t1_readys(index))
+    }.tail
+
+    val t1_stalls = (0 until ssParams.renameWidth).scanLeft(false.B) { case (stall, index) =>
+      stall || (t1_valids(index) &&  !io.toDispatch(index).ready)
+    }.tail
+
+    val t0_stall_all = t0_stalls.reduce(_ || _)
+    val t1_stall_all = t1_stalls.reduce(_ || _)
+
+    dontTouch(VecInit(t0_stalls))
+    dontTouch(VecInit(t1_stalls))
+
+
+
+
     // t0_readys := io.fromDecode.map(uop => uop.ready)  // 单独的ready 信号
 
     t0_readys.zipWithIndex.foreach { case (ready, index) =>
-      ready := !t0_valids(index) || t0_fires(index)
+      ready := (!t0_valids(index) || t0_fires(index)) && !(t0_stall_all)
     }
 
-    t0_fires.zipWithIndex.map {case (fire,i) => fire := t0_valids(i) && t1_readys(i)}
+    t0_fires.zipWithIndex.map {case (fire,i) => fire := t0_valids(i) && t1_readys(i) && !t0_stalls(i)}
 
 
     io.fromDecode.zip(t0_readys).foreach { case (uop, ready) =>
       uop.ready := ready
     }
-
 
 
     // 2. 读取映射表的响应
@@ -156,10 +175,11 @@ class Rename(implicit p: Parameters) extends SSModule {
 
     // freeList.io.req := t0_freeListReqs
 
-    val t1_valids = RegInit(VecInit(Seq.fill(ssParams.renameWidth)(false.B)))
 
+
+    // t1_fire 已经是 dispatch 和 issue 的握手了
     for (i <- 0 until ssParams.renameWidth) {
-      t1_fires(i) := t1_valids(i) && io.toDispatch(i).ready
+      t1_fires(i) := t1_valids(i) && io.toDispatch(i).ready && !t1_stalls(i)
     }
 
 
@@ -190,7 +210,7 @@ class Rename(implicit p: Parameters) extends SSModule {
 
     
     t1_readys.zipWithIndex.foreach { case (ready, index) =>
-      ready := !t1_valids(index) || io.toDispatch(index).ready
+      ready := (!t1_valids(index) || io.toDispatch(index).ready) && !(t1_stall_all)
     }
 
 
@@ -264,15 +284,15 @@ class Rename(implicit p: Parameters) extends SSModule {
       out_uop.valid := t1_valids(index)
       
       // ========== Debug Printf: Physical Register Allocation ==========
-      when(t1_fires(index)) {
-        printf("[Rename] PC=0x%x: x%d -> p%d (old_p%d) | src: x%d->p%d x%d->p%d | ready: %d %d\n",
-          uop.pc,
-          uop.ldst, t1_freeListResp(index).pdst, t1_mapReadResp(index).old_pdst,
-          uop.lrs1, prs1_bypass,
-          uop.lrs2, prs2_bypass,
-          out_uop.bits.prs1_ready, out_uop.bits.prs2_ready
-        )
-      }
+      // when(t1_fires(index)) {
+      //   printf("[Rename] PC=0x%x: x%d -> p%d (old_p%d) | src: x%d->p%d x%d->p%d | ready: %d %d\n",
+      //     uop.pc,
+      //     uop.ldst, t1_freeListResp(index).pdst, t1_mapReadResp(index).old_pdst,
+      //     uop.lrs1, prs1_bypass,
+      //     uop.lrs2, prs2_bypass,
+      //     out_uop.bits.prs1_ready, out_uop.bits.prs2_ready
+      //   )
+      // }
 
     }
 

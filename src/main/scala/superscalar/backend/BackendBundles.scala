@@ -102,6 +102,8 @@ object BackendBundles {
     val exception = Bool()
     val exceptionVec = UInt(16.W)
 
+    val debug_pc = UInt(ssParams.vaddrBitsExtended.W)
+
     // LSU 信息
     val memAddr = UInt(ssParams.vaddrBitsExtended.W)
   }
@@ -162,6 +164,10 @@ object BackendBundles {
     val exceptionVec = UInt(16.W)
 
     val ftqPtr = new superscalar.frontend.FtqPtr 
+    val uses_ldq = Bool()
+    val uses_stq = Bool()
+    val lqIdx =  UInt(log2Ceil(ssParams.loadQueueSize).W)
+    val sqIdx =  UInt(log2Ceil(ssParams.storeQueueSize).W)
 
     // Difftest fields
     val isRVC = Bool()              // Is compressed instruction (16-bit)

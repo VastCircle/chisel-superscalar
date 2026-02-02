@@ -337,6 +337,7 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   io.mem.req.bits.size := log2Ceil(blockSize).U
 
   io.mem.req.bits.cmd := SimpleBusCmd.readBurst
+  io.mem.req.bits.id := 0.U
 
   dontTouch(io.mem.req.ready)
 

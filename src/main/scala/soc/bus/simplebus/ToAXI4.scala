@@ -158,10 +158,10 @@ class AXI42SimpleBusConverter() extends Module {
   when (axi.r.fire) { assert(mem.resp.fire && isState(axi_read)); }
 }
 
-
-class SimpleBus2AXI4Converter[OT <: AXI4Lite](outType: OT, isFromCache: Boolean) extends Module {
+// simplebus 只支持一次发出一组数据
+class SimpleBus2AXI4Converter[OT <: AXI4Lite](outType: OT, isFromCache: Boolean, idBits: Int) extends Module {
   val io = IO(new Bundle {
-    val in = Flipped(new SimpleBusUC)
+    val in = Flipped(new SimpleBusUC(idBits = idBits))
     val out = Flipped(Flipped(outType))
   })
 
@@ -180,9 +180,12 @@ class SimpleBus2AXI4Converter[OT <: AXI4Lite](outType: OT, isFromCache: Boolean)
   def LineBeats = 8
   val wlast = WireInit(true.B)
   val rlast = WireInit(true.B)
+  val wen = RegEnable(mem.req.bits.isWrite(), mem.req.fire)
+  val id  = RegEnable(mem.req.bits.id.getOrElse(0.U), mem.req.fire)
+
   if (outType.getClass == classOf[AXI4]) {
     val axi4 = io.out.asInstanceOf[AXI4]
-    axi4.ar.bits.id    := 0.U
+    axi4.ar.bits.id    := mem.req.bits.id.getOrElse(0.U)
     axi4.ar.bits.len   := Mux(mem.req.bits.isBurst(), (LineBeats - 1).U, 0.U)
     axi4.ar.bits.size  := mem.req.bits.size
     axi4.ar.bits.burst := (if (isFromCache) AXI4Parameters.BURST_WRAP
@@ -194,6 +197,7 @@ class SimpleBus2AXI4Converter[OT <: AXI4Lite](outType: OT, isFromCache: Boolean)
     axi4.w.bits.last   := mem.req.bits.isWriteLast() || mem.req.bits.isWriteSingle()
     wlast := axi4.w.bits.last
     rlast := axi4.r.bits.last
+    mem.resp.bits.id.get := id
   }
 
   aw := ar
@@ -204,7 +208,6 @@ class SimpleBus2AXI4Converter[OT <: AXI4Lite](outType: OT, isFromCache: Boolean)
   val awAck = BoolStopWatch(axi.aw.fire, wSend)
   val wAck = BoolStopWatch(axi.w.fire && wlast, wSend)
   wSend := (axi.aw.fire && axi.w.fire && wlast) || (awAck && wAck)
-  val wen = RegEnable(mem.req.bits.isWrite(), mem.req.fire)
 
   axi.ar.valid := mem.isRead
   axi.aw.valid := mem.isWrite && !awAck
@@ -217,8 +220,8 @@ class SimpleBus2AXI4Converter[OT <: AXI4Lite](outType: OT, isFromCache: Boolean)
 }
 
 object SimpleBus2AXI4Converter {
-  def apply[OT <: AXI4Lite](in: SimpleBusUC, outType: OT, isFromCache: Boolean = false): OT = {
-    val bridge = Module(new SimpleBus2AXI4Converter(outType, isFromCache))
+  def apply[OT <: AXI4Lite](in: SimpleBusUC, outType: OT, isFromCache: Boolean = false,idBits:Int = 0): OT = {
+    val bridge = Module(new SimpleBus2AXI4Converter(outType, isFromCache,idBits))
     bridge.io.in <> in
     bridge.io.out
   }
