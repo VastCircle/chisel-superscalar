@@ -259,7 +259,7 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
       val portMask = VecInit((0 until depth).map { idx => 
         iss_readys(idx) && fuMatch(Entries(idx), io.FromDataPath(w)) && Entries(idx).valid
       }).asUInt  // portMask 标记该端口可以接受的槽位
-
+      
       dontTouch(portMask)
       dontTouch(canUsePort)
 

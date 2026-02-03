@@ -81,7 +81,11 @@ class Dispatch(implicit p: Parameters) extends SSModule {
     val before_rob_cnt = PopCount(before_data.map(i => i.valid))
     val before_ldq_cnt = PopCount(before_data.map(i => i.valid && i.bits.uses_ldq))
     val before_stq_cnt = PopCount(before_data.map(i => i.valid && i.bits.uses_stq))
-    val free_iq = free_issue_queues(OHToUInt(now_data.bits.iq_type))
+    
+    val issue_queue_match = (0 until ssParams.issueParams.length).map { i =>
+      now_data.bits.iq_type(ssParams.issueParams(i).iqType)
+    }
+    val free_iq = Mux1H(issue_queue_match, free_issue_queues)
     val free_rob = free_rob_queues
     val iq_ready = before_valid_cnt < free_iq 
     val rob_ready = before_rob_cnt < free_rob

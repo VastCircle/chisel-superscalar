@@ -139,6 +139,10 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   // ******* s2: 数据输出阶段 *******
   val s1_refill_match_s0,s2_refill_match_s0,s2_refill_match_s1 = WireInit(false.B)
 
+  dontTouch(s1_refill_match_s0)
+  dontTouch(s2_refill_match_s0)
+  dontTouch(s2_refill_match_s1)
+
   val s2_valid = cacheConfig.generatePipeControl(s1_fire, s2_fire, s2_flush, s1_flush)
   s2_flush := io.ftqReq.redirect.valid
   val s2_hit   = RegEnable(s1_hit,false.B,s1_fire)
@@ -218,8 +222,8 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   val s0_idx = s0_vaddr(untagBits-1, offsetBits)
   val s0_tag = s0_vaddr(ssParams.vaddrBitsExtended-1, untagBits)
 
-  val refill_match_s1 = s2_valid  && !s2_hit &&  (refill_idx === s1_idx) && (refill_tag === s1_tag) && refill_valid
-  val refill_match_s0 = s2_valid  && !s2_hit &&  (refill_idx === s0_idx) && (refill_tag === s0_tag) && refill_valid
+  val refill_match_s1 = s2_valid  && !s2_hit &&  (refill_idx === s1_idx) && (refill_tag === s1_tag) && refill_valid && s1_valid
+  val refill_match_s0 = s2_valid  && !s2_hit &&  (refill_idx === s0_idx) && (refill_tag === s0_tag) && refill_valid && s0_valid
 
   s1_refill_match_s0 := RegEnable(refill_match_s0, false.B, s0_fire)
 
@@ -241,6 +245,9 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   
   // 确保最多只有一路命中
   assert(PopCount(s1_tag_hit) <= 1.U || !s1_valid)
+
+
+  val refill_buffer = Reg(Vec(refillCycles, UInt(wordBits.W)))
   
   // ========== 数据数组 ==========
   val ramDepth = numSets * refillCycles
@@ -275,16 +282,17 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
     val expandedData = if (wordBits == 64) io.mem.resp.bits.data 
                       else Cat(io.mem.resp.bits.data, io.mem.resp.bits.data)
     dataArray.write(mem_idx, VecInit(Seq.fill(numWays) { expandedData }), wmask)
+    refill_buffer(refill_cnt) := io.mem.resp.bits.data
   }
 
   // 暂存下来需要refill的数据
   // bypass 的原因是由于是s0阶段发起的读tag,在refill_done 的时候才更新新的tag,s1阶段比较的tag可能是无效的 
   // 同样此时s0读取的tag也是不对的，就需要bypass
-  val refill_data = DataHoldBypass(io.mem.resp.bits.data,refill_one_beat && refill_row === mem_idx)
+  // val refill_data = DataHoldBypass(io.mem.resp.bits.data,refill_one_beat && refill_row === mem_idx)
 
     // 把s1 对应的也存下来 ， 需要bypass的
-  val s1_refill_bypass_data = DataHoldBypass(io.mem.resp.bits.data,refill_one_beat && s1_row === mem_idx)
-  val s0_refill_bypass_data = DataHoldBypass(io.mem.resp.bits.data,refill_one_beat && s0_row === mem_idx)
+  // val s1_refill_bypass_data = DataHoldBypass(io.mem.resp.bits.data,refill_one_beat && s1_row === mem_idx)
+  // val s0_refill_bypass_data = DataHoldBypass(io.mem.resp.bits.data,refill_one_beat && s0_row === mem_idx)
 
 
 
@@ -304,7 +312,7 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   // 保护关键信号不被优化
   dontTouch(s2_hit)
   dontTouch(s2_way_mux)
-  dontTouch(refill_data)
+  // dontTouch(refill_data)
   dontTouch(s2_tag_hit)
   dontTouch(io.mem.resp.bits.data)
   dontTouch(s1_data)
@@ -315,9 +323,13 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   // 输出响应
   // toIfu 是单向的,只有握手了才拉高valid信号
   // 如果是refill期间的hit，使用refill数据；否则使用正常的缓存数据或refill数据
+  // io.toIfu.icacheResp.bits.data := Mux(s2_hit && !(s2_refill_match_s0 || s2_refill_match_s1), s2_way_mux, 
+  //                                  Mux(s2_refill_match_s0,s0_refill_bypass_data,
+  //                                  Mux(s2_refill_match_s1,s1_refill_bypass_data,refill_data)))
+  val s2_refill_row = row(s2_vaddr)
+
   io.toIfu.icacheResp.bits.data := Mux(s2_hit && !(s2_refill_match_s0 || s2_refill_match_s1), s2_way_mux, 
-                                   Mux(s2_refill_match_s0,s0_refill_bypass_data,
-                                   Mux(s2_refill_match_s1,s1_refill_bypass_data,refill_data)))
+                                   refill_buffer(s2_refill_row))
 
 
   dontTouch(s2_refill_match_s0)
