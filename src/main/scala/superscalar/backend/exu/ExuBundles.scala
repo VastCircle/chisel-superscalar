@@ -88,8 +88,7 @@ class AguExuIO(implicit p: Parameters) extends baseExuIO {
   // 输出：访存请求到 LSU
   val memReq = Decoupled(new MemoryRequest)
   
-  // 输出：写回请求（Store 指令完成后的写回）
-  val writeBack = Valid(new WriteBackReq)
+
   
   // 控制信号
   val flush = Input(Bool())

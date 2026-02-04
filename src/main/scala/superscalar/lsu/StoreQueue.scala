@@ -95,7 +95,7 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
   // 更新分配指针
   allocPtr := (allocPtr + numRequested)
   
-  // ========== 多端口地址更新逻辑 ==========
+  // ========== 地址更新逻辑 ==========
   for (i <- 0 until backendParams.numLsuExu) {
 
     io.update_addr(i).ready := true.B
@@ -117,7 +117,7 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
     }
   }
   
-  // ========== 多端口数据更新逻辑 ==========
+  // ========== 数据更新逻辑 ==========
   // 使用握手信号：StoreQueue 总是准备好接收数据更新（无背压）
   for (i <- 0 until backendParams.numLsuExu) {
     // StoreQueue 总是准备好接收数据更新
@@ -132,100 +132,215 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
         entry.data.valid := true.B
         
         // 调试输出
-        printf(p"[StoreQueueRefactored] Update Data[$i]: sqIdx=${idx}, " +
-               p"data=0x${Hexadecimal(io.update_data(i).bits.data)}\n")
+        // printf(p"[StoreQueueRefactored] Update Data[$i]: sqIdx=${idx}, " +
+        //        p"data=0x${Hexadecimal(io.update_data(i).bits.data)}\n")
       }
     }
   }
   
-  // ========== 多端口 Store-to-Load 前递逻辑 ==========
+  // ========== Store-to-Load 前递逻辑 ==========
+  
+  // 字节级地址重叠检查函数
+  def byteOverlap(storePaddr: UInt, storeMask: UInt, 
+                  loadPaddr: UInt, loadSize: UInt): Bool = {
+    val cacheLineAddrBits = 6  // 64-byte cache line
+    val cacheLineMatch = storePaddr(PAddrBits-1, cacheLineAddrBits) === 
+                         loadPaddr(PAddrBits-1, cacheLineAddrBits)
+    
+    // 计算字节范围
+    val storeStart = storePaddr(5, 0)  // 字节偏移（0-63）
+    val storeEnd = storeStart + PopCount(storeMask)
+    val loadStart = loadPaddr(5, 0)
+    val loadEnd = loadStart + (1.U << loadSize)  // loadSize: 0->1, 1->2, 2->4, 3->8
+    
+    // 检查字节重叠：!(storeEnd <= loadStart || loadEnd <= storeStart)
+    val byteOverlap = !((storeEnd <= loadStart) || (loadEnd <= storeStart))
+    
+    cacheLineMatch && byteOverlap
+  }
+  
   for (i <- 0 until backendParams.numLsuExu) {
     val forwardVaddr = io.forward(i).vaddr
     val forwardPaddr = io.forward(i).paddr
     val forwardSize = io.forward(i).size
     val forwardLqIdx = io.forward(i).lqIdx
     
+    // 查找所有匹配的 Store entry
     val forwardMatches = entries.zipWithIndex.map { case (entry, idx) =>
-      val isValid = entry.valid && entry.vaddr.valid
-      val addrMatch = (entry.paddr(PAddrBits-1, 6) === forwardPaddr(PAddrBits-1, 6))
-      val isOlder = idx.U < forwardLqIdx
+      // 基本有效性检查
+      val isValid = entry.valid && entry.vaddr.valid && entry.data.valid
       
-      (isValid && addrMatch && isOlder, entry, idx.U)
+      // 字节级地址匹配
+      val addrMatch = byteOverlap(
+        entry.paddr, entry.mask,
+        forwardPaddr, forwardSize
+      )
+      
+      // 年龄比较：使用 sqIdx 和 commitPtr 判断 Store 是否比 Load 更老
+      // 更老的 Store 是指：在 StoreQueue 中位置更靠前（sqIdx 更小）
+      // 使用循环队列指针比较：如果 sqIdx < commitPtr.value，说明在 wrap 之后
+      val entrySqIdx = entry.uop.sqIdx
+      val sameFlag = (entrySqIdx >= commitPtr.value) === (forwardLqIdx >= commitPtr.value)
+      val isOlder = Mux(sameFlag,
+        entrySqIdx < forwardLqIdx,  // same flag: 直接比较
+        entrySqIdx >= commitPtr.value  // different flag: entry 在 wrap 之后，更老
+      )
+      
+      (isValid && addrMatch && isOlder, entry, idx.U, entrySqIdx)
     }
     
     val hasForwardMatch = forwardMatches.map(_._1).reduce(_ || _)
-    val forwardMatchBits = VecInit(forwardMatches.map(_._1))
-    val forwardIdx = PriorityEncoder(forwardMatchBits.reverse)
-    val actualForwardIdx = (size - 1).U - forwardIdx
-    val forwardEntry = entries(actualForwardIdx)
+    
+    // 如果有多个匹配，选择最老的（sqIdx 最小的）
+    val matchVec = VecInit(forwardMatches.map(_._1))
+    val matchSqIndices = VecInit(forwardMatches.map(_._4))
+    
+    // 找到所有匹配的 entry，选择 sqIdx 最小的
+    val oldestMatchOH = Wire(Vec(size, Bool()))
+    oldestMatchOH := 0.U.asTypeOf(Vec(size, Bool()))
+    
+    when (hasForwardMatch) {
+      // 找到所有匹配的 sqIdx
+      val matchSqIdxVec = (0 until size).map { j =>
+        Mux(matchVec(j), matchSqIndices(j), size.U)
+      }
+      val minSqIdx = matchSqIdxVec.reduce((a, b) => Mux(a < b, a, b))
+      
+      // 找到 sqIdx 最小的 entry
+      for (j <- 0 until size) {
+        when (matchVec(j) && (matchSqIndices(j) === minSqIdx)) {
+          oldestMatchOH(j) := true.B
+        }
+      }
+    }
+    
+    val oldestMatchIdx = OHToUInt(oldestMatchOH)
+    val forwardEntry = entries(oldestMatchIdx)
+    
+    // 提取对应字节的数据
+    // StoreQueue 的 data 是 64 位，mask 是 8 位（每字节一个 bit）
+    // Store 数据按小端序存储：data[7:0] 对应最低地址字节
+    val storePaddr = forwardEntry.paddr
+    val loadPaddr = forwardPaddr
+    
+    // 计算 Load 相对于 Store 的字节偏移（在 8 字节对齐范围内）
+    val storeByteOffset = storePaddr(2, 0)  // Store 的字节偏移（0-7）
+    val loadByteOffset = loadPaddr(2, 0)    // Load 的字节偏移（0-7）
+    // 计算偏移差，处理可能的 wrap-around（虽然理论上不会发生，因为都在同一个 cache line）
+    val byteOffsetDiff = Mux(loadByteOffset >= storeByteOffset,
+      loadByteOffset - storeByteOffset,
+      (8.U + loadByteOffset) - storeByteOffset
+    )
+    
+    // 从 Store 的 64 位数据中提取 Load 需要的字节
+    // Store 数据按小端序存储：data[7:0] 对应 storeByteOffset，data[15:8] 对应 storeByteOffset+1，等等
+    val forwardDataBytes = Wire(Vec(8, UInt(8.W)))
+    for (j <- 0 until 8) {
+      val loadByteAddr = loadByteOffset + j.U  // Load 需要的字节地址
+      val storeByteIdx = Mux(loadByteAddr >= storeByteOffset,
+        loadByteAddr - storeByteOffset,  // Load 在 Store 之后
+        (8.U + loadByteAddr) - storeByteOffset  // Load 在 Store 之前（wrap around，但理论上不会发生）
+      )
+      
+      when (storeByteIdx < 8.U && forwardEntry.mask(storeByteIdx)) {
+        // 从 64 位数据中提取对应字节
+        // 使用 Mux1H 选择对应的字节
+        forwardDataBytes(j) := Mux1H(
+          (0 until 8).map(i => (storeByteIdx === i.U) -> forwardEntry.data.bits(8*(i+1)-1, 8*i))
+        )
+      } .otherwise {
+        forwardDataBytes(j) := 0.U
+      }
+    }
+    
+    // 根据 load size 选择需要的字节数
+    // 注意：符号扩展应该在 LoadUnit 中根据 mem_signed 进行，这里只提取数据
+    val forwardData = MuxLookup(forwardSize, 0.U)(Seq(
+      0.U -> Cat(0.U(56.W), forwardDataBytes(0)),  // Byte: 1 byte
+      1.U -> Cat(0.U(48.W), forwardDataBytes(1), forwardDataBytes(0)),  // Half: 2 bytes
+      2.U -> Cat(0.U(32.W), forwardDataBytes(3), forwardDataBytes(2), 
+                 forwardDataBytes(1), forwardDataBytes(0)),  // Word: 4 bytes
+      3.U -> Cat(forwardDataBytes(7), forwardDataBytes(6), forwardDataBytes(5), forwardDataBytes(4),
+                 forwardDataBytes(3), forwardDataBytes(2), forwardDataBytes(1), forwardDataBytes(0))  // Double: 8 bytes
+    ))
+    
+    // 构造前递掩码（只包含 Load 需要的字节）
+    val forwardMask = MuxLookup(forwardSize, 0.U)(Seq(
+      0.U -> "b00000001".U,
+      1.U -> "b00000011".U,
+      2.U -> "b00001111".U,
+      3.U -> "b11111111".U
+    ))
     
     io.forward(i).valid := hasForwardMatch
     io.forward(i).data_ready := forwardEntry.data.valid
-    io.forward(i).data := forwardEntry.data.bits
-    io.forward(i).mask := forwardEntry.mask
+    io.forward(i).data := forwardData
+    io.forward(i).mask := forwardMask
     
     // 调试输出
     when (hasForwardMatch) {
       printf(p"[StoreQueueRefactored] Forward[$i]: paddr=0x${Hexadecimal(forwardPaddr)}, " +
-             p"data_ready=${io.forward(i).data_ready}, data=0x${Hexadecimal(io.forward(i).data)}\n")
+             p"sqIdx=${forwardEntry.uop.sqIdx}, data_ready=${io.forward(i).data_ready}, " +
+             p"data=0x${Hexadecimal(io.forward(i).data)}, mask=0x${Hexadecimal(io.forward(i).mask)}\n")
     }
   }
 
-  io.sbuffer <> DontCare
+  // ========== 提交解耦：ROB 标记 committed，SQ 按序 drain 到 SBuffer ==========
 
-  // ========== 多端口提交逻辑 ==========
+  // Step A: ROB commit 仅负责置位 entry.committed（不直接推动 commitPtr）
   for (i <- 0 until ssParams.commitWidth) {
     when (io.commit(i).valid) {
       val idx = io.commit(i).bits.sqIdx
-      
-      // 只有当提交的是头部时才真正提交到SBuffer
-      when (idx === commitPtr.value) {
-        val commitEntry = entries(commitPtr.value)
-        val canCommit = commitEntry.valid && commitEntry.vaddr.valid && commitEntry.data.valid
-        
-
-        val sbufferEntry = WireInit(0.U.asTypeOf(new SBufferEntry))
-        sbufferEntry.valid := true.B
-        sbufferEntry.paddr := commitEntry.paddr
-        sbufferEntry.age := 0.U
-        
-        val cacheLineBytes = 64
-        val offset = commitEntry.paddr(5, 0)
-        
-        for (j <- 0 until cacheLineBytes) {
-          sbufferEntry.data(j) := 0.U
-          sbufferEntry.mask(j) := false.B
-        }
-        
-        val storeBytes = ssParams.xlen / 8
-        for (j <- 0 until storeBytes) {
-          val byteIdx = offset + j.U
-          when (byteIdx < cacheLineBytes.U && commitEntry.mask(j)) {
-            sbufferEntry.data(byteIdx) := commitEntry.data.bits((j+1)*8-1, j*8)
-            sbufferEntry.mask(byteIdx) := true.B
-          }
-        }
-
-        io.sbuffer.valid := canCommit && (idx === commitPtr.value)
-        io.sbuffer.bits := sbufferEntry
- 
-          
-          // TODO ： 这里没有加入反压
-        when (io.sbuffer.fire) {
-          commitEntry.valid := false.B
-          commitEntry.committed := true.B
-          commitPtr := commitPtr + 1.U
-            
-            // 调试输出
-            printf(p"[StoreQueueRefactored] Commit[$i] to SBuffer: sqIdx=${commitPtr}, " +
-                   p"paddr=0x${Hexadecimal(commitEntry.paddr)}, data=0x${Hexadecimal(commitEntry.data.bits)}\n")
-        }
-
+      when (entries(idx).valid) {
+        entries(idx).committed := true.B
       }
     }
   }
-  
-  // 默认sbuffer信号
+
+  // Step B: SQ 自己按 program order（commitPtr）向 SBuffer 提交
+  val headEntry = entries(commitPtr.value)
+  val headCanDrain = headEntry.valid && headEntry.committed && headEntry.vaddr.valid && headEntry.data.valid
+
+  // 构造 SBuffer entry（仅当 headCanDrain 时有效）
+  val sbufferEntry = WireInit(0.U.asTypeOf(new SBufferEntry))
+  when (headCanDrain) {
+    sbufferEntry.valid := true.B
+    sbufferEntry.paddr := headEntry.paddr
+    sbufferEntry.age := 0.U
+
+    val cacheLineBytes = 64
+    val offset = headEntry.paddr(5, 0)
+
+    // 初始化所有字节为 0
+    for (j <- 0 until cacheLineBytes) {
+      sbufferEntry.data(j) := 0.U
+      sbufferEntry.mask(j) := false.B
+    }
+
+    // 填充 Store 数据（xlen=64, mask=8bit）
+    val storeBytes = ssParams.xlen / 8
+    for (j <- 0 until storeBytes) {
+      val byteIdx = offset + j.U
+      when (byteIdx < cacheLineBytes.U && headEntry.mask(j)) {
+        sbufferEntry.data(byteIdx) := headEntry.data.bits((j + 1) * 8 - 1, j * 8)
+        sbufferEntry.mask(byteIdx) := true.B
+      }
+    }
+  }
+
+  // SBuffer 是单端口：每周期最多 drain 1 条
+  io.sbuffer.valid := headCanDrain
+  io.sbuffer.bits := sbufferEntry
+
+  when (io.sbuffer.fire) {
+    // 释放队头 entry
+    headEntry.valid := false.B
+    headEntry.vaddr.valid := false.B
+    headEntry.data.valid := false.B
+
+    // 推进提交指针
+    commitPtr := commitPtr + 1.U
+  }
 
   
   // ========== Flush 逻辑 ==========

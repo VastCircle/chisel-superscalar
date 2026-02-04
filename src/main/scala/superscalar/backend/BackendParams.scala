@@ -43,7 +43,7 @@ case class BackendParams(
   sbufferSize: Int = 4,           // Store Buffer 大小
 )(implicit p: Parameters) {
 
-  def numExu = numAluExu + numLsuExu + numBruExu + numLoadPipe
+  def numExu = numAluExu + numBruExu + numLoadPipe
 
   def numWakeupPorts = numExu  // 唤醒端口数量等于执行单元数量
 

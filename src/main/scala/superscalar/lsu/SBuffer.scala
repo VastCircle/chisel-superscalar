@@ -82,8 +82,8 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
       }
       entry.age := 0.U  // 重置年龄
       
-      printf(p"[SBuffer] Merge: idx=${targetIdx}, " +
-             p"paddr=0x${Hexadecimal(io.enq.bits.paddr)}\n")
+      // printf(p"[SBuffer] Merge: idx=${targetIdx}, " +
+      //        p"paddr=0x${Hexadecimal(io.enq.bits.paddr)}\n")
     } .otherwise {
       // 分配新 entry
       entry.valid := true.B
@@ -92,8 +92,8 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
       entry.mask := io.enq.bits.mask
       entry.age := 0.U
       
-      printf(p"[SBuffer] Allocate: idx=${targetIdx}, " +
-             p"paddr=0x${Hexadecimal(io.enq.bits.paddr)}\n")
+      // printf(p"[SBuffer] Allocate: idx=${targetIdx}, " +
+      //        p"paddr=0x${Hexadecimal(io.enq.bits.paddr)}\n")
     }
   }
   
@@ -135,9 +135,9 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   when (io.dcache.fire) {
     replaceEntry.valid := false.B
     
-    printf(p"[SBuffer] Write to DCache: idx=${replaceIdx}, " +
-           p"paddr=0x${Hexadecimal(replaceEntry.paddr)}, " +
-           p"occupancy=${occupancy}, hasTimeout=${hasTimeout}\n")
+    // printf(p"[SBuffer] Write to DCache: idx=${replaceIdx}, " +
+    //        p"paddr=0x${Hexadecimal(replaceEntry.paddr)}, " +
+    //        p"occupancy=${occupancy}, hasTimeout=${hasTimeout}\n")
   }
   
   // ========== Store-to-Load 前递逻辑 ==========
@@ -146,9 +146,31 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   val forwardSize = io.forward.size
   val forwardCacheLineAddr = forwardPaddr(PAddrBits-1, cacheLineAddrBits)
   
+  // 字节级地址重叠检查函数
+  def byteOverlap(storePaddr: UInt, storeMask: Vec[Bool], 
+                  loadPaddr: UInt, loadSize: UInt): Bool = {
+    val cacheLineMatch = storePaddr(PAddrBits-1, cacheLineAddrBits) === 
+                         loadPaddr(PAddrBits-1, cacheLineAddrBits)
+    
+    // 计算字节范围
+    val storeStart = storePaddr(cacheLineAddrBits-1, 0)  // 字节偏移（0-63）
+    val storeMaskCount = PopCount(storeMask.asUInt)
+    val storeEnd = storeStart + storeMaskCount
+    val loadStart = loadPaddr(cacheLineAddrBits-1, 0)
+    val loadEnd = loadStart + (1.U << loadSize)  // loadSize: 0->1, 1->2, 2->4, 3->8
+    
+    // 检查字节重叠：!(storeEnd <= loadStart || loadEnd <= storeStart)
+    val byteOverlap = !((storeEnd <= loadStart) || (loadEnd <= storeStart))
+    
+    cacheLineMatch && byteOverlap
+  }
+  
+  // 查找所有匹配的 entry（字节级匹配）
   val forwardMatchVec = entries.map { entry =>
-    entry.valid && 
-    (entry.paddr(PAddrBits-1, cacheLineAddrBits) === forwardCacheLineAddr)
+    entry.valid && byteOverlap(
+      entry.paddr, entry.mask,
+      forwardPaddr, forwardSize
+    )
   }
   
   val hasForwardMatch = forwardMatchVec.reduce(_ || _)
@@ -170,27 +192,32 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
     }
   }
   
-  val forwardData = Cat(forwardDataBytes.reverse)
+  // 根据 load size 选择需要的字节数
+  val forwardData = MuxLookup(forwardSize, 0.U)(Seq(
+    0.U -> Cat(0.U(56.W), forwardDataBytes(0)),  // Byte: 1 byte
+    1.U -> Cat(0.U(48.W), forwardDataBytes(1), forwardDataBytes(0)),  // Half: 2 bytes
+    2.U -> Cat(0.U(32.W), forwardDataBytes(3), forwardDataBytes(2), 
+               forwardDataBytes(1), forwardDataBytes(0)),  // Word: 4 bytes
+    3.U -> Cat(forwardDataBytes(7), forwardDataBytes(6), forwardDataBytes(5), forwardDataBytes(4),
+               forwardDataBytes(3), forwardDataBytes(2), forwardDataBytes(1), forwardDataBytes(0))  // Double: 8 bytes
+  ))
   
   io.forward.valid := hasForwardMatch
   io.forward.data_ready := true.B  // SBuffer 中的数据总是 ready
   io.forward.data := forwardData
   
-  // 构造前递掩码
-  val forwardMaskBits = Wire(Vec(8, Bool()))
-  for (i <- 0 until 8) {
-    val byteIdx = offset + i.U
-    when (byteIdx < cacheLineBytes.U) {
-      forwardMaskBits(i) := forwardEntry.mask(byteIdx)
-    } .otherwise {
-      forwardMaskBits(i) := false.B
-    }
-  }
-  io.forward.mask := Cat(forwardMaskBits.reverse)
+  // 构造前递掩码（只包含 Load 需要的字节）
+  val forwardMask = MuxLookup(forwardSize, 0.U)(Seq(
+    0.U -> "b00000001".U,
+    1.U -> "b00000011".U,
+    2.U -> "b00001111".U,
+    3.U -> "b11111111".U
+  ))
+  io.forward.mask := forwardMask
   
   when (io.forward.valid) {
-    printf(p"[SBuffer] Forward: paddr=0x${Hexadecimal(forwardPaddr)}, " +
-           p"data=0x${Hexadecimal(forwardData)}\n")
+    // printf(p"[SBuffer] Forward: paddr=0x${Hexadecimal(forwardPaddr)}, " +
+    //        p"data=0x${Hexadecimal(forwardData)}\n")
   }
   
   // ========== 年龄更新 ==========
@@ -206,7 +233,7 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   // 实际实现中可能需要多周期来清空所有 entry
   
   when (io.flush) {
-    printf(p"[SBuffer] Flush: occupancy=${occupancy}\n")
+    // printf(p"[SBuffer] Flush: occupancy=${occupancy}\n")
   }
   
   // ========== 调试信息 ==========

@@ -186,7 +186,7 @@ class DataPath(implicit p: Parameters) extends SSModule {
 
       // 检查每个 Bypass 源是否命中
     val bypass_hits = bypassSources.map { bp =>
-        bp.valid && bp.bits.pdest === prs && prs =/= 0.U
+        bp.valid && bp.bits.pdest === prs && prs =/= 0.U 
     }
 
       // 检查是否有任何 Bypass 命中
@@ -210,6 +210,8 @@ class DataPath(implicit p: Parameters) extends SSModule {
    * 
    */
   val bypassSources = Wire(Vec(numBypassSources, Valid(new BypassData)))
+
+  dontTouch(bypassSources)
   
   // WriteBack Bypass（优先级高）
   for (i <- 0 until totalWritePorts) {

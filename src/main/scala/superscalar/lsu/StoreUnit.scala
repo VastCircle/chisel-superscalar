@@ -53,12 +53,19 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   
   private val backendParams = BackendParams()
   
+  // ========== 流水线控制信号（与 LoadUnit 风格一致） ==========
+  val s0_valid, s1_valid, s2_valid, s3_valid = Wire(Bool())
+  val s0_ready, s1_ready, s2_ready, s3_ready = Wire(Bool())
+  val s0_fire, s1_fire, s2_fire, s3_fire = Wire(Bool())
+
+  val s0_flush = io.flush || io.redirect
+  val s1_flush = io.flush || io.redirect
+  val s2_flush = io.flush || io.redirect
+  val s3_flush = io.flush
+
   // ========== Stage 0: TLB Access ==========
-  
-  val s0_valid = io.memReq.valid
+  s0_valid := io.memReq.valid
   val s0_req = io.memReq.bits
-  val s0_ready = Wire(Bool())
-  val s0_fire = s0_valid && s0_ready
   
   // 地址对齐检查
   val s0_misaligned = MuxLookup(s0_req.uop.mem_size, false.B)(Seq(
@@ -72,39 +79,37 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   val s0_cross_16b = (s0_req.addr(3, 0) + (1.U << s0_req.uop.mem_size)) > 16.U
   val s0_misalign_exception = s0_misaligned && s0_cross_16b
   
+  // ready/fire：s0 是否能推进完全由 s1_ready 与 flush 决定
+  s0_ready := s1_ready && !s0_flush
+  s0_fire := s0_valid && s1_ready
+  io.memReq.ready := s0_ready
+
   // TLB 请求
-  io.tlb.req.valid := s0_valid && !s0_misalign_exception && !io.flush
+  io.tlb.req.valid := s0_fire && !s0_misalign_exception && !io.flush
   io.tlb.req.bits.vaddr := s0_req.addr
   io.tlb.req.bits.cmd := s0_req.uop.mem_cmd
   
   // ========== Stage 1: RAW Violation Check ==========
-  
-  val s1_valid = RegInit(false.B)
-  val s1_req = Reg(new MemoryRequest)
-  val s1_misalign_exception = RegInit(false.B)
-  val s1_ready = Wire(Bool())
-  val s1_fire = s1_valid && s1_ready
-  
-  // s0 可以推进当 s1 准备好接收
-  s0_ready := s1_ready || !s1_valid
-  io.memReq.ready := s0_ready && !io.flush
-  
-  // s1 流水线寄存器更新
-  when (io.flush) {
-    s1_valid := false.B
-  }.elsewhen (s0_fire) {
-    s1_valid := true.B
-    s1_req := s0_req
-    s1_misalign_exception := s0_misalign_exception
-  }.elsewhen (s1_fire) {
-    s1_valid := false.B
-  }
+
+  // s1_valid/ready/fire
+  s1_valid := generatePipeControl(s0_fire, s1_fire, s1_flush, s0_flush)
+  s1_ready := !s1_valid || s2_ready
+  s1_fire := s1_valid && s2_ready
+
+  val s1_req = RegEnable(s0_req, 0.U.asTypeOf(s0_req), s0_fire)
+  val s1_misalign_exception = RegEnable(s0_misalign_exception, false.B, s0_fire)
   
   // 接收 TLB 响应
-  val s1_paddr = io.tlb.resp.paddr
-  val s1_tlb_miss = io.tlb.resp.miss
-  val s1_tlb_exception = io.tlb.resp.exception
-  val s1_exc_cause = io.tlb.resp.exc_cause
+  // TODO : 现在没有tlb , 先不翻译了
+  // val s1_paddr = io.tlb.resp.paddr
+  // val s1_tlb_miss = io.tlb.resp.miss
+  // val s1_tlb_exception = io.tlb.resp.exception
+  // val s1_exc_cause = io.tlb.resp.exc_cause
+  val s1_paddr = s1_req.addr
+  val s1_exc_cause = 0.U(ssParams.xlen.W) 
+  val s1_tlb_miss = false.B 
+  val s1_tlb_exception = false.B 
+ 
   
   // 合并异常：对齐异常优先于TLB异常
   val s1_has_exception = s1_misalign_exception || s1_tlb_exception
@@ -122,36 +127,20 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   val s1_raw_lqIdx = io.lq_raw.check.resp.lqIdx
   
   // ========== Stage 2: Update StoreQueue ==========
-  
-  val s2_valid = RegInit(false.B)
-  val s2_req = Reg(new MemoryRequest)
-  val s2_paddr = Reg(UInt(PAddrBits.W))
-  val s2_tlb_miss = RegInit(false.B)
-  val s2_has_exception = RegInit(false.B)
-  val s2_exception_cause = Reg(UInt(ssParams.xlen.W))
-  val s2_raw_violation = RegInit(false.B)
-  val s2_raw_lqIdx = Reg(UInt(log2Ceil(backendParams.loadQueueSize).W))
-  val s2_ready = Wire(Bool())
-  val s2_fire = s2_valid && s2_ready
-  
-  // s1 可以推进当 s2 准备好接收
-  s1_ready := s2_ready || !s2_valid
-  
-  // s2 流水线寄存器更新
-  when (io.flush || io.redirect) {
-    s2_valid := false.B
-  }.elsewhen (s1_fire) {
-    s2_valid := true.B
-    s2_req := s1_req
-    s2_paddr := s1_paddr
-    s2_tlb_miss := s1_tlb_miss
-    s2_has_exception := s1_has_exception
-    s2_exception_cause := s1_exception_cause
-    s2_raw_violation := s1_raw_violation
-    s2_raw_lqIdx := s1_raw_lqIdx
-  }.elsewhen (s2_fire) {
-    s2_valid := false.B
-  }
+
+  // s2_valid/ready/fire
+  s2_valid := generatePipeControl(s1_fire, s2_fire, s2_flush, s1_flush)
+  // s2 需要同时满足：下一级能接收 + StoreQueue update_addr ready
+  s2_ready := (!s2_valid) || (s3_ready && io.sq.update_addr.ready)
+  s2_fire := s2_valid && s3_ready && io.sq.update_addr.ready
+
+  val s2_req = RegEnable(s1_req, 0.U.asTypeOf(new MemoryRequest), s1_fire)
+  val s2_paddr = RegEnable(s1_paddr, 0.U(PAddrBits.W), s1_fire)
+  val s2_tlb_miss = RegEnable(s1_tlb_miss, false.B, s1_fire)
+  val s2_has_exception = RegEnable(s1_has_exception, false.B, s1_fire)
+  val s2_exception_cause = RegEnable(s1_exception_cause, 0.U(ssParams.xlen.W), s1_fire)
+  val s2_raw_violation = RegEnable(s1_raw_violation, false.B, s1_fire)
+  val s2_raw_lqIdx = RegEnable(s1_raw_lqIdx, 0.U(log2Ceil(backendParams.loadQueueSize).W), s1_fire)
   
   // 更新 StoreQueue：标记地址已就绪（只在没有异常时更新）
   io.sq.update_addr.valid := s2_valid && !s2_tlb_miss && !s2_has_exception && !io.flush
@@ -172,32 +161,17 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   io.sq.replay.bits.sqIdx := s2_req.uop.sqIdx
   
   // ========== Stage 3: Writeback ==========
-  
-  val s3_valid = RegInit(false.B)
-  val s3_req = Reg(new MemoryRequest)
-  val s3_tlb_miss = RegInit(false.B)
-  val s3_has_exception = RegInit(false.B)
-  val s3_exception_cause = Reg(UInt(ssParams.xlen.W))
-  val s3_raw_violation = RegInit(false.B)
-  val s3_ready = io.writeBack.ready
-  val s3_fire = s3_valid && s3_ready
-  
-  // s2 可以推进当 s3 准备好接收或 StoreQueue 准备好接收更新
-  s2_ready := (s3_ready || !s3_valid) && io.sq.update_addr.ready
-  
-  // s3 流水线寄存器更新
-  when (io.flush) {
-    s3_valid := false.B
-  }.elsewhen (s2_fire) {
-    s3_valid := true.B
-    s3_req := s2_req
-    s3_tlb_miss := s2_tlb_miss
-    s3_has_exception := s2_has_exception
-    s3_exception_cause := s2_exception_cause
-    s3_raw_violation := s2_raw_violation
-  }.elsewhen (s3_fire) {
-    s3_valid := false.B
-  }
+
+  // s3_valid/ready/fire
+  s3_ready := io.writeBack.ready
+  // 注意：s3_fire 必须是 writeBack.fire，不能只看 s3_valid && ready（否则 raw_violation 时会“假 fire”）
+  s3_valid := generatePipeControl(s2_fire, s3_fire, s3_flush, s2_flush)
+
+  val s3_req = RegEnable(s2_req, 0.U.asTypeOf(new MemoryRequest), s2_fire)
+  val s3_tlb_miss = RegEnable(s2_tlb_miss, false.B, s2_fire)
+  val s3_has_exception = RegEnable(s2_has_exception, false.B, s2_fire)
+  val s3_exception_cause = RegEnable(s2_exception_cause, 0.U(ssParams.xlen.W), s2_fire)
+  val s3_raw_violation = RegEnable(s2_raw_violation, false.B, s2_fire)
   
   // Store 指令在地址计算完成后即可写回（写回 x0）
   // 异常情况：写回异常原因码
@@ -207,6 +181,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   io.writeBack.bits.redirect := false.B
   io.writeBack.bits.redirect_pc := 0.U
   io.writeBack.bits.debug_pc := s3_req.uop.pc
+  s3_fire := io.writeBack.fire
   
   // ========== 调试信息 ==========
   when (s0_fire) {

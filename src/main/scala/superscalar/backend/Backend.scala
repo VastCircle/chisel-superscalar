@@ -256,21 +256,21 @@ class Backend(implicit p: Parameters) extends SSModule {
   }
   
   // AGU 写回（Store 指令的地址计算完成）
-  val aguOffset = backendParams.numAluExu + backendParams.numBruExu
-  for (i <- 0 until backendParams.numLsuExu) {
-    writeBackReqs(aguOffset + i).valid := aguUnits(i).io.writeBack.valid
-    writeBackReqs(aguOffset + i).bits.pdest := aguUnits(i).io.writeBack.bits.uop.pdst
-    writeBackReqs(aguOffset + i).bits.data := aguUnits(i).io.writeBack.bits.data
-    writeBackReqs(aguOffset + i).bits.debug_pc := aguUnits(i).io.writeBack.bits.debug_pc
-  }
+  // val aguOffset = backendParams.numAluExu + backendParams.numBruExu
+  // for (i <- 0 until backendParams.numLsuExu) {
+  //   writeBackReqs(aguOffset + i).valid := aguUnits(i).io.writeBack.valid
+  //   writeBackReqs(aguOffset + i).bits.pdest := aguUnits(i).io.writeBack.bits.uop.pdst
+  //   writeBackReqs(aguOffset + i).bits.data := aguUnits(i).io.writeBack.bits.data
+  //   writeBackReqs(aguOffset + i).bits.debug_pc := aguUnits(i).io.writeBack.bits.debug_pc
+  // }
   
   // ==========  LSU Load 写回 ==========
   // LSU Load 写回到 DataPath（Load 指令的数据返回）
-  val lsuLoadOffset = backendParams.numAluExu + backendParams.numBruExu + backendParams.numLsuExu
+  val lsuLoadOffset = backendParams.numAluExu + backendParams.numBruExu 
   for (i <- 0 until backendParams.numLsuExu) {
     // 检查是否有足够的写回端口
     if (lsuLoadOffset + i < ssParams.writebackWidth) {
-      writeBackReqs(lsuLoadOffset + i).valid := lsuModule.io.writeBack(i).valid
+      writeBackReqs(lsuLoadOffset + i).valid := lsuModule.io.writeBack(i).valid && lsuModule.io.writeBack(i).bits.uop.uses_ldq
       writeBackReqs(lsuLoadOffset + i).bits.pdest := lsuModule.io.writeBack(i).bits.uop.pdst
       writeBackReqs(lsuLoadOffset + i).bits.data := lsuModule.io.writeBack(i).bits.data
       writeBackReqs(lsuLoadOffset + i).bits.debug_pc := lsuModule.io.writeBack(i).bits.debug_pc
@@ -369,8 +369,8 @@ class Backend(implicit p: Parameters) extends SSModule {
       robWbReqs(wb_idx).bits.debug_pc := bruUnits(i).io.writeBack.bits.debug_pc
   }
   
-  // ========== Task 9: LSU Load 写回到 ROB ==========
-  val lsuLoadWbOffset = backendParams.numAluExu + backendParams.numBruExu + backendParams.numLsuExu
+  // ========== Task 9: LSU 写回到 ROB ==========
+  val lsuLoadWbOffset = backendParams.numAluExu + backendParams.numBruExu 
   for (i <- 0 until backendParams.numLsuExu) {
     if (lsuLoadWbOffset + i < ssParams.writebackWidth) {
       val wb_idx = lsuLoadWbOffset + i
@@ -397,7 +397,7 @@ class Backend(implicit p: Parameters) extends SSModule {
   // ========== 10. 提交阶段 (Commit) ==========
   // ROB 提交信号连接到 Rename（用于释放物理寄存器）
   for (i <- 0 until ssParams.commitWidth) {
-    rename.io.commit(i).valid := rob.io.commit(i).valid
+    rename.io.commit(i).valid := rob.io.commit(i).valid && rob.io.commit(i).rfWen
     rename.io.commit(i).bits.ldst := rob.io.commit(i).ldest
     rename.io.commit(i).bits.old_pdst := rob.io.commit(i).oldPdest
     rename.io.commit(i).bits.pdst := rob.io.commit(i).pdest
@@ -450,12 +450,13 @@ class Backend(implicit p: Parameters) extends SSModule {
   // ========== 12. 发射队列控制信号 ==========
   // 连接写回信号到发射队列（用于唤醒等待的指令）
   val issueQueueWbReqs = Wire(Vec(ssParams.writebackWidth, Valid(new ExuOutputBundle)))
+
   issueQueueWbReqs := robWbReqs
+  issueQueueWbReqs.zip(robWbReqs).map{case (a,b) => a.valid := b.valid && b.bits.rfWen}
   
   for (i <- 0 until ssParams.issueParams.length) {
     issueQueues(i).io.FromWriteBack <> issueQueueWbReqs
     issueQueues(i).io.flush := flush
-    
   }
   
   // ========== Task 9: 连接 LSU 的外部接口 ==========

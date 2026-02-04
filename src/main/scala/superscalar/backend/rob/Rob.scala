@@ -26,6 +26,8 @@ class RobEntry(implicit p: Parameters) extends SSBundle {
 
   val exception = Bool() // 异常信号
 
+  val rfWen = Bool() // 写寄存器信号
+
   val ldst = UInt(log2Ceil(ssParams.numLregs).W)     // 逻辑寄存器号
   val pdst = UInt(log2Ceil(ssParams.numPregs).W)     // 物理寄存器号
   val old_pdst = UInt(log2Ceil(ssParams.numPregs).W) // 旧的物理寄存器号,指令提交时需要释放
@@ -201,6 +203,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
         robMem(idx.value).ldst      := uop.ldst
         robMem(idx.value).pdst      := uop.pdst
         robMem(idx.value).old_pdst := uop.old_pdst
+        robMem(idx.value).rfWen    := uop.dst_rtype =/= RT_X
         
         // Difftest fields
         robMem(idx.value).instr     := uop.inst
@@ -215,6 +218,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
         robMem(idx.value).uses_ldq := uop.uses_ldq
         robMem(idx.value).uses_stq := uop.uses_stq
+
 
       }
     }
@@ -290,7 +294,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     
     // 输出给 Arch State / RCU
     io.commit(i).valid     := commitMask(i)
-    io.commit(i).rfWen     := commitMask(i) && (robMem(idx.value).ldst =/= 0.U) // 写 0 寄存器无效
+    io.commit(i).rfWen     := robMem(idx.value).rfWen // 写 0 寄存器无效
     io.commit(i).oldPdest  := robMem(idx.value).old_pdst
     io.commit(i).pdest     := robMem(idx.value).pdst // 有些设计需要这个释放 PRF
     io.commit(i).exception := robMem(idx.value).exception
@@ -373,10 +377,10 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     diffInstrCommit.v0wen := false.B
     diffInstrCommit.otherwpdest := DontCare
     diffInstrCommit.otherV0Wen := DontCare
-    diffInstrCommit.lqIdx := DontCare
-    diffInstrCommit.sqIdx := DontCare
-    diffInstrCommit.isLoad := false.B  // TODO: Set based on instruction type
-    diffInstrCommit.isStore := false.B  // TODO: Set based on instruction type
+    diffInstrCommit.lqIdx := io.commit(i).lqIdx
+    diffInstrCommit.sqIdx := io.commit(i).sqIdx
+    diffInstrCommit.isLoad := io.commit(i).uses_ldq  // TODO: Set based on instruction type
+    diffInstrCommit.isStore := io.commit(i).uses_stq  // TODO: Set based on instruction type
     diffInstrCommit.nFused := 0.U
     diffInstrCommit.special := 0.U
   }

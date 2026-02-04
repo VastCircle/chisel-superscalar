@@ -67,10 +67,16 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s0_valid,s1_valid,s2_valid,s3_valid = Wire(Bool())
   val s0_ready,s1_ready,s2_ready,s3_ready = Wire(Bool())
 
-  val s0_fire = s0_valid && s0_ready
-  val s1_fire = s1_valid && s1_ready
-  val s2_fire = s2_valid && s2_ready
-  val s3_fire = s3_valid && s3_ready
+  // val s0_fire = s0_valid && s0_ready
+  // val s1_fire = s1_valid && s1_ready
+  // val s2_fire = s2_valid && s2_ready
+  // val s3_fire = s3_valid && s3_ready
+
+  val s0_fire = s0_valid && s1_ready 
+  val s1_fire = s1_valid && s2_ready
+  val s2_fire = s2_valid && s3_ready
+  val s3_fire = s3_valid && io.lq.update.ready
+
   
   // flush信号传播
   val s0_flush = io.flush || io.redirect
@@ -221,7 +227,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   
   // s3_ready取决于LoadQueue update接口和writeBack是否能接收
   // 简化：假设writeBack总是ready，主要看LoadQueue
-  s3_ready := io.lq.update.ready
+  s3_ready := io.lq.update.ready || !s3_valid
   
   val s3_req = RegEnable(s2_req, s2_fire && s2_can_proceed)
   val s3_paddr = RegEnable(s2_paddr, s2_fire && s2_can_proceed)

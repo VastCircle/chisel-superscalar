@@ -167,7 +167,7 @@ class Rename(implicit p: Parameters) extends SSModule {
     // val t0_freeListReqs = Wire(Vec(ssParams.renameWidth, new FreeListReq))
 
     freeList.io.req.zip(fromDecode).zipWithIndex.foreach{ case ((req, uop),i) =>
-      req.valid := t0_fires(i) && (uop.bits.ldst =/= 0.U)
+      req.valid := t0_fires(i) && (uop.bits.ldst =/= 0.U) && uop.bits.dst_rtype =/= RT_X
       req.bits.ldst := uop.bits.ldst
     }
 
@@ -223,7 +223,7 @@ class Rename(implicit p: Parameters) extends SSModule {
     
     mapTable.io.write_req.zipWithIndex.foreach{ case (req, index) =>
 
-      req.valid :=  t1_fires(index) 
+      req.valid :=  t1_fires(index) && t1_reqs(index).dst_rtype =/= RT_X
       req.bits.ldst := t1_reqs(index).ldst
       req.bits.pdst := t1_freeListResp(index).pdst
 
