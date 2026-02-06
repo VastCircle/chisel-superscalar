@@ -82,19 +82,8 @@ class SuperscalarSim(implicit p: Parameters) extends SSModule with HasDiffTestIn
   core.io.imem.resp.bits.id := simplebus_i.resp.bits.id.get
   simplebus_i.resp.ready := core.io.imem.resp.ready
 
-
-  simplebus_d.req.valid := core.io.dmem.req.valid
-  core.io.dmem.req.ready := simplebus_d.req.ready
-  simplebus_d.req.bits.addr := core.io.dmem.req.bits.addr
-  simplebus_d.req.bits.cmd  := core.io.dmem.req.bits.cmd
-  simplebus_d.req.bits.size  := core.io.dmem.req.bits.size
-  simplebus_d.req.bits.id.get  := core.io.dmem.req.bits.id
-
-  core.io.dmem.resp.valid := simplebus_d.resp.valid
-  core.io.dmem.resp.bits.data := simplebus_d.resp.bits.rdata
-  core.io.dmem.resp.bits.last := simplebus_d.resp.bits.isReadLast
-  core.io.dmem.resp.bits.id := simplebus_d.resp.bits.id.get
-  simplebus_d.resp.ready := core.io.dmem.resp.ready
+  // DMem is now SimpleBusUC directly
+  simplebus_d <> core.io.dmem
 
   simplebus_i <> xbar.io.in(0)
   simplebus_d <> xbar.io.in(1)

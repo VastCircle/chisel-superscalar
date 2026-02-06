@@ -29,7 +29,7 @@ class Core(implicit p: Parameters) extends SSModule {
   val io = IO(new Bundle {
     // ========== 内存接口 ==========
     val imem = new MemIO  // 指令内存接口
-    val dmem = new MemIO  // 数据内存接口
+    val dmem = new SimpleBusUC(idBits = ssParams.idBits)  // 数据内存接口（SimpleBus）
     
     // ========== 初始化接口 ==========
     val initPC = Input(UInt(ssParams.vaddrBitsExtended.W))

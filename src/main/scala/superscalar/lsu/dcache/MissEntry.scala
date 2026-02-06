@@ -5,6 +5,7 @@ import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.backend._
+import superscalar.backend.BackendParams
 
 /**
  * MissEntry State Machine
@@ -25,6 +26,9 @@ class DcacheMissReq(params: NonBlockingDCacheParams)(implicit p: Parameters) ext
       val is_load = Bool()
       val is_store = Bool()
       val pipe_id = UInt(log2Ceil(params.nLoadPipes).W)  // Load pipe ID
+      val store_data = UInt((params.blockBytes * 8).W)
+      val store_mask = UInt(params.blockBytes.W)
+      val store_id = UInt(log2Ceil(BackendParams().sbufferSize).W)
 }
 
 /**
@@ -73,10 +77,15 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     // Refill 接口
     val refill_req = Decoupled(new Bundle {
       val paddr = UInt(PAddrBits.W)
+      val is_store = Bool()
+      val store_id = UInt(log2Ceil(BackendParams().sbufferSize).W)
     })
     val refill_data = Output(UInt((params.blockBytes * 8).W))
     
-    val refill_resp = Input(Bool())
+    val refill_resp = Input(Valid(new Bundle{
+      val is_store = Bool()
+      val store_id = UInt(log2Ceil(BackendParams().sbufferSize).W)
+    }))
     // 向外暴露当前 MSHR 是否已经获取到一整行 refill 数据（可用于 replay gating）
     val refill_ready = Output(Bool())
     
@@ -110,6 +119,9 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   val is_primary_store = RegInit(false.B)
   val merged_load = RegInit(VecInit(Seq.fill(nLoadPipes)(false.B)))
   val merged_store = RegInit(false.B)
+  val store_data_reg = Reg(UInt((params.blockBytes * 8).W))
+  val store_mask_reg = Reg(UInt(params.blockBytes.W))
+  val store_id_reg = Reg(UInt(log2Ceil(BackendParams().sbufferSize).W))
   
   // Refill 数据
   val refill_data = Reg(Vec(wordsPerBlock, UInt(wordBits.W))) // 8 * 64 bit
@@ -173,11 +185,17 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
               is_primary_store := false.B
               merged_load(io.primary_bits.pipe_id) := true.B
               merged_store := false.B
+              store_data_reg := 0.U
+              store_mask_reg := 0.U
+              store_id_reg := 0.U
           } .elsewhen (io.primary_bits.is_store) {
               primary_load_id := 0.U
               is_primary_store := true.B
               merged_load.foreach(_ := false.B)
               merged_store := true.B
+              store_data_reg := io.primary_bits.store_data
+              store_mask_reg := io.primary_bits.store_mask
+              store_id_reg := io.primary_bits.store_id
           }
       }
     }
@@ -204,6 +222,25 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
           grant_last_seen := true.B
           refill_valid := true.B
           beat_cnt := 0.U
+          when (is_primary_store || merged_store) {
+            // 将 store 数据按字节合并到 refill_data
+            val refill_bytes = Wire(Vec(params.blockBytes, UInt(8.W)))
+            for (i <- 0 until params.blockBytes) {
+              val wordIdx = i / 8
+              val byteIdx = i % 8
+              refill_bytes(i) := refill_data(wordIdx)(8*(byteIdx+1)-1, 8*byteIdx)
+            }
+            val merged_bytes = Wire(Vec(params.blockBytes, UInt(8.W)))
+            for (i <- 0 until params.blockBytes) {
+              merged_bytes(i) := Mux(store_mask_reg(i), store_data_reg(8*(i+1)-1, 8*i), refill_bytes(i))
+            }
+            for (i <- 0 until wordsPerBlock) {
+              val assembled = Cat((0 until 8).reverse.map { b =>
+                merged_bytes(i*8 + b)
+              })
+              refill_data(i) := assembled
+            }
+          }
           // next_state := MissEntryState.s_send_grantack
           next_state := MissEntryState.s_send_refill_req
         }
@@ -237,7 +274,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     
     // s_wait_refill_resp: 等待 Refill 响应
     is (MissEntryState.s_wait_refill_resp) {
-      when (io.refill_resp) {
+      when (io.refill_resp.valid) {
         // 释放 MSHR
         valid := false.B
         next_state := MissEntryState.s_invalid
@@ -248,6 +285,9 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
         merged_load.foreach(_ := false.B)
         merged_store := false.B
         refill_valid := false.B
+        store_data_reg := 0.U
+        store_mask_reg := 0.U
+        store_id_reg := 0.U
       //   printf(p"[MissEntry] s_wait_refill_resp -> s_invalid (released)\n")
       }
     }
@@ -269,6 +309,8 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   
   io.refill_req.valid := valid && state === MissEntryState.s_send_refill_req
   io.refill_req.bits.paddr := paddr
+    io.refill_req.bits.is_store := is_primary_store || merged_store
+    io.refill_req.bits.store_id := store_id_reg
   
   // ========== 数据前递 ==========
   for (i <- 0 until nLoadPipes) {

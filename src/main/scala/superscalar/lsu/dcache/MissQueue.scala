@@ -6,6 +6,7 @@ import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 
 import superscalar.lsu._
+import superscalar.backend.BackendParams
 
 /**
  * MissQueue IO 定义
@@ -14,6 +15,7 @@ import superscalar.lsu._
  */
 class MissQueueIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extends SSBundle {
   import params._
+  private val backendParams = BackendParams()
 
     // 分配接口（来自 LoadPipe 和 MainPipe）
     val load_alloc = Vec(params.nLoadPipes, Flipped(Decoupled(new Bundle {
@@ -24,12 +26,17 @@ class MissQueueIO(params: NonBlockingDCacheParams)(implicit p: Parameters) exten
     val store_alloc = Flipped(Decoupled(new Bundle {
       val paddr = UInt(PAddrBits.W)
       val vaddr = UInt(ssParams.vaddrBitsExtended.W)
+      val data = UInt((params.blockBytes * 8).W)
+      val mask = UInt(params.blockBytes.W)
+      val id = UInt(log2Ceil(backendParams.sbufferSize).W)
     }))
     
     // Refill 接口（到 MainPipe）
     val refill_req = Decoupled(new Bundle {
       val paddr = UInt(PAddrBits.W)
       val mshr_id = UInt(log2Ceil(params.nMSHRs).W)
+      val is_store = Bool()
+      val store_id = UInt(log2Ceil(backendParams.sbufferSize).W)
     })
 
     val refill_data = Output(UInt((params.blockBytes * 8).W))
@@ -42,6 +49,8 @@ class MissQueueIO(params: NonBlockingDCacheParams)(implicit p: Parameters) exten
     
     val refill_resp = Flipped(Valid(new Bundle {
       val mshr_id = UInt(log2Ceil(params.nMSHRs).W)
+      val is_store = Bool()
+      val store_id = UInt(log2Ceil(backendParams.sbufferSize).W)
     }))
     
     // 数据前递接口（到 LoadUnit）
@@ -100,6 +109,7 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   val io = IO(new MissQueueIO(params))
   
   import params._
+  private val backendParams = BackendParams()
   
   // ========== 创建独立的 MissEntry 模块 ==========
   val entries = (0 until nMSHRs).map(i => Module(new MissEntry(params)))
@@ -205,6 +215,9 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
       entries(i).io.primary_bits.is_load := true.B
       entries(i).io.primary_bits.is_store := false.B
       entries(i).io.primary_bits.pipe_id := primary_idx
+      entries(i).io.primary_bits.store_data := 0.U
+      entries(i).io.primary_bits.store_mask := 0.U
+      entries(i).io.primary_bits.store_id := 0.U
     } .otherwise {
       entries(i).io.primary_valid := false.B
       entries(i).io.primary_bits.paddr := 0.U
@@ -213,6 +226,9 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
       entries(i).io.primary_bits.is_load := false.B
       entries(i).io.primary_bits.is_store := false.B
       entries(i).io.primary_bits.pipe_id := 0.U
+      entries(i).io.primary_bits.store_data := 0.U
+      entries(i).io.primary_bits.store_mask := 0.U
+      entries(i).io.primary_bits.store_id := 0.U
     }
     
     // Secondary Miss 合并
@@ -231,6 +247,9 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
       entries(i).io.secondary_bits.paddr := 0.U  // Secondary 不需要地址
       entries(i).io.secondary_bits.vaddr := 0.U
       entries(i).io.secondary_bits.cmd := 0.U
+      entries(i).io.secondary_bits.store_data := 0.U
+      entries(i).io.secondary_bits.store_mask := 0.U
+      entries(i).io.secondary_bits.store_id := 0.U
     } .otherwise {
       entries(i).io.secondary_valid := false.B
       entries(i).io.secondary_bits.is_load := false.B
@@ -239,6 +258,9 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
       entries(i).io.secondary_bits.paddr := 0.U
       entries(i).io.secondary_bits.vaddr := 0.U
       entries(i).io.secondary_bits.cmd := 0.U
+      entries(i).io.secondary_bits.store_data := 0.U
+      entries(i).io.secondary_bits.store_mask := 0.U
+      entries(i).io.secondary_bits.store_id := 0.U
     }
   }
   
@@ -321,6 +343,9 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
       entries(i).io.primary_bits.is_load := false.B
       entries(i).io.primary_bits.is_store := true.B
       entries(i).io.primary_bits.pipe_id := 0.U
+      entries(i).io.primary_bits.store_data := store_req.bits.data
+      entries(i).io.primary_bits.store_mask := store_req.bits.mask
+      entries(i).io.primary_bits.store_id := store_req.bits.id
     }
     
     // Secondary Miss: Load 和 Store 可以同时合并
@@ -333,6 +358,12 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
       entries(i).io.secondary_bits.is_load := false.B
       entries(i).io.secondary_bits.is_store := true.B
       entries(i).io.secondary_bits.pipe_id := 0.U
+      entries(i).io.secondary_bits.paddr := 0.U
+      entries(i).io.secondary_bits.vaddr := 0.U
+      entries(i).io.secondary_bits.cmd := 1.U
+      entries(i).io.secondary_bits.store_data := store_req.bits.data
+      entries(i).io.secondary_bits.store_mask := store_req.bits.mask
+      entries(i).io.secondary_bits.store_id := store_req.bits.id
     }
   }
   
@@ -369,6 +400,8 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   // Refill 请求仲裁
   val refill_arb = Module(new Arbiter(new Bundle {
     val paddr = UInt(PAddrBits.W)
+    val is_store = Bool()
+    val store_id = UInt(log2Ceil(backendParams.sbufferSize).W)
   }, nMSHRs))
   
   for (i <- 0 until nMSHRs) {
@@ -379,6 +412,8 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   io.refill_req.valid := refill_arb.io.out.valid
   io.refill_req.bits.paddr := refill_arb.io.out.bits.paddr
   io.refill_req.bits.mshr_id := OHToUInt(refill_arb.io.chosen)
+  io.refill_req.bits.is_store := refill_arb.io.out.bits.is_store
+  io.refill_req.bits.store_id := refill_arb.io.out.bits.store_id
   refill_arb.io.out.ready := io.refill_req.ready
 
   io.refill_data := Mux1H(entries.zipWithIndex.map{ case(e,i) => ((io.fromMainPipe.s2_mshr_id === i.U) , e.io.refill_data) })
@@ -406,7 +441,9 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     entries(i).io.l2_hint := io.l2_hint.valid && io.l2_hint.bits.mshr_id === i.U
     
     // Refill 响应分发
-    entries(i).io.refill_resp := io.refill_resp.valid && io.refill_resp.bits.mshr_id === i.U
+    entries(i).io.refill_resp.valid := io.refill_resp.valid && io.refill_resp.bits.mshr_id === i.U
+    entries(i).io.refill_resp.bits.is_store := io.refill_resp.bits.is_store
+    entries(i).io.refill_resp.bits.store_id := io.refill_resp.bits.store_id
   }
   
   // Grant 总是 ready（每个 MSHR 都有自己的 buffer）

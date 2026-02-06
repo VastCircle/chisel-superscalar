@@ -8,6 +8,7 @@ import superscalar.backend.BackendParams
 import superscalar.backend.exu.MemoryRequest
 import superscalar.backend.BackendBundles._
 import superscalar.lsu.dcache._
+import bus.simplebus._
 
 /**
  * LSU Bundles
@@ -62,18 +63,13 @@ class StoreQueueEntry(implicit p: Parameters) extends SSBundle {
 }
 
 /**
- * SBufferEntry - SBuffer 条目
- * 缓存已提交但未写入 DCache 的 Store 数据
- * 
+ * SBufferEnqReq - 送入 SBuffer 的基础 Store 请求
+ * 不再在 StoreQueue 里预先组织成整个 cache line，只携带单条 64bit store 信息。
  */
-class SBufferEntry(implicit p: Parameters) extends SSBundle {
-  val cacheLineBytes = 64  // 假设 cache line 为 64 字节
-  
-  val valid = Bool()                                    // 该项是否有效
-  val paddr = UInt(PAddrBits.W)                // 物理地址（cache 块对齐）
-  val data = Vec(cacheLineBytes, UInt(8.W))             // 数据（一个 cache 块）
-  val mask = Vec(cacheLineBytes, Bool())                // 字节掩码
-  val age = UInt(20.W)                                  // 年龄计数器（用于超时刷新）
+class SBufferEnqReq(implicit p: Parameters) extends SSBundle {
+  val paddr = UInt(PAddrBits.W)                // store 的物理地址
+  val data  = UInt(ssParams.xlen.W)           // store 数据（64bit）
+  val mask  = UInt((ssParams.xlen/8).W)       // 字节掩码（8bit）
 }
 
 /**
@@ -88,17 +84,22 @@ class SBufferEntry(implicit p: Parameters) extends SSBundle {
 class StoreForwardIO(implicit p: Parameters) extends SSBundle {
   private val backendParams = BackendParams()
   
-  // 查询接口（从 LoadUnit 接收查询）
-  val vaddr = Input(UInt(ssParams.vaddrBitsExtended.W))
-  val paddr = Input(UInt(PAddrBits.W))
-  val size = Input(UInt(2.W))
-  val lqIdx = Input(UInt(log2Ceil(backendParams.loadQueueSize).W))
+  // LoadUnit -> (StoreQueue/SBuffer)
+  val req = Flipped(Decoupled(new Bundle {
+    val vaddr = UInt(ssParams.vaddrBitsExtended.W)
+    val paddr = UInt(PAddrBits.W)
+    val size = UInt(2.W)
+    val lqIdx = UInt(log2Ceil(backendParams.loadQueueSize).W)
+  }))
   
-  // 响应接口（向 LoadUnit 发送响应）
-  val valid = Output(Bool())           // 是否找到匹配的 Store
-  val data_ready = Output(Bool())      // Store 数据是否已就绪
-  val data = Output(UInt(ssParams.xlen.W))
-  val mask = Output(UInt((ssParams.xlen/8).W))
+  // (StoreQueue/SBuffer) -> LoadUnit
+  val resp = Decoupled(new Bundle {
+    val hit = Bool()
+    val data_ready = Bool()      // Store 数据是否已就绪
+    val data = UInt(ssParams.xlen.W)
+    val mask = UInt((ssParams.xlen/8).W)
+  })
+
 }
 
 /**
@@ -274,10 +275,12 @@ class DCacheLoadIO(params:NonBlockingDCacheParams)(implicit p: Parameters) exten
  */
 class DCacheStoreReq(implicit p: Parameters) extends SSBundle {
   val cacheLineBytes = 64  // 假设 cache line 为 64 字节
+  private val backendParams = BackendParams()
   
   val paddr = UInt(PAddrBits.W)
   val data = UInt((cacheLineBytes * 8).W)
   val mask = UInt(cacheLineBytes.W)
+  val id = UInt(log2Ceil(backendParams.sbufferSize).W)
 }
 
 /**
@@ -393,8 +396,8 @@ class StoreQueueIO(implicit p: Parameters) extends SSBundle {
   // Commit interface (from ROB via LSU) - support multiple commits per cycle
   val commit = Vec(ssParams.commitWidth, Flipped(Valid(new StoreQueueCommitReq)))
   
-  // SBuffer write interface
-  val sbuffer = Decoupled(new SBufferEntry)
+  // SBuffer write interface（每周期 1 条 store enq 请求）
+  val sbuffer = Decoupled(new SBufferEnqReq)
   
   // Control signals
   val flush = Input(Bool())
@@ -434,7 +437,7 @@ class LSUIO(implicit p: Parameters) extends SSBundle {
   // ========== External Interfaces ==========
   val tlb = Vec(backendParams.numLsuExu * 2, new TLBReq)
 
-  val dmem = new superscalar.MemIO()
+  val dmem = new SimpleBusUC(idBits = ssParams.idBits)
 
   // 来自 DCache/MissQueue 的状态信息（例如 MSHR ready），用于 LSU 内部控制
   val fromMissQueue = Output(new FromMissQueueIO)

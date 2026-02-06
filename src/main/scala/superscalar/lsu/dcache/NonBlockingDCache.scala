@@ -6,24 +6,29 @@ import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.backend.BackendParams
 import superscalar.lsu._
-import bus.simplebus.SimpleBusCmd
+import bus.simplebus._
 import utility.DataHoldBypass
+import difftest.common.FileControl.write
 
 /**
  * 
  * 
  */
 class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(implicit p: Parameters) extends SSModule {
+  private val backendParams = BackendParams()
   val io = IO(new Bundle {
     // Load 接口（来自 LoadUnit）
     val load = Vec(params.nLoadPipes, Flipped(new DCacheLoadIO(params)))
     
     // Store 接口（来自 SBuffer）
     val store = Flipped(Decoupled(new DCacheStoreReq))
+    val storeResp = Output(Valid(new Bundle {
+      val id = UInt(log2Ceil(backendParams.sbufferSize).W)
+      val miss = Bool()
+    }))
     
-    // 内存侧接口（简化版，暂时使用 MemIO）
-    // TODO: 替换为 TileLink 接口
-    val mem = new superscalar.MemIO()
+    // 内存侧接口：SimpleBus
+    val mem = new SimpleBusUC(idBits = ssParams.idBits)
     
     // Flush 信号
     val flush = Input(Bool())
@@ -160,8 +165,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   
   // Store miss 分配（从 MainPipe 连接）
   // 注意：Store miss 由 MainPipe 检测后分配到 MissQueue
-  missQueue.io.store_alloc.valid := false.B  // TODO: 实现 Store miss 分配
-  missQueue.io.store_alloc.bits := DontCare
+  missQueue.io.store_alloc <> mainPipe.io.store_miss_alloc
   
   // Flush 信号
   missQueue.io.flush := io.flush
@@ -192,8 +196,14 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   }
   mainPipe.io.store_req.bits.data := store_data_words
   mainPipe.io.store_req.bits.mask := io.store.bits.mask
+  mainPipe.io.store_req.bits.id := io.store.bits.id
   
   io.store.ready := mainPipe.io.store_req.ready
+  
+  // Store 响应：向上层返回命中/未命中以及对应 SBuffer id
+  io.storeResp.valid := mainPipe.io.store_resp.valid
+  io.storeResp.bits.id := mainPipe.io.store_resp.bits.id
+  io.storeResp.bits.miss := !mainPipe.io.store_resp.bits.success
   
   // Flush 信号
   mainPipe.io.flush := io.flush
@@ -240,9 +250,6 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
       way_mask.asBools
     )
   }
-
-
-
   
   // Data 数组读接口
   // MainPipe 需要一整行（所有 bank）、单一路的数据：
@@ -310,38 +317,96 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     replacer.io.access.way := mainPipe.io.plru_update.way
   }
   
-  // ========== 内存接口（简化版）==========
+  // ========== 内存接口（SimpleBus）==========
+  // 将 MissQueue(refill readBurst) 与 WritebackQueue(writeBurst) 复用到同一个 SimpleBus 口上。
+  // 采用单 inflight（一次只允许一个事务）避免乱序/多 outstanding 带来的复杂度。
+  val s_idle :: s_wb_send :: s_wb_wait_resp ::s_mq_send ::s_mq_wait_resp :: Nil = Enum(5)
+  val memState = RegInit(s_idle)
 
-  // 连接 MissQueue 到内存
+  val wb_base_addr = Reg(UInt(PAddrBits.W))
+  val wb_data = Reg(Vec(wordsPerBlock, UInt(wordBits.W)))
+  val wb_beat = RegInit(0.U(log2Ceil(wordsPerBlock).W))
 
-  io.mem.req <> DontCare
-  io.mem.req.valid := missQueue.io.mem_acquire.valid
-  io.mem.req.bits.addr := missQueue.io.mem_acquire.bits.paddr 
-  io.mem.req.bits.cmd := Mux(missQueue.io.mem_acquire.bits.cmd === 0.U,SimpleBusCmd.readBurst , SimpleBusCmd.writeBurst)
-  io.mem.req.bits.id := missQueue.io.mem_acquire.bits.id
+  val mem_req = WireInit(0.U.asTypeOf(new SimpleBusReqBundle(userBits = 0, addrBits = PAddrBits, idBits = ssParams.idBits)))
 
-  missQueue.io.mem_acquire.ready := io.mem.req.ready
-  
-  // 连接内存响应到 MissQueue
-  missQueue.io.mem_grant.valid := io.mem.resp.valid
-  missQueue.io.mem_grant.bits.data := io.mem.resp.bits.data
-  missQueue.io.mem_grant.bits.is_first := true.B
-  missQueue.io.mem_grant.bits.is_last := io.mem.resp.bits.last 
-  missQueue.io.mem_grant.bits.id := io.mem.resp.bits.id
-  io.mem.resp.ready := missQueue.io.mem_grant.ready
-  dontTouch(missQueue.io.mem_grant)
-  
+  // MissQueue 默认未握手
+  missQueue.io.mem_acquire.ready := false.B
   // GrantAck（简化版，直接连接）
   missQueue.io.mem_finish.ready := true.B
-  
   // L2 hint（简化版，暂不实现）
   missQueue.io.l2_hint.valid := false.B
   missQueue.io.l2_hint.bits := DontCare
   
-  // 连接 WritebackQueue 到内存（简化版，暂不实现）
-  writebackQueue.io.mem_release.ready := true.B
-  writebackQueue.io.mem_grant.valid := false.B
-  writebackQueue.io.mem_grant.bits := DontCare
+
+  // todo: 这段操作主要还是因为没有支持oudtanding的内存接口,后面支持了就不用这样了
+  // MissQueue grant：来自 read 响应
+  val bus_is_read_resp = io.mem.resp.valid && memState === s_mq_wait_resp
+  missQueue.io.mem_grant.valid := bus_is_read_resp
+  missQueue.io.mem_grant.bits.data := io.mem.resp.bits.rdata
+  missQueue.io.mem_grant.bits.is_first := true.B
+  missQueue.io.mem_grant.bits.is_last := io.mem.resp.bits.isReadLast
+  missQueue.io.mem_grant.bits.id := io.mem.resp.bits.id.getOrElse(0.U)
+  dontTouch(missQueue.io.mem_grant)
+
+  // WBQ ack：来自 writeResp
+  writebackQueue.io.mem_grant.valid := io.mem.resp.valid && memState === s_wb_wait_resp
+  writebackQueue.io.mem_grant.bits.dummy := true.B
+
+  // resp ready：read -> MissQueue ready；write -> WBQ ready
+  // io.mem.resp.ready := Mux(io.mem.resp.bits.isWriteResp, writebackQueue.io.mem_grant.ready, missQueue.io.mem_grant.ready)
+
+  // WritebackQueue：ProbeAck(cmd=1) 无需走内存，直接 ready 让其 fire
+  val wbq_is_probeack = writebackQueue.io.mem_release.valid && !(writebackQueue.io.mem_release.bits.is_release)
+  val wbq_is_release  = writebackQueue.io.mem_release.valid && (writebackQueue.io.mem_release.bits.is_release)
+
+  writebackQueue.io.mem_release.ready := (memState === s_idle) && (wbq_is_probeack || (!missQueue.io.mem_acquire.valid && wbq_is_release))
+
+  missQueue.io.mem_acquire.ready := io.mem.req.ready && (memState === s_idle)
+
+  io.mem.resp.ready := Mux(memState === s_wb_wait_resp, writebackQueue.io.mem_grant.ready, 
+                            Mux(memState === s_mq_wait_resp, missQueue.io.mem_grant.ready, false.B))
+
+  io.mem.req.valid := (memState === s_idle) && (missQueue.io.mem_acquire.valid || (wbq_is_release && writebackQueue.io.mem_release.valid))
+
+  switch (memState) {
+    is (s_idle) {
+      when (wbq_is_probeack && writebackQueue.io.mem_release.fire) {
+
+      } .elsewhen (missQueue.io.mem_acquire.valid) {
+        mem_req.addr := missQueue.io.mem_acquire.bits.paddr
+        mem_req.cmd := SimpleBusCmd.readBurst
+        mem_req.size := log2Ceil(blockBytes).U
+        mem_req.id.foreach(_ := missQueue.io.mem_acquire.bits.id)
+        memState := s_mq_wait_resp
+      } .elsewhen (wbq_is_release && writebackQueue.io.mem_release.valid) {
+
+        mem_req.addr := writebackQueue.io.mem_release.bits.paddr
+        mem_req.cmd := writebackQueue.io.mem_release.bits.cmd
+        mem_req.size := 3.U // 8 bytes per beat
+        mem_req.wmask := "hFF".U
+        mem_req.wdata := writebackQueue.io.mem_release.bits.data
+        mem_req.id.foreach(_ := 0.U)
+
+        when(writebackQueue.io.mem_release.bits.last && writebackQueue.io.mem_release.fire) {
+          memState := s_wb_wait_resp
+        }
+      }
+    }
+    is (s_wb_wait_resp) {
+      when (io.mem.resp.fire) {
+        memState := s_idle
+      }
+    }
+
+    is (s_mq_wait_resp) {
+      when (io.mem.resp.fire) {
+        memState := s_idle
+      }
+    }
+  }
+
+  io.mem.req.bits <> mem_req
+  
   
   // ========== Store 接口已连接到 MainPipe ==========
   // Store ready 信号已在上面连接

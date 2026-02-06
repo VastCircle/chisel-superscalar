@@ -5,9 +5,10 @@ import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.backend.BackendParams
+import utility._
 
 /**
- * SBuffer - Store Buffer
+ * SBuffer - Store Buffer (改进版，参考XiangShan设计)
  * 
  * 缓存已提交但未写入 DCache 的 Store 数据，主要功能：
  * - 接收来自 StoreQueue 的已提交 Store
@@ -15,247 +16,560 @@ import superscalar.backend.BackendParams
  * - 按照替换策略将 Store 写入 DCache
  * - 提供 Store-to-Load 数据前递
  * 
+ * 改进点：
+ * 1. 添加状态机管理（idle/replace/drain）
+ * 2. 使用PLRU替换算法
+ * 3. 添加vtag/ptag分离支持虚拟地址匹配
+ * 4. 添加inflight状态管理防止冲突
+ * 5. 分离数据模块（SbufferData）
+ * 6. 优化forward逻辑
+ * 
  */
-class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SSModule {
+// HasSbufferConst trait removed - constants defined directly in classes
+
+class SbufferEntryState(implicit p: Parameters) extends SSBundle {
+  val state_valid = Bool()        // this entry is active
+  val state_inflight = Bool()      // sbuffer is trying to write this entry to dcache
+  val w_sameblock_inflight = Bool() // same cache block dcache req is inflight
+
+  def isInvalid(): Bool = !state_valid
+  def isValid(): Bool = state_valid
+  def isActive(): Bool = state_valid && !state_inflight
+  def isInflight(): Bool = state_inflight
+  def isDcacheReqCandidate(): Bool = state_valid && !state_inflight && !w_sameblock_inflight
+}
+
+/**
+ * SbufferData - 分离的数据存储模块（SRAM 版本）
+ * data 使用 SyncReadMem，同步读；mask 仍用寄存器。
+ */
+class SbufferData(size: Int, cacheLineBytes: Int, nFwdPorts: Int)(implicit p: Parameters) extends SSModule {
+  val SbufferIndexWidth = log2Ceil(size)
+  val CacheLineBytes = 64
+  val CacheLineWords = CacheLineBytes / 8
+  val OffsetWidth = log2Ceil(CacheLineBytes)
+  val WordsWidth = log2Ceil(CacheLineWords)
+
   val io = IO(new Bundle {
-    // 输入：来自 StoreQueue 的 Store
-    val enq = Flipped(Decoupled(new SBufferEntry))
+    // 写入请求（来自 enq）
+    val writeReq = Flipped(Valid(new Bundle {
+      val wvec = UInt(size.W)               // 哪个 entry
+      val mask = UInt((cacheLineBytes/8).W) // 8bit 字节掩码（1 个 64bit store）
+      val data = UInt(ssParams.xlen.W) //   64 bit
+      val wordOffset = UInt(WordsWidth.W)   // 字偏移
+      val cacheLineOffset = UInt(OffsetWidth.W) // 缓存行偏移
+      val wline = Bool()                    // 写整行
+    }))
+    // 清除掩码请求（来自 dcache resp）
+    val maskFlushReq = Flipped(Valid(new Bundle {
+      val wvec = UInt(size.W)
+    }))
+
+    // 掩码输出（供替换/timeout/forward 用）
+    val maskOut = Output(Vec(size, Vec(cacheLineBytes, Bool())))
+
+    // Evict 读口：给 DCache 写一整行
+    val evictRead = new Bundle {
+      val en   = Input(Bool())
+      val idx  = Input(UInt(SbufferIndexWidth.W))
+      val data = Output(Vec(cacheLineBytes, UInt(8.W)))
+    }
+
+    // Forward 读口：给 LoadUnit 做前递（多端口）
+    val fwdRead = Vec(nFwdPorts, new Bundle {
+      val en   = Input(Bool())
+      val idx  = Input(UInt(SbufferIndexWidth.W))
+      val data = Output(Vec(cacheLineBytes, UInt(8.W)))
+    })
+  })
+
+  // 两份 SRAM：一个给 DCache 写出，一个给 forward（forward 读口用多份复制）
+  val dataEvict = SyncReadMem(size, Vec(CacheLineBytes, UInt(8.W)))
+  val dataFwd   = Seq.fill(nFwdPorts)(SyncReadMem(size, Vec(CacheLineBytes, UInt(8.W))))
+
+  // 掩码仍然用寄存器
+  val mask = RegInit(VecInit(Seq.fill(size)(
+    VecInit(Seq.fill(CacheLineBytes)(false.B))
+  )))
+
+  // 清除掩码（当 dcache 写入完成时）
+  for (line <- 0 until size) {
+    val line_mask_clean_flag = RegNext(
+      io.maskFlushReq.valid && io.maskFlushReq.bits.wvec(line)
+    )
+    when (line_mask_clean_flag) {
+      for (byte <- 0 until CacheLineBytes) {
+        mask(line)(byte) := false.B
+      }
+    }
+  }
+
+  // 写入数据和掩码
+  when (io.writeReq.valid) {
+    // val wordOffset = io.writeReq.bits.wordOffset
+    // val storeBytes = cacheLineBytes / CacheLineWords // 8
+    val cacheLineOffset = io.writeReq.bits.cacheLineOffset
+
+    // 拆 64bit 成 8 个字节
+    val storeDataBytes = Wire(Vec(cacheLineBytes/8, UInt(8.W)))
+    for (b <- 0 until cacheLineBytes/8) {
+      storeDataBytes(b) := io.writeReq.bits.data(8*(b+1)-1, 8*b)
+    }
+
+    // 生成一整行的 byte 写掩码
+    val wmaskBytes = WireInit(VecInit(Seq.fill(CacheLineBytes)(false.B)))
+    val lineBytes = WireInit(VecInit(Seq.fill(CacheLineBytes)(0.U(8.W))))
+
+    for (byte <- 0 until 8) {
+      val cachelineByteOffset = cacheLineOffset + byte.U
+      when (io.writeReq.bits.mask(byte)) {
+        wmaskBytes(cachelineByteOffset) := true.B
+      }
+      lineBytes(cachelineByteOffset) := storeDataBytes(byte)
+    }
+
+
+    for (line <- 0 until size) {
+      when (io.writeReq.bits.wvec(line)) {
+        dataEvict.write(line.U, lineBytes, wmaskBytes.map(_.asBool))
+        dataFwd.foreach(_.write(line.U, lineBytes, wmaskBytes.map(_.asBool)))
+
+        for (b <- 0 until CacheLineBytes) {
+          when (wmaskBytes(b)) {
+            mask(line)(b) := true.B
+          }
+        }
+      }
+    }
+  }
+
+  // Evict 读：同步读，一拍后有效
+  val evictData = dataEvict.read(io.evictRead.idx, io.evictRead.en)
+  io.evictRead.data := evictData
+
+  // Forward 读：同步读，一拍后有效（每端口独立读）
+  for (p <- 0 until nFwdPorts) {
+    val fwdData = dataFwd(p).read(io.fwdRead(p).idx, io.fwdRead(p).en)
+    io.fwdRead(p).data := fwdData
+  }
+
+  io.maskOut := mask
+}
+
+class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SSModule {
+  override lazy val ssParams = p(SSCoreParamsKey)
+  private val backendParams = BackendParams()
+  private val nFwdPorts = backendParams.numLsuExu
+  val SbufferIndexWidth = log2Ceil(size)
+  val CacheLineBytes = 64
+  val CacheLineWords = CacheLineBytes / 8
+  val OffsetWidth = log2Ceil(CacheLineBytes)
+  val WordsWidth = log2Ceil(CacheLineWords)
+  val PTagWidth = PAddrBits - OffsetWidth
+  val VTagWidth = ssParams.vaddrBitsExtended - OffsetWidth
+  val EvictCycles = 1 << 20
+  val io = IO(new Bundle {
+    // 输入：来自 StoreQueue 的 Store（单条 store 请求）
+    val enq = Flipped(Decoupled(new SBufferEnqReq))
     
     // 输出：写入 DCache
     val dcache = Decoupled(new DCacheStoreReq)
     
-    // Store-to-Load 前递接口
-    val forward = new StoreForwardIO
+    // DCache响应（简化：假设只有一个响应端口）
+    val dcacheResp = Flipped(Valid(new Bundle {
+      val id = UInt(SbufferIndexWidth.W)
+      val miss = Bool()
+    }))
+    
+    // Store-to-Load 前递接口（多端口）
+    val forward = Vec(nFwdPorts, new StoreForwardIO)
     
     // flush 信号（FENCE、原子指令等）
     val flush = Input(Bool())
+    
+    // 空标志
+    val empty = Output(Bool())
   })
   
-  private val backendParams = BackendParams()
-  
-  // SBuffer 存储（全相联）
-  val entries = Reg(Vec(size, new SBufferEntry))
-  
-  // 初始化所有条目为无效
-  when (reset.asBool) {
-    entries.foreach { entry =>
-      entry.valid := false.B
-      entry.age := 0.U
-    }
+  // 数据模块
+  val dataModule = Module(new SbufferData(size, cacheLineBytes, nFwdPorts))
+  dataModule.io.writeReq := DontCare
+  dataModule.io.maskFlushReq := DontCare
+  dataModule.io.evictRead.en := false.B
+  dataModule.io.evictRead.idx := 0.U
+  for (p <- 0 until nFwdPorts) {
+    dataModule.io.fwdRead(p).en := false.B
+    dataModule.io.fwdRead(p).idx := 0.U
   }
+  
+  // SBuffer 元数据
+  val ptag = Reg(Vec(size, UInt(PTagWidth.W)))
+  val vtag = Reg(Vec(size, UInt(VTagWidth.W)))
+  val stateVec = RegInit(VecInit(Seq.fill(size)(0.U.asTypeOf(new SbufferEntryState))))
+  val cohCount = RegInit(VecInit(Seq.fill(size)(0.U(log2Ceil(EvictCycles+1).W))))
+  val waitInflightMask = Reg(Vec(size, UInt(size.W)))
+  
+  val mask = dataModule.io.maskOut
+  
+  // ========== 状态机 ==========
+  val x_idle :: x_replace :: x_drain_all :: Nil = Enum(3)
+  def needDrain(state: UInt): Bool = state(1)
+  val sbuffer_state = RegInit(x_idle)
+  
+  // ========== 辅助函数 ==========
+  def getPTag(pa: UInt): UInt = pa(PAddrBits - 1, OffsetWidth)
+  def getVTag(va: UInt): UInt = va(ssParams.vaddrBitsExtended - 1, OffsetWidth)
+  def getAddr(ptag: UInt): UInt = Cat(ptag, 0.U(OffsetWidth.W))
+  def getWordOffset(pa: UInt): UInt = pa(OffsetWidth-1, 3)
+  def getCacheLineOffset(pa: UInt): UInt = pa(5, 0)
+  
+  // ========== 替换算法（简化版：使用优先级编码） ==========
+  // 对于全相联缓存：
+  //   1) 有 invalid 时，优先使用 invalid entry（不向 DCache 发请求）
+  //   2) 当没有 invalid 时，必须在「可作为 DCache 请求候选」的 entry 中按年龄选择最老的
+  val accessIdx = Wire(Vec(2, Valid(UInt(SbufferIndexWidth.W))))
+  accessIdx(0) := DontCare
+  accessIdx(1) := DontCare
+  
+  val candidateVec = VecInit(stateVec.map(s => s.isDcacheReqCandidate()))
+  
+  // 优先选择无效的 entry
+  val invalidVec = VecInit(stateVec.map(s => s.isInvalid()))
+  val hasInvalid = invalidVec.asUInt.orR
+  val invalidIdx = PriorityEncoder(invalidVec)
+  
+  // 在候选集合中选择年龄最大的 entry
+  val candidateHas = candidateVec.asUInt.orR
+  val ages = cohCount
+  val ageMasked = Wire(Vec(size, UInt(ages.head.getWidth.W)))
+  for (i <- 0 until size) {
+    ageMasked(i) := Mux(candidateVec(i), ages(i), 0.U)
+  }
+  val maxAge = ageMasked.reduce((a, b) => Mux(a > b, a, b))
+  val oldestVec = VecInit((0 until size).map(i => 
+    candidateVec(i) && (cohCount(i) === maxAge)
+  ))
+  val oldestIdx = PriorityEncoder(oldestVec)
+  
+  // 有 invalid 就选 invalid，否则在候选集合中选最老者
+  val replaceIdx = Mux(hasInvalid, invalidIdx,
+                   Mux(candidateHas, oldestIdx, 0.U))
+  val replaceAlgoNotDcacheCandidate = !stateVec(replaceIdx).isDcacheReqCandidate()
+  
+  // 只有在「存在候选且没有 invalid」时，才强制要求 replaceIdx 必须是候选
+  assert(!(candidateHas && !hasInvalid && replaceAlgoNotDcacheCandidate),
+    "we have way to select, but replace algo selects invalid way")
+  
+  // ========== 超时检测 ==========
+  val cohTimeOutMask = VecInit((0 until size).map(i => 
+    cohCount(i)(log2Ceil(EvictCycles+1) - 1) && stateVec(i).isActive()
+  ))
+  val (cohTimeOutIdx, cohHasTimeOut) = PriorityEncoderWithFlag(cohTimeOutMask)
+  val cohTimeOutOH = PriorityEncoderOH(cohTimeOutMask)
   
   // ========== 入队逻辑 ==========
+  val activeMask = VecInit(stateVec.map(s => s.isActive()))
+  val validMask = VecInit(stateVec.map(s => s.isValid()))
+  val invalidMask = VecInit(stateVec.map(s => s.isInvalid()))
   
-  // 查找是否有相同 cache 块的 entry
-  val cacheLineAddrBits = log2Ceil(cacheLineBytes)
-  val enqCacheLineAddr = io.enq.bits.paddr(PAddrBits-1, cacheLineAddrBits)
+  val enqPTag = getPTag(io.enq.bits.paddr)
+  // 注意：SBufferEntry没有vaddr，这里使用paddr作为vtag（简化实现）
+  // 实际应该从StoreQueue传入vaddr
+  val enqVTag = getVTag(io.enq.bits.paddr.asTypeOf(UInt(ssParams.vaddrBitsExtended.W)))
   
-  val matchVec = entries.map { entry =>
-    entry.valid && 
-    (entry.paddr(PAddrBits-1, cacheLineAddrBits) === enqCacheLineAddr)
-  }
+  // 查找是否有相同 cache 块的 entry（合并）
+  val mergeMask = VecInit((0 until size).map(i =>
+    enqPTag === ptag(i) && activeMask(i)
+  ))
+  val canMerge = mergeMask.asUInt.orR
+  val mergeIdx = PriorityEncoder(mergeMask)
   
-  val hasMatch = matchVec.reduce(_ || _)
-  val matchIdx = PriorityEncoder(matchVec)
+  // 查找空闲 entry（插入）
+  val hasFree = invalidMask.asUInt.orR
+  val freeIdx = PriorityEncoder(invalidMask)
   
-  // 查找空闲 entry
-  val freeVec = entries.map(!_.valid)
-  val hasFree = freeVec.reduce(_ || _)
-  val freeIdx = PriorityEncoder(freeVec)
-  
-  // 选择目标 entry：优先合并到已有 entry，否则分配新 entry
-  val targetIdx = Mux(hasMatch, matchIdx, freeIdx)
-  val canEnqueue = hasMatch || hasFree
+  // 选择目标 entry
+  val targetIdx = Mux(canMerge, mergeIdx, freeIdx)
+  val canEnqueue = canMerge || (hasFree && sbuffer_state =/= x_drain_all)
   
   io.enq.ready := canEnqueue
   
+  // 写入数据模块：单条 64bit store 由 SbufferData 负责累积到整行
+  val enqWordOffset = getWordOffset(io.enq.bits.paddr)
+  val enqCacheLineOffset = getCacheLineOffset(io.enq.bits.paddr)
+  dataModule.io.writeReq.valid := io.enq.fire
+  dataModule.io.writeReq.bits.wvec := UIntToOH(targetIdx)
+  dataModule.io.writeReq.bits.mask := io.enq.bits.mask
+  dataModule.io.writeReq.bits.data := io.enq.bits.data
+  dataModule.io.writeReq.bits.wordOffset := enqWordOffset
+  dataModule.io.writeReq.bits.cacheLineOffset := enqCacheLineOffset
+  dataModule.io.writeReq.bits.wline := false.B
+  
   when (io.enq.fire) {
-    val entry = entries(targetIdx)
+    val sameBlockInflightMask = genSameBlockInflightMask(enqPTag)
     
-    when (hasMatch) {
+    when (canMerge) {
       // 合并到现有 entry
-      for (i <- 0 until cacheLineBytes) {
-        when (io.enq.bits.mask(i)) {
-          entry.data(i) := io.enq.bits.data(i)
-          entry.mask(i) := true.B
-        }
-      }
-      entry.age := 0.U  // 重置年龄
-      
-      // printf(p"[SBuffer] Merge: idx=${targetIdx}, " +
-      //        p"paddr=0x${Hexadecimal(io.enq.bits.paddr)}\n")
+      cohCount(targetIdx) := 0.U
+      // 检查vtag是否匹配（简化：假设匹配）
     } .otherwise {
       // 分配新 entry
-      entry.valid := true.B
-      entry.paddr := io.enq.bits.paddr
-      entry.data := io.enq.bits.data
-      entry.mask := io.enq.bits.mask
-      entry.age := 0.U
-      
-      // printf(p"[SBuffer] Allocate: idx=${targetIdx}, " +
-      //        p"paddr=0x${Hexadecimal(io.enq.bits.paddr)}\n")
+      stateVec(targetIdx).state_valid := true.B
+      stateVec(targetIdx).w_sameblock_inflight := sameBlockInflightMask.orR
+      when (sameBlockInflightMask.orR) {
+        waitInflightMask(targetIdx) := sameBlockInflightMask
+      }
+      cohCount(targetIdx) := 0.U
+      ptag(targetIdx) := enqPTag
+      vtag(targetIdx) := enqVTag
     }
+    
+    accessIdx(0).valid := true.B
+    accessIdx(0).bits := targetIdx
   }
   
   // ========== 替换逻辑 ==========
+  val occupancy = PopCount(activeMask)
+  val threshold = (size * 3 / 4).U
+  val do_eviction = RegNext(occupancy >= threshold || occupancy === (size-1).U || 
+                           PopCount(validMask) === size.U)
   
-  // 计算占用率
-  val occupancy = PopCount(entries.map(_.valid))
-  val threshold = (size * 3 / 4).U  // 75% 阈值
+  val drainIdx = PriorityEncoder(activeMask)
   
-  // PLRU 替换算法（简化版：选择最老的 entry）
-  val ages = entries.map(e => Mux(e.valid, e.age, 0.U))
-  val maxAge = ages.reduce((a, b) => Mux(a > b, a, b))
-  val oldestVec = entries.map(e => e.valid && (e.age === maxAge))
-  val oldestIdx = PriorityEncoder(oldestVec)
+  val sbuffer_out_s0_evictionIdx = Mux(needDrain(sbuffer_state),
+    drainIdx,
+    Mux(cohHasTimeOut, cohTimeOutIdx, replaceIdx)
+  )
   
-  // 超时阈值（2^20 周期约 1ms @ 1GHz）
-  val timeoutThreshold = (1 << 20).U
-  val hasTimeout = entries.map(e => e.valid && (e.age >= timeoutThreshold)).reduce(_ || _)
+  val sbuffer_out_s0_valid = stateVec(sbuffer_out_s0_evictionIdx).isDcacheReqCandidate() &&
+    (needDrain(sbuffer_state) || cohHasTimeOut || do_eviction)
   
-  // 决定是否需要替换
-  val shouldReplace = (occupancy >= threshold) || hasTimeout || io.flush
-  val replaceIdx = oldestIdx
-  val replaceEntry = entries(replaceIdx)
+  assert(!(stateVec(sbuffer_out_s0_evictionIdx).isDcacheReqCandidate() &&
+    !noSameBlockInflight(sbuffer_out_s0_evictionIdx)))
+
+  // S1: 挂起一个正在等待发送的 entry，配合同步读 SRAM
+  val s1_valid = RegInit(false.B)
+  val s1_idx   = Reg(UInt(SbufferIndexWidth.W))
+
+  // 只有当 S1 空闲时，S0 才能发起新的读请求
+  val sbuffer_out_s0_launch = sbuffer_out_s0_valid && !s1_valid
+
+  // 驱动 SRAM evict 读口（同步读：下一拍 data 生效）
+  when (sbuffer_out_s0_launch) {
+    dataModule.io.evictRead.en  := true.B
+    dataModule.io.evictRead.idx := sbuffer_out_s0_evictionIdx
+    s1_valid := true.B
+    s1_idx   := sbuffer_out_s0_evictionIdx
+  }
+
+  // DCache 写请求（S1 阶段）
+  io.dcache.valid := s1_valid
+  io.dcache.bits.paddr := getAddr(ptag(s1_idx))
+  io.dcache.bits.data := Cat(dataModule.io.evictRead.data.reverse)
+  io.dcache.bits.mask := Cat(mask(s1_idx).reverse)
+  io.dcache.bits.id := s1_idx
+
+  val sbuffer_out_s1_fire = io.dcache.fire
   
-  // DCache 写请求
-  io.dcache.valid := shouldReplace && replaceEntry.valid
-  io.dcache.bits.paddr := replaceEntry.paddr
-  
-  // 将 Vec[UInt(8.W)] 转换为 UInt
-  val dcacheData = Wire(UInt((cacheLineBytes * 8).W))
-  dcacheData := Cat(replaceEntry.data.reverse)
-  io.dcache.bits.data := dcacheData
-  
-  // 将 Vec[Bool] 转换为 UInt
-  val dcacheMask = Wire(UInt(cacheLineBytes.W))
-  dcacheMask := Cat(replaceEntry.mask.reverse)
-  io.dcache.bits.mask := dcacheMask
-  
-  when (io.dcache.fire) {
-    replaceEntry.valid := false.B
-    
-    // printf(p"[SBuffer] Write to DCache: idx=${replaceIdx}, " +
-    //        p"paddr=0x${Hexadecimal(replaceEntry.paddr)}, " +
-    //        p"occupancy=${occupancy}, hasTimeout=${hasTimeout}\n")
+  when (sbuffer_out_s1_fire) {
+    stateVec(s1_idx).state_inflight := true.B
+    accessIdx(1).valid := true.B
+    accessIdx(1).bits := s1_idx
+    s1_valid := false.B
   }
   
-  // ========== Store-to-Load 前递逻辑 ==========
-  
-  val forwardPaddr = io.forward.paddr
-  val forwardSize = io.forward.size
-  val forwardCacheLineAddr = forwardPaddr(PAddrBits-1, cacheLineAddrBits)
-  
-  // 字节级地址重叠检查函数
-  def byteOverlap(storePaddr: UInt, storeMask: Vec[Bool], 
-                  loadPaddr: UInt, loadSize: UInt): Bool = {
-    val cacheLineMatch = storePaddr(PAddrBits-1, cacheLineAddrBits) === 
-                         loadPaddr(PAddrBits-1, cacheLineAddrBits)
-    
-    // 计算字节范围
-    val storeStart = storePaddr(cacheLineAddrBits-1, 0)  // 字节偏移（0-63）
-    val storeMaskCount = PopCount(storeMask.asUInt)
-    val storeEnd = storeStart + storeMaskCount
-    val loadStart = loadPaddr(cacheLineAddrBits-1, 0)
-    val loadEnd = loadStart + (1.U << loadSize)  // loadSize: 0->1, 1->2, 2->4, 3->8
-    
-    // 检查字节重叠：!(storeEnd <= loadStart || loadEnd <= storeStart)
-    val byteOverlap = !((storeEnd <= loadStart) || (loadEnd <= storeStart))
-    
-    cacheLineMatch && byteOverlap
-  }
-  
-  // 查找所有匹配的 entry（字节级匹配）
-  val forwardMatchVec = entries.map { entry =>
-    entry.valid && byteOverlap(
-      entry.paddr, entry.mask,
-      forwardPaddr, forwardSize
-    )
-  }
-  
-  val hasForwardMatch = forwardMatchVec.reduce(_ || _)
-  val forwardMatchIdx = PriorityEncoder(forwardMatchVec)
-  val forwardEntry = entries(forwardMatchIdx)
-  
-  // 提取对应字节的数据
-  val offset = forwardPaddr(cacheLineAddrBits-1, 0)
-  val numBytes = 1.U << forwardSize  // 0->1, 1->2, 2->4, 3->8
-  
-  // 构造前递数据
-  val forwardDataBytes = Wire(Vec(8, UInt(8.W)))
-  for (i <- 0 until 8) {
-    val byteIdx = offset + i.U
-    when (byteIdx < cacheLineBytes.U && forwardEntry.mask(byteIdx)) {
-      forwardDataBytes(i) := forwardEntry.data(byteIdx)
+  // DCache响应处理：miss 时保留 entry 并清除 inflight 标志，命中才释放
+  dataModule.io.maskFlushReq.valid := false.B
+  dataModule.io.maskFlushReq.bits.wvec := 0.U
+
+  when (io.dcacheResp.valid) {
+    val resp_id = io.dcacheResp.bits.id
+    val resp_miss = io.dcacheResp.bits.miss
+    stateVec(resp_id).state_inflight := false.B
+    stateVec(resp_id).w_sameblock_inflight := false.B
+    waitInflightMask(resp_id) := 0.U
+    when (!resp_miss) {
+      // 写入成功，释放 entry
+    stateVec(resp_id).state_valid := false.B
+    dataModule.io.maskFlushReq.valid := true.B
+    dataModule.io.maskFlushReq.bits.wvec := UIntToOH(resp_id)
+      cohCount(resp_id) := 0.U
     } .otherwise {
-      forwardDataBytes(i) := 0.U
+      // miss：保留 entry 等待重试，重置 age 防止立即被替换
+      cohCount(resp_id) := 0.U
+    }
+    
+    // 更新w_sameblock_inflight标志
+    for (i <- 0 until size) {
+      when (stateVec(i).w_sameblock_inflight && stateVec(i).state_valid &&
+            waitInflightMask(i) === UIntToOH(resp_id)) {
+        stateVec(i).w_sameblock_inflight := false.B
+      }
     }
   }
   
-  // 根据 load size 选择需要的字节数
-  val forwardData = MuxLookup(forwardSize, 0.U)(Seq(
-    0.U -> Cat(0.U(56.W), forwardDataBytes(0)),  // Byte: 1 byte
-    1.U -> Cat(0.U(48.W), forwardDataBytes(1), forwardDataBytes(0)),  // Half: 2 bytes
-    2.U -> Cat(0.U(32.W), forwardDataBytes(3), forwardDataBytes(2), 
-               forwardDataBytes(1), forwardDataBytes(0)),  // Word: 4 bytes
-    3.U -> Cat(forwardDataBytes(7), forwardDataBytes(6), forwardDataBytes(5), forwardDataBytes(4),
-               forwardDataBytes(3), forwardDataBytes(2), forwardDataBytes(1), forwardDataBytes(0))  // Double: 8 bytes
-  ))
+  // ========== 状态机更新 ==========
+  val sbuffer_empty = invalidMask.asUInt.andR
+  val empty = sbuffer_empty && !io.enq.valid
   
-  io.forward.valid := hasForwardMatch
-  io.forward.data_ready := true.B  // SBuffer 中的数据总是 ready
-  io.forward.data := forwardData
+  io.empty := RegNext(empty)
   
-  // 构造前递掩码（只包含 Load 需要的字节）
-  val forwardMask = MuxLookup(forwardSize, 0.U)(Seq(
-    0.U -> "b00000001".U,
-    1.U -> "b00000011".U,
-    2.U -> "b00001111".U,
-    3.U -> "b11111111".U
-  ))
-  io.forward.mask := forwardMask
+  switch (sbuffer_state) {
+    is (x_idle) {
+      when (io.flush) {
+        sbuffer_state := x_drain_all
+      } .elsewhen (do_eviction) {
+        sbuffer_state := x_replace
+      }
+    }
+    is (x_replace) {
+      when (io.flush) {
+        sbuffer_state := x_drain_all
+      } .elsewhen (!do_eviction) {
+        sbuffer_state := x_idle
+      }
+    }
+    is (x_drain_all) {
+      when (empty) {
+        sbuffer_state := x_idle
+      }
+    }
+  }
   
-  when (io.forward.valid) {
-    // printf(p"[SBuffer] Forward: paddr=0x${Hexadecimal(forwardPaddr)}, " +
-    //        p"data=0x${Hexadecimal(forwardData)}\n")
+  // ========== Store-to-Load 前递逻辑（多端口 + SRAM 同步读） ==========
+  // 字节级地址重叠检查
+  def byteOverlap(storePaddr: UInt, storeMask: Vec[Bool],
+                  loadPaddr: UInt, loadSize: UInt): Bool = {
+    val cacheLineMatch = getPTag(storePaddr) === getPTag(loadPaddr)
+    val maskWidth = storeMask.getWidth 
+    val loadStart = loadPaddr(OffsetWidth-1, 0)
+    val loadLen   = 1.U << loadSize 
+    val ones = 1.U(maskWidth.W)
+    val loadMask = (((ones << loadLen) - 1.U(maskWidth.W)) << loadStart)(maskWidth-1,0)
+    val byteOverlap = (storeMask.asUInt & loadMask) =/= 0.U
+    dontTouch(byteOverlap)
+    dontTouch(cacheLineMatch)
+    dontTouch(loadMask)
+    cacheLineMatch && byteOverlap
+  }
+
+  for (p <- 0 until nFwdPorts) {
+    val forwardPaddr = io.forward(p).req.bits.paddr
+    val forwardVaddr = io.forward(p).req.bits.vaddr
+    val forwardSize  = io.forward(p).req.bits.size
+
+    val forwardPTag = getPTag(forwardPaddr)
+    val forwardVTag = getVTag(forwardVaddr)
+
+    // 使用 vtag 匹配（更快的路径）
+    val vtag_matches = VecInit((0 until size).map(i =>
+      vtag(i) === forwardVTag && activeMask(i)
+    ))
+    // ptag 匹配（备用）
+    val ptag_matches = VecInit((0 until size).map(i =>
+      ptag(i) === forwardPTag && activeMask(i)
+    ))
+
+    val forwardMatchVec = VecInit((0 until size).map(i =>
+      vtag_matches(i) && byteOverlap(
+        getAddr(ptag(i)), mask(i),
+        forwardPaddr, forwardSize 
+      )
+    ))
+
+    val hasForwardMatch = forwardMatchVec.asUInt.orR
+    val forwardMatchIdx = PriorityEncoder(forwardMatchVec)
+
+    // req ready：无背压（内部 1-cycle）
+    io.forward(p).req.ready := true.B
+    val f0_fire = io.forward(p).req.fire
+
+    // F1: 打拍 index / paddr / size
+    val f1_valid = RegNext(f0_fire, init = false.B)
+    val f1_hit   = RegNext(hasForwardMatch && f0_fire, init = false.B)
+    val f1_idx   = RegNext(forwardMatchIdx)
+    val f1_paddr = RegNext(forwardPaddr)
+    val f1_size  = RegNext(forwardSize)
+
+    // 发起同步读：只有 fire 的请求才读 SRAM
+    when (f0_fire && hasForwardMatch) {
+      dataModule.io.fwdRead(p).en  := true.B
+      dataModule.io.fwdRead(p).idx := forwardMatchIdx
+    }
+
+    val fwdLineBytes = dataModule.io.fwdRead(p).data
+
+    // 组装返回数据（F1）
+    val offset = f1_paddr(OffsetWidth-1, 0)
+    val forwardDataBytes = Wire(Vec(8, UInt(8.W)))
+    for (i <- 0 until 8) {
+      val byteIdx = offset + i.U
+      when (byteIdx < cacheLineBytes.U && mask(f1_idx)(byteIdx)) {
+        forwardDataBytes(i) := fwdLineBytes(byteIdx)
+      } .otherwise {
+        forwardDataBytes(i) := 0.U
+      }
+    }
+
+    val forwardData = MuxLookup(f1_size, 0.U)(Seq(
+      0.U -> Cat(0.U(56.W), forwardDataBytes(0)),
+      1.U -> Cat(0.U(48.W), forwardDataBytes(1), forwardDataBytes(0)),
+      2.U -> Cat(0.U(32.W), forwardDataBytes(3), forwardDataBytes(2),
+                forwardDataBytes(1), forwardDataBytes(0)),
+      3.U -> Cat(forwardDataBytes(7), forwardDataBytes(6), forwardDataBytes(5), forwardDataBytes(4),
+                forwardDataBytes(3), forwardDataBytes(2), forwardDataBytes(1), forwardDataBytes(0))
+    ))
+
+    io.forward(p).resp.valid := f1_valid 
+    io.forward(p).resp.bits.hit := f1_hit  
+    io.forward(p).resp.bits.data_ready := true.B
+    io.forward(p).resp.bits.data := forwardData
+    io.forward(p).resp.bits.mask := MuxLookup(f1_size, 0.U)(Seq(
+      0.U -> "b00000001".U,
+      1.U -> "b00000011".U,
+      2.U -> "b00001111".U,
+      3.U -> "b11111111".U
+    ))
+  }
+  
+  // ========== 辅助函数实现 ==========
+  def noSameBlockInflight(idx: UInt): Bool = {
+    val inflightMask = VecInit(stateVec.map(s => s.isInflight()))
+    !Cat((0 until size).map(i => 
+      inflightMask(i) && ptag(idx) === ptag(i)
+    )).orR
+  }
+  
+  def genSameBlockInflightMask(ptag_in: UInt): UInt = {
+    val inflightMask = VecInit(stateVec.map(s => s.isInflight()))
+    VecInit((0 until size).map(i => 
+      inflightMask(i) && ptag_in === ptag(i)
+    )).asUInt
   }
   
   // ========== 年龄更新 ==========
-  entries.foreach { entry =>
-    when (entry.valid && !io.dcache.fire) {
-      entry.age := entry.age + 1.U
+  for (i <- 0 until size) {
+    when (activeMask(i) && !cohTimeOutMask(i)) {
+      cohCount(i) := cohCount(i) + 1.U
     }
   }
   
-  // ========== Flush 逻辑 ==========
-  // flush 信号会触发所有有效 entry 写入 DCache
-  // 简化实现：通过 shouldReplace 逻辑处理
-  // 实际实现中可能需要多周期来清空所有 entry
+  // // ========== 调试和性能统计 ==========
+  // val perfOccupancy = RegNext(occupancy)
+  // val perfMerges = RegInit(0.U(32.W))
+  // val perfReplacements = RegInit(0.U(32.W))
+  // val perfTimeouts = RegInit(0.U(32.W))
   
-  when (io.flush) {
-    // printf(p"[SBuffer] Flush: occupancy=${occupancy}\n")
-  }
+  // when (io.enq.fire && canMerge) {
+  //   perfMerges := perfMerges + 1.U
+  // }
   
-  // ========== 调试信息 ==========
-  
-  // 性能计数器
-  val perfOccupancy = RegInit(0.U(32.W))
-  val perfMerges = RegInit(0.U(32.W))
-  val perfReplacements = RegInit(0.U(32.W))
-  val perfTimeouts = RegInit(0.U(32.W))
-  
-  perfOccupancy := occupancy
-  
-  when (io.enq.fire && hasMatch) {
-    perfMerges := perfMerges + 1.U
-  }
-  
-  when (io.dcache.fire) {
-    perfReplacements := perfReplacements + 1.U
-    when (hasTimeout) {
-      perfTimeouts := perfTimeouts + 1.U
-    }
-  }
+  // when (io.dcache.fire) {
+  //   perfReplacements := perfReplacements + 1.U
+  //   when (cohHasTimeOut) {
+  //     perfTimeouts := perfTimeouts + 1.U
+  //   }
+  // }
 }
 
 object SBuffer {

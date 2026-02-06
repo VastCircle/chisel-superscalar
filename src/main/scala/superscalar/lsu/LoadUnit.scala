@@ -34,6 +34,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
     val dcache = new DCacheLoadIO(params)
     
     // Store 前递接口
+    // StoreForwardIO.req 是 Flipped(Decoupled)：LoadUnit 作为 requester，整体需要 Flipped
     val storeForward = Flipped(new StoreForwardIO)
     
     // LoadQueue 接口
@@ -161,15 +162,15 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.dcache.s1_kill := s1_tlb_miss || s1_has_exception || s1_flush
   
   // Store 前递查询
-  io.storeForward.vaddr := s1_req.addr
-  io.storeForward.paddr := s1_paddr
-  io.storeForward.size := s1_req.uop.mem_size
-  io.storeForward.lqIdx := s1_req.uop.lqIdx
-  
-  val s1_forward_valid = io.storeForward.valid
-  val s1_forward_data_ready = io.storeForward.data_ready
-  val s1_forward_data = io.storeForward.data
-  val s1_forward_mask = io.storeForward.mask
+
+  io.storeForward.req.valid := s1_fire
+  io.storeForward.req.bits.vaddr := s1_req.addr
+  io.storeForward.req.bits.paddr := s1_paddr
+  io.storeForward.req.bits.size := s1_req.uop.mem_size
+  io.storeForward.req.bits.lqIdx := s1_req.uop.lqIdx
+  // 本设计中前递响应为 1-cycle latency（StoreQueue / SBuffer 内部打拍），LoadUnit 总是 ready
+  io.storeForward.resp.ready := true.B
+
   
   // ========== Stage 1 -> Stage 2 流水线寄存器 ==========
 
@@ -184,10 +185,11 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s2_tlb_miss = RegEnable(s1_tlb_miss, s1_fire)
   val s2_has_exception = RegEnable(s1_has_exception, s1_fire)
   val s2_exception_cause = RegEnable(s1_exception_cause, s1_fire)
-  val s2_forward_valid = RegEnable(s1_forward_valid, s1_fire)
-  val s2_forward_data_ready = RegEnable(s1_forward_data_ready, s1_fire)
-  val s2_forward_data = RegEnable(s1_forward_data, s1_fire)
-  val s2_forward_mask = RegEnable(s1_forward_mask, s1_fire)
+
+  val s2_forward_valid = io.storeForward.resp.valid
+  val s2_forward_data_ready = io.storeForward.resp.bits.data_ready
+  val s2_forward_data = io.storeForward.resp.bits.data
+  val s2_forward_mask = io.storeForward.resp.bits.mask
   
   // ========== Stage 2: RAW Check and Replay Decision ==========
   
@@ -206,9 +208,12 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s2_raw_violation = io.lq.raw_check.resp.violation
   
   // 决定是否需要重发
+  // 如果 forward 成功，即使 dcache miss 也可以直接完成，不需要 replay
+  // 只有当 forward 失败且 dcache miss 时，才需要 replay
+  val s2_forward_success = s2_forward_valid && s2_forward_data_ready
   val s2_need_replay = !s2_has_exception && (
                        s2_tlb_miss ||
-                       s2_dcache_miss ||
+                       (s2_dcache_miss && !s2_forward_success) ||
                        (s2_forward_valid && !s2_forward_data_ready)
                        )
   

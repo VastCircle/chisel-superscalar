@@ -160,10 +160,25 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
   }
   
   for (i <- 0 until backendParams.numLsuExu) {
-    val forwardVaddr = io.forward(i).vaddr
-    val forwardPaddr = io.forward(i).paddr
-    val forwardSize = io.forward(i).size
-    val forwardLqIdx = io.forward(i).lqIdx
+    // 默认 ready：不背压
+    io.forward(i).req.ready := true.B
+    // 默认不响应
+    io.forward(i).resp.valid := false.B
+    io.forward(i).resp.bits.data_ready := false.B
+    io.forward(i).resp.bits.data := 0.U
+    io.forward(i).resp.bits.mask := 0.U
+
+    // 仅在 req.fire 时做一次查询，下一拍返回（与 SBuffer 对齐的 1-cycle latency）
+    val f0_fire = io.forward(i).req.fire
+    val f0_vaddr = io.forward(i).req.bits.vaddr
+    val f0_paddr = io.forward(i).req.bits.paddr
+    val f0_size  = io.forward(i).req.bits.size
+    val f0_lqIdx = io.forward(i).req.bits.lqIdx
+
+    val forwardVaddr = f0_vaddr
+    val forwardPaddr = f0_paddr
+    val forwardSize  = f0_size
+    val forwardLqIdx = f0_lqIdx
     
     // 查找所有匹配的 Store entry
     val forwardMatches = entries.zipWithIndex.map { case (entry, idx) =>
@@ -272,16 +287,23 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
       3.U -> "b11111111".U
     ))
     
-    io.forward(i).valid := hasForwardMatch
-    io.forward(i).data_ready := forwardEntry.data.valid
-    io.forward(i).data := forwardData
-    io.forward(i).mask := forwardMask
+    val f1_valid = RegNext(f0_fire, init = false.B)
+    val f1_hit   = RegNext(hasForwardMatch && f0_fire, init = false.B)
+    val f1_data_ready = RegNext(Mux(hasForwardMatch, forwardEntry.data.valid, false.B), init = false.B)
+    val f1_data = RegNext(forwardData, init = 0.U)
+    val f1_mask = RegNext(forwardMask, init = 0.U)
+
+    io.forward(i).resp.valid := f1_valid 
+    io.forward(i).resp.bits.hit := f1_hit
+    io.forward(i).resp.bits.data_ready := f1_data_ready
+    io.forward(i).resp.bits.data := f1_data
+    io.forward(i).resp.bits.mask := f1_mask
     
     // 调试输出
-    when (hasForwardMatch) {
+    when (RegNext(hasForwardMatch && f0_fire, init = false.B)) {
       printf(p"[StoreQueueRefactored] Forward[$i]: paddr=0x${Hexadecimal(forwardPaddr)}, " +
-             p"sqIdx=${forwardEntry.uop.sqIdx}, data_ready=${io.forward(i).data_ready}, " +
-             p"data=0x${Hexadecimal(io.forward(i).data)}, mask=0x${Hexadecimal(io.forward(i).mask)}\n")
+             p"sqIdx=${forwardEntry.uop.sqIdx}, data_ready=${f1_data_ready}, " +
+             p"data=0x${Hexadecimal(f1_data)}, mask=0x${Hexadecimal(f1_mask)}\n")
     }
   }
 
@@ -300,44 +322,25 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
   // Step B: SQ 自己按 program order（commitPtr）向 SBuffer 提交
   val headEntry = entries(commitPtr.value)
   val headCanDrain = headEntry.valid && headEntry.committed && headEntry.vaddr.valid && headEntry.data.valid
-
-  // 构造 SBuffer entry（仅当 headCanDrain 时有效）
-  val sbufferEntry = WireInit(0.U.asTypeOf(new SBufferEntry))
+        
+  // 构造 SBuffer enq 请求（仅当 headCanDrain 时有效）
+  val sbufferEntry = WireInit(0.U.asTypeOf(new SBufferEnqReq))
   when (headCanDrain) {
-    sbufferEntry.valid := true.B
     sbufferEntry.paddr := headEntry.paddr
-    sbufferEntry.age := 0.U
-
-    val cacheLineBytes = 64
-    val offset = headEntry.paddr(5, 0)
-
-    // 初始化所有字节为 0
-    for (j <- 0 until cacheLineBytes) {
-      sbufferEntry.data(j) := 0.U
-      sbufferEntry.mask(j) := false.B
-    }
-
-    // 填充 Store 数据（xlen=64, mask=8bit）
-    val storeBytes = ssParams.xlen / 8
-    for (j <- 0 until storeBytes) {
-      val byteIdx = offset + j.U
-      when (byteIdx < cacheLineBytes.U && headEntry.mask(j)) {
-        sbufferEntry.data(byteIdx) := headEntry.data.bits((j + 1) * 8 - 1, j * 8)
-        sbufferEntry.mask(byteIdx) := true.B
-      }
-    }
+    sbufferEntry.data  := headEntry.data.bits
+    sbufferEntry.mask  := headEntry.mask
   }
 
   // SBuffer 是单端口：每周期最多 drain 1 条
   io.sbuffer.valid := headCanDrain
   io.sbuffer.bits := sbufferEntry
 
+ 
   when (io.sbuffer.fire) {
     // 释放队头 entry
     headEntry.valid := false.B
     headEntry.vaddr.valid := false.B
     headEntry.data.valid := false.B
-
     // 推进提交指针
     commitPtr := commitPtr + 1.U
   }

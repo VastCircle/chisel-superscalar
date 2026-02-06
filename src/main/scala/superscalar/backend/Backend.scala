@@ -4,6 +4,7 @@ import chisel3._
 import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
+import bus.simplebus._
 import superscalar.frontend._
 import superscalar.backend.BackendBundles._
 import superscalar.backend.decode._
@@ -48,7 +49,7 @@ class Backend(implicit p: Parameters) extends SSModule {
     val tlb = Vec(backendParams.numLsuExu * 2, new TLBReq)
     
     // DCache 接口（连接到 LSU）
-    val dmem = new superscalar.MemIO
+    val dmem = new SimpleBusUC(idBits = ssParams.idBits)
 
   })
 
