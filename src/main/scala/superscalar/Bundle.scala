@@ -9,6 +9,40 @@ import superscalar.common._
 import superscalar.frontend._
 import bus.simplebus.SimpleBusCmd
 import superscalar.backend.BackendBundles.CommitSignal
+import utility._
+import superscalar.backend.rob.RobPtr
+
+// 后端重定向信号,重定向不一定是分支信号导致的,目前就先不考虑异常了
+class RedirectBundle(implicit p: Parameters) extends SSBundle {
+
+  // val ftqIdx = UInt(log2Ceil(ssParams.ftqSize).W)
+  val ftqPtr = new FtqPtr
+
+  val mispredict = Bool()
+  val taken      = Bool()                     // which direction did the branch go?
+  val cfi_type   = UInt(CFI_SZ.W)
+  val uop        = new MicroOp()
+
+  val cfi_idx = UInt(log2Ceil(ssParams.fetchWidth).W)
+
+  val target = UInt(ssParams.vaddrBitsExtended.W) // 目标地址
+
+  val robPtr = new RobPtr // 导致重定向的指令在 ROB 中的指针,用于 ROB 内部更新状态
+
+
+}
+
+object RedirectBundle extends HasCircularQueuePtrHelper {
+  def selectOldestRedirect(re: Seq[Valid[RedirectBundle]]): Vec[Bool] = {
+    val compareVec = (0 until re.length).map(i => (0 until i).map(j => isAfter(re(j).bits.robPtr, re(i).bits.robPtr)))
+    val resultOnehot = VecInit((0 until re.length).map(i => Cat((0 until re.length).map(j =>
+      (if (j < i) !re(j).valid || compareVec(i)(j)
+      else if (j == i) re(i).valid
+      else !re(j).valid || !compareVec(j)(i))
+    )).andR))
+    resultOnehot
+  }
+}
 
 
 

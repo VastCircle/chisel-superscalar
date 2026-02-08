@@ -5,6 +5,9 @@ import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.frontend._
+import superscalar.RedirectBundle
+import superscalar.backend.rob.RobPtr
+import superscalar._
 
 /**
  * Backend Bundles
@@ -25,7 +28,10 @@ object BackendBundles {
     val inst = UInt(32.W)
 
     // ========== ROB 和 FTQ 信息 ==========
-    val robIdx = UInt(backendParams.robIdxWidth.W)
+    // val robIdx = UInt(backendParams.robIdxWidth.W)
+    val  robPtr = new RobPtr
+
+
     val ftqPtr = UInt(log2Ceil(ssParams.ftqSize).W)
     val ftqOffset = UInt(log2Ceil(ssParams.decodeWidth).W)
 
@@ -84,19 +90,20 @@ object BackendBundles {
    * 执行结果 (ExuOutput)
    * 执行单元的输出
    */
-  class ExuOutputBundle(implicit p: Parameters) extends SSBundle {
+  class ExuOutBundle(implicit p: Parameters) extends SSBundle {
     private val backendParams = BackendParams()
 
     val valid = Bool()
-    val robIdx = UInt(backendParams.robIdxWidth.W)
+
+    val uop = new MicroOp()                                    // 微操作（包含 pdst 等信息）
+
     val pdest = UInt(backendParams.pregIdxWidth.W)
     val data = UInt(ssParams.xlen.W)
     val rfWen = Bool()
 
+    val robPtr = new RobPtr // 导致重定向的指令在 ROB 中的指针,用于 ROB 内部更新状态
     // 分支/跳转信息
-    val redirect = Bool()
-    val redirectTarget = UInt(ssParams.vaddrBitsExtended.W)
-    val mispredicted = Bool()
+    val redirect = Valid(new RedirectBundle())
 
     // 异常信息
     val exception = Bool()
@@ -151,7 +158,8 @@ object BackendBundles {
     private val backendParams = BackendParams()
 
     val valid = Bool()
-    val robIdx = UInt(backendParams.robIdxWidth.W)
+    val robPtr = new RobPtr
+      
     val pc = UInt(ssParams.vaddrBitsExtended.W)
     val inst = UInt(32.W)
 

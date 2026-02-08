@@ -148,6 +148,7 @@ class LSU(implicit p: Parameters) extends SSModule {
   
   // LoadQueue flush信号
   loadQueue.io.flush := io.flush
+  loadQueue.io.flush_robIdx := io.flush_robIdx
   // LoadQueue 使用 MissQueue 的 MSHR ready 信息来控制 replay
   loadQueue.io.mshr_ready := io.fromMissQueue.mshr_ready
   
@@ -163,6 +164,7 @@ class LSU(implicit p: Parameters) extends SSModule {
   
   // StoreQueue flush信号
   storeQueue.io.flush := io.flush
+  storeQueue.io.flush_robIdx := io.flush_robIdx
   
   // ========== SBuffer 连接 ==========
   

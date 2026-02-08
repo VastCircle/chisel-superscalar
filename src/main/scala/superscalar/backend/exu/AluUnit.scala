@@ -71,9 +71,23 @@ class AluUnit(implicit p: Parameters) extends SSModule
   io.writeBack.valid := io.req.valid
   io.writeBack.bits.uop := uop
   io.writeBack.bits.data := alu.io.out
-  io.writeBack.bits.redirect := false.B
-  io.writeBack.bits.redirect_pc := 0.U
+  
+  io.writeBack.bits.redirect <> DontCare
+
+  io.writeBack.bits.robPtr := uop.rob_ptr
+
+  io.writeBack.bits.pdest := uop.pdst
+  io.writeBack.bits.exception := false.B  // ALU 不产生异常
+  io.writeBack.bits.rfWen := uop.dst_rtype =/= RT_X
+  io.writeBack.bits.exceptionVec := 0.U
+  io.writeBack.bits.memAddr := 0.U
+ 
+
+
+  // io.writeBack.bits.redirect := false.B
+  // io.writeBack.bits.redirect_pc := 0.U
   io.writeBack.bits.debug_pc := uop.pc
+
   
   // flush 信号处理
   // 当 flush 信号有效时，取消所有输出

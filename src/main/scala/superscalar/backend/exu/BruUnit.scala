@@ -96,13 +96,35 @@ class BruUnit(implicit p: Parameters) extends SSModule
   // 跳转目标对齐检查 
   // RISC-V 要求指令地址 4 字节对齐
   val target_misaligned = target_pc(1, 0) =/= 0.U
+
   
   
   io.writeBack.valid := io.req.valid
   io.writeBack.bits.uop := uop
   io.writeBack.bits.data := alu.io.out   // 返回地址（PC + 4）
-  io.writeBack.bits.redirect := mispredicted
-  io.writeBack.bits.redirect_pc := target_pc // 先pc吧
+  
+  // 填充完整的 RedirectBundle 信息
+  io.writeBack.bits.redirect.valid := valid && (mispredicted || target_misaligned)
+  io.writeBack.bits.redirect.bits.target := target_pc
+  io.writeBack.bits.redirect.bits.ftqPtr := uop.ftqPtr
+  io.writeBack.bits.redirect.bits.cfi_idx := uop.cfi_idx
+  io.writeBack.bits.redirect.bits.mispredict := mispredicted
+  io.writeBack.bits.redirect.bits.taken := branch_taken
+  io.writeBack.bits.redirect.bits.cfi_type := Mux(uop.br_type === B_JR, CFI_JALR,
+                                               Mux(uop.br_type === B_J, CFI_JAL, CFI_BR))
+  io.writeBack.bits.redirect.bits.uop := uop
+  io.writeBack.bits.redirect.bits.robPtr := uop.rob_ptr
+
+  io.writeBack.bits.robPtr := uop.rob_ptr
+
+  io.writeBack.bits.pdest := uop.pdst
+  io.writeBack.bits.exception := false.B  // ALU 不产生异常
+  io.writeBack.bits.rfWen := uop.dst_rtype =/= RT_X
+  io.writeBack.bits.exceptionVec := 0.U
+  io.writeBack.bits.memAddr := 0.U
+
+  // io.writeBack.bits.redirect := mispredicted
+  // io.writeBack.bits.redirect_pc := target_pc // 先pc吧
   io.writeBack.bits.debug_pc := uop.pc
   
   // 当 flush 信号有效时，取消所有输出

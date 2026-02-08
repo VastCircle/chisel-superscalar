@@ -43,7 +43,7 @@ case class SSCoreParams(
   // pregSz:Int = 128,
   numLregs:Int = 32,
   numPregs:Int = 128,
-  renameSnapshotNum:Int = 2,
+  renameSnapshotNum:Int = 4,
   issueParams: Seq[IssueParams] = Seq(  // 发射队列的配置 ,内存 ，加减，乘除，浮点指令
     IssueParams(issueWidth=1, numEntries=16, iqType=IQ_MEM, dispatchWidth=2, numReadPortsPerExu=2),  // MEM: 地址 + 数据
     IssueParams(issueWidth=3, numEntries=16, iqType=IQ_INT, dispatchWidth=2, numReadPortsPerExu=2)),  // INT: 2 ALU + 1 BRU (rs1 + rs2)

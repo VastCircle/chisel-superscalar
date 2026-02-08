@@ -5,6 +5,7 @@ import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.backend.BackendParams
+import _root_.superscalar.backend.BackendBundles.ExuOutBundle
 
 /**
  * Execution Unit Bundles
@@ -29,13 +30,13 @@ class RegisterReadResp(implicit p: Parameters) extends SSBundle {
  * 执行单元完成计算后输出的写回请求
  * 
  */
-class WriteBackReq(implicit p: Parameters) extends SSBundle {
-  val uop = new MicroOp()                                    // 微操作（包含 pdst 等信息）
-  val data = UInt(ssParams.xlen.W)                           // 结果数据
-  val redirect = Bool()                                      // 是否需要重定向（分支指令）
-  val redirect_pc = UInt(ssParams.vaddrBitsExtended.W)        // 重定向目标地址
-  val debug_pc = UInt(ssParams.vaddrBitsExtended.W)           // 调试 PC
-}
+// class WriteBackReq(implicit p: Parameters) extends SSBundle {
+//   val uop = new MicroOp()                                    // 微操作（包含 pdst 等信息）
+//   val data = UInt(ssParams.xlen.W)                           // 结果数据
+//   val redirect = Bool()                                      // 是否需要重定向（分支指令）
+//   val redirect_pc = UInt(ssParams.vaddrBitsExtended.W)        // 重定向目标地址
+//   val debug_pc = UInt(ssParams.vaddrBitsExtended.W)           // 调试 PC
+// }
 
 /**
  * BypassData - 前递数据
@@ -71,7 +72,7 @@ class ExuIO(implicit p: Parameters) extends baseExuIO {
   val req = Flipped(Decoupled(new RegisterReadResp))
   
   // 输出：写回请求
-  val writeBack = Valid(new WriteBackReq)
+  val writeBack = Valid(new ExuOutBundle)
   
   // 控制信号
   val flush = Input(Bool())  // flush 信号，用于清空流水线

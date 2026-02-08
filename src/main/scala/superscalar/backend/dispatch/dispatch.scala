@@ -112,7 +112,7 @@ class Dispatch(implicit p: Parameters) extends SSModule {
 
 
   out_uop.zipWithIndex.map{case (uop,i) => 
-    uop.rob_idx  := io.robptr.value + PopCount(final_fires_vec.take(i))
+    uop.rob_ptr  := io.robptr + PopCount(final_fires_vec.take(i))
     uop.lqIdx    := io.fromLsu.ldq_idx + PopCount(final_fires_vec.zip(use_ldq_vec).map{case(a,b)=>a&b}.take(i)) 
     uop.sqIdx    := io.fromLsu.stq_idx + PopCount(final_fires_vec.zip(use_stq_vec).map{case(a,b)=>a&b}.take(i)) 
   }

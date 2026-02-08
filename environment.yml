@@ -1,0 +1,9 @@
+name: chisel-superscalar
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - verilator=5.044
+  - zlib
+  - python>=3.8
+  - pip

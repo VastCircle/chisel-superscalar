@@ -8,6 +8,8 @@ import chisel3.util.log2Ceil
 import utility.{CircularShift, ParallelPriorityEncoder}
 import utility.CircularQueuePtr
 import org.chipsalliance.cde.config.Parameters
+import superscalar.RedirectBundle
+import superscalar.backend.rob.RobPtr
 
 // 
 class FreeListReq()(implicit p: Parameters) extends SSBundle {
@@ -69,18 +71,25 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
     // 尾指针：用于回收物理寄存器（写入）
     val tailPtr = RegInit(FreeListPtr(true.B, 0.U)) // 上一周期的尾指针,要让它比head快一轮,要不然就是空的
     
+    // ========== 快照机制 ==========
+    // 分支预测快照：保存 headPtr 和 headPtrOH 的状态
+    val snapshotHeadPtr = RegInit(VecInit(Seq.fill(ssParams.renameSnapshotNum)(
+      FreeListPtr(false.B, 0.U)
+    )))
+    val snapshotHeadPtrOH = RegInit(VecInit(Seq.fill(ssParams.renameSnapshotNum)(
+      1.U(freeListSize.W)
+    )))
+    val snapshotValid = RegInit(VecInit(Seq.fill(ssParams.renameSnapshotNum)(false.B)))
+    val snapshotRobPtr = RegInit(VecInit(Seq.fill(ssParams.renameSnapshotNum)(
+      0.U.asTypeOf(new RobPtr)
+    )))
+    val snapshotPtr = RegInit(0.U(log2Ceil(ssParams.renameSnapshotNum).W))
+    
     // Redirect support
-    val redirect_reg = RegNext(RegNext(io.redirect))
+    // redirect_reg 用于延迟一个周期，以便在下一个周期使用恢复的指针
+    val redirect_reg = RegNext(io.redirect.valid, false.B)
     val redirectedHeadPtr = Wire(new FreeListPtr)
     val redirectedHeadPtrOH = Wire(UInt(freeListSize.W))
-
-    
-    // // 当发生redirect时，恢复到架构头指针
-    // TODO:目前认为快照足够保存，直接恢复到快照的状态
-    // redirectedHeadPtr := archHeadPtr + PopCount(io.walkReq)
-    // redirectedHeadPtrOH := (archHeadPtr + PopCount(io.walkReq)).toOH
-    redirectedHeadPtr := archHeadPtr 
-    redirectedHeadPtrOH := (archHeadPtr).toOH
 
     //
     // 1. 回收已提交指令的旧物理寄存器 (free committed instructions' old_pdest)
@@ -105,6 +114,53 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
 
     // 更新架构头指针
     archHeadPtr := archHeadPtr + PopCount(commit_valids)
+
+    // ========== 快照机制 ==========
+    // 当分支指令进入 Rename 时保存快照
+    val hasBranch = io.branch_in_rename.reduce(_ || _)
+    when(hasBranch) {
+      // 找到第一个分支指令的 robPtr（如果有多个分支指令，选择第一个）
+      val branchIdx = PriorityEncoder(io.branch_in_rename)
+      val branchRobPtr = io.branch_robPtr(branchIdx)
+      
+      // 保存当前 headPtr 和 headPtrOH 状态到快照
+      snapshotHeadPtr(snapshotPtr) := headPtr
+      snapshotHeadPtrOH(snapshotPtr) := headPtrOH
+      snapshotValid(snapshotPtr) := true.B
+      snapshotRobPtr(snapshotPtr) := branchRobPtr
+      // 更新快照指针（循环使用）
+      snapshotPtr := (snapshotPtr + 1.U) % ssParams.renameSnapshotNum.U
+    }
+
+    // 当出现 redirect 的时候，恢复快照
+    when(io.redirect.valid) {
+      // 根据 redirect 的 robPtr 找到对应的快照
+      val redirectRobPtr = io.redirect.bits.robPtr
+      
+      // 查找匹配的快照（找到 robPtr 匹配的快照）
+      val snapshotMatch = VecInit((0 until ssParams.renameSnapshotNum).map { i =>
+        snapshotValid(i) && (snapshotRobPtr(i).value === redirectRobPtr.value) && 
+        (snapshotRobPtr(i).flag === redirectRobPtr.flag)
+      })
+      val hasMatch = snapshotMatch.asUInt.orR
+      val matchedSnapshotIdx = PriorityEncoder(snapshotMatch)
+      
+      when(hasMatch) {
+        // 恢复匹配的快照
+        redirectedHeadPtr := snapshotHeadPtr(matchedSnapshotIdx)
+        redirectedHeadPtrOH := snapshotHeadPtrOH(matchedSnapshotIdx)
+        // 回退快照指针到匹配的快照位置
+        snapshotPtr := matchedSnapshotIdx
+      }.otherwise {
+        // 如果没有匹配的快照，恢复到架构头指针（fallback）
+        redirectedHeadPtr := archHeadPtr
+        redirectedHeadPtrOH := archHeadPtr.toOH
+      }
+    }.otherwise {
+      // 没有 redirect 时，使用架构头指针（不应该发生，但作为 fallback）
+      redirectedHeadPtr := archHeadPtr
+      redirectedHeadPtrOH := archHeadPtr.toOH
+    }
 
 
     // 没有bypass 的情况，因为在valid的时候就没有考虑commit 新加入的物理寄存器

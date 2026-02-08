@@ -7,6 +7,8 @@ import superscalar.common._
 import chisel3.util.log2Ceil
 import org.chipsalliance.cde.config.Parameters
 import chisel3.util._
+import superscalar.RedirectBundle
+import superscalar.frontend.FtqPtr
 
 
 class MapReq()(implicit p:Parameters) extends SSBundle
@@ -52,7 +54,10 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
       val read_resp = Vec(ssParams.renameWidth, new MapResp) // 返回请求
       val write_req = Flipped(Vec(ssParams.renameWidth, Valid(new RemapReq))) // 写入请求
       val commit_req = Flipped(Vec(ssParams.commitWidth, Valid(new CommitReq))) // 提交请求
-      val redirect = Input(Bool())
+      val redirect = Flipped(Valid(new RedirectBundle))  // 使用 RedirectBundle
+      // 分支指令检测：用于保存快照
+      val branch_in_rename = Input(Vec(ssParams.renameWidth, Bool()))  // 当前周期是否有分支指令在 Rename
+      val branch_ftqPtr = Input(Vec(ssParams.renameWidth, new FtqPtr))  // 分支指令的 FTQ 指针
       // Export architectural register mappings for Difftest
       val archRegMap = Output(Vec(32, UInt(log2Ceil(ssParams.numPregs).W)))
     })
@@ -67,8 +72,13 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
     val arch_table = RegInit(VecInit.tabulate(ssParams.numLregs)(_.U(log2Ceil(ssParams.numPregs).W)))
 
 
-    // 分支预测快照
-    val snapshot = VecInit.tabulate(ssParams.renameSnapshotNum)(_.U(log2Ceil(ssParams.numPregs).W))
+    // 分支预测快照：保存整个映射表的状态
+    val snapshot = RegInit(VecInit(Seq.fill(ssParams.renameSnapshotNum)(
+      VecInit.tabulate(ssParams.numLregs)(_.U(log2Ceil(ssParams.numPregs).W))
+    )))
+    val snapshotValid = RegInit(VecInit(Seq.fill(ssParams.renameSnapshotNum)(false.B)))
+    val snapshotFtqPtr = RegInit(VecInit(Seq.fill(ssParams.renameSnapshotNum)(0.U.asTypeOf(new FtqPtr))))
+    val snapshotPtr = RegInit(0.U(log2Ceil(ssParams.renameSnapshotNum).W))
 
     // 发起请求的时候
 
@@ -161,13 +171,41 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
     }
 
 
-    // TODO: 还需要做快照
-    // BUG: snaptshot逻辑先不写
-    // if (io.redirect) {
+    // ========== 快照机制 ==========
+    // 当分支指令进入 Rename 时保存快照
+    val hasBranch = io.branch_in_rename.reduce(_ || _)
+    when(hasBranch) {
+      // 找到第一个分支指令的 ftqPtr（如果有多个分支指令，选择第一个）
+      val branchIdx = PriorityEncoder(io.branch_in_rename)
+      val branchFtqPtr = io.branch_ftqPtr(branchIdx)
+      
+      // 保存当前映射表状态到快照
+      snapshot(snapshotPtr) := map_table
+      snapshotValid(snapshotPtr) := true.B
+      snapshotFtqPtr(snapshotPtr) := branchFtqPtr
+      // 更新快照指针（循环使用）
+      snapshotPtr := (snapshotPtr + 1.U) % ssParams.renameSnapshotNum.U
+    }
 
-    // }
-
-    // 当出现redirect 的时候
+    // 当出现 redirect 的时候，恢复快照
+    when(io.redirect.valid) {
+      // 根据 redirect 的 ftqPtr 找到对应的快照
+      val redirectFtqPtr = io.redirect.bits.ftqPtr
+      
+      // 查找匹配的快照（找到 ftqPtr 匹配的快照）
+      val snapshotMatch = VecInit((0 until ssParams.renameSnapshotNum).map { i =>
+        snapshotValid(i) && (snapshotFtqPtr(i).value === redirectFtqPtr.value)
+      })
+      val hasMatch = snapshotMatch.asUInt.orR
+      val matchedSnapshotIdx = PriorityEncoder(snapshotMatch)
+      
+      when(hasMatch) {
+        // 恢复匹配的快照
+        map_table := snapshot(matchedSnapshotIdx)
+        // 回退快照指针到匹配的快照位置
+        snapshotPtr := matchedSnapshotIdx
+      }
+    }
     // 这里也会有bypass，这一个cycle 如果目的寄存器都相同，就写入最后的目的寄存器
     // ========== Export Architectural Register Mappings ==========
     // Export the architectural register map for Difftest

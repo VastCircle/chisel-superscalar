@@ -371,6 +371,7 @@ class LoadQueueIO(implicit p: Parameters) extends SSBundle {
 
   // Control signals
   val flush = Input(Bool())
+  val flush_robIdx = Input(UInt(log2Ceil(ssParams.robSize).W))  // 导致 flush 的分支指令的 ROB 索引
 }
 
 /**
@@ -401,6 +402,7 @@ class StoreQueueIO(implicit p: Parameters) extends SSBundle {
   
   // Control signals
   val flush = Input(Bool())
+  val flush_robIdx = Input(UInt(log2Ceil(ssParams.robSize).W))  // 导致 flush 的分支指令的 ROB 索引
 }
 
 /**
@@ -433,6 +435,7 @@ class LSUIO(implicit p: Parameters) extends SSBundle {
   // ========== Control Signals ==========
   val redirect = Output(Valid(new RedirectReq))
   val flush = Input(Bool())
+  val flush_robIdx = Input(UInt(log2Ceil(ssParams.robSize).W))  // 导致 flush 的分支指令的 ROB 索引
   
   // ========== External Interfaces ==========
   val tlb = Vec(backendParams.numLsuExu * 2, new TLBReq)

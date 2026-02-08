@@ -13,6 +13,7 @@ import difftest._
 import freechips.rocketchip.regmapper.RRTestCombinational.delay
 
 import superscalar.frontend._
+import _root_.superscalar.RedirectBundle
 
 
 // TODO: 目前rob 用 reg来实现
@@ -50,6 +51,7 @@ class RobEntry(implicit p: Parameters) extends SSBundle {
 
   val ftq_ptr = new FtqPtr  // 通过ftq表项和 offset 就可以直接寻址pc
 
+  val cfi_idx = UInt(log2Ceil(ssParams.fetchWidth).W)  // 控制流指令在取指块中的索引
 
   // val ftq_ptr = new FTQPtr()  // 通过ftq表项和 offset 就可以直接寻址pc
   // val ftq_offset = UInt(ssParams.fetchWidth.W)
@@ -116,9 +118,15 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     // val stall = Input(Bool())
 
     val flush  = Output(Bool())
-    val redirect_target = Output(UInt(ssParams.vaddrBitsExtended.W))
 
-    val wb_res = Flipped(Vec(ssParams.writebackWidth, Valid(new ExuOutputBundle)))
+    val redirect = Flipped(Valid(new RedirectBundle))
+
+    // val redirect_target = Output(UInt(ssParams.vaddrBitsExtended.W))
+    // val redirect_ftqPtr = Output(new FtqPtr)  // 导致重定向的分支指令的 FTQ 指针
+    // val redirect_cfi_idx = Output(UInt(log2Ceil(ssParams.fetchWidth).W))  // 导致重定向的分支指令的 CFI 索引
+    // val redirect_robIdx = Output(UInt(log2Ceil(robSize).W))  // 导致重定向的分支指令的 ROB 索引
+
+    val wb_res = Flipped(Vec(ssParams.writebackWidth, Valid(new ExuOutBundle)))
 
     // Interface to read architectural register state through rename map
     val archRegMap = Input(Vec(32, UInt(log2Ceil(ssParams.numPregs).W)))
@@ -212,6 +220,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
         robMem(idx.value).exceptionVec := 0.U
         robMem(idx.value).exceptionPC  := uop.pc
         robMem(idx.value).ftq_ptr := uop.ftqPtr
+        robMem(idx.value).cfi_idx := uop.cfi_idx
 
         robMem(idx.value).lqIdx := uop.lqIdx
         robMem(idx.value).sqIdx := uop.sqIdx
@@ -223,15 +232,16 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
       }
     }
 
-    // 更新入队指针
-    enqPtr := enqPtr + PopCount(io.fromDispatch.map(_.valid))
+    // 更新入队指针（会在分支预测错误时回退）
+    val dispatchCount = PopCount(io.fromDispatch.map(_.valid))
+    val nextEnqPtr = enqPtr + dispatchCount
 
     // rob 写回逻辑
     for (w <- 0 until ssParams.writebackWidth) {
       val wb = io.wb_res(w)
       when (wb.valid) {
 
-        val idx = wb.bits.robIdx // 假设 ExuOutput 包含 robIdx
+        val idx = wb.bits.robPtr.value // 假设 ExuOutput 包含 robIdx
         // 标记执行完成
         robMem(idx).executed := true.B
         
@@ -300,7 +310,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     io.commit(i).exception := robMem(idx.value).exception
     
     // Additional commit fields
-    io.commit(i).robIdx    := idx.value
+    io.commit(i).robPtr    := idx
     io.commit(i).pc        := robMem(idx.value).pc
     io.commit(i).inst      := robMem(idx.value).instr
     io.commit(i).ldest     := robMem(idx.value).ldst
@@ -331,6 +341,28 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   }
 
 
+  // ========== 分支预测错误检测和处理 ==========
+
+  
+  // 从 ROB 中读取导致重定向的分支指令信息
+  // 先不从 rob 读吧，直接先用microop里面的
+  // val mispredictEntry = robMem(mispredictRobIdx)
+
+  // io.redirect.bits.ftqPtr := Mux(has_mispredict, mispredictEntry.ftq_ptr, 0.U.asTypeOf(new FtqPtr))
+  // io.redirect.bits.cfi_idx := Mux(has_mispredict, mispredictEntry.cfi_idx, 0.U)
+  // io.redirect.bits.robPtr := Mux(has_mispredict, mispredictEntry.robPtr, 0.U.asTypeOf(new RobPtr))
+
+  // 回退 ROB 指针和清空年轻条目
+  when(io.redirect.valid) {
+    // enqPtr 回退到 mispredictRobIdx + 1（分支指令之后）
+    val mispredictPtr = io.redirect.bits.robPtr
+    enqPtr := mispredictPtr + 1.U
+    
+  }.otherwise {
+    // 正常更新入队指针
+    enqPtr := nextEnqPtr
+  }
+
   // 3.4 更新出队指针
   // 如果发生异常，指针怎么移动取决于处理器设计（是全清空，还是只走到异常指令）
   // 这里假设：正常提交，遇到异常则 Flush
@@ -346,10 +378,10 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
   // } .otherwise {
 
-  io.flush := false.B
-  io.redirect_target := 0.U
-  // 正常推进
-  deqPtr := deqPtr + commitCount
+  // 正常推进（只有在没有分支预测错误时才更新）
+  when(!io.redirect.valid) {
+    deqPtr := deqPtr + commitCount
+  }
 
   // }
 
@@ -365,7 +397,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     diffInstrCommit.rfwen := io.commit(i).rfWen
     diffInstrCommit.wdest := io.commit(i).ldest
     diffInstrCommit.wpdest := io.commit(i).pdest
-    diffInstrCommit.robIdx := io.commit(i).robIdx
+    diffInstrCommit.robIdx := io.commit(i).robPtr.value
     
     // Core ID and index for multi-core systems
     diffInstrCommit.coreid := 0.U  // Single core system

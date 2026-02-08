@@ -32,6 +32,7 @@ class SSBundle(implicit val p: Parameters) extends Bundle
 
 abstract class SSModule(implicit val p: Parameters) extends Module
     with HasSSCoreParams // with RequireAsyncReset  // Temporarily disabled for Difftest compatibility
+    with utility.HasCircularQueuePtrHelper
   {
 
   def generatePipeControl(lastFire: Bool, thisFire: Bool, thisFlush: Bool, lastFlush: Bool): Bool = {

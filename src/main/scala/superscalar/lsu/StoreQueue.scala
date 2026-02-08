@@ -347,15 +347,21 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
 
   
   // ========== Flush 逻辑 ==========
+  // 只清空比分支指令年轻的条目（rob_idx > flush_robIdx）
   when (io.flush) {
     entries.foreach { entry =>
       when (!entry.committed) {
+        // 判断当前条目的 rob_idx 是否比分支指令年轻
+        val entryRobIdx = entry.uop.rob_idx
+        val isYounger = entryRobIdx > io.flush_robIdx
+        when(isYounger) {
         entry.valid := false.B
         entry.vaddr.valid := false.B
         entry.data.valid := false.B
       }
     }
-    printf(p"[StoreQueueRefactored] Flush: clearing all uncommitted operations\n")
+    }
+    printf(p"[StoreQueueRefactored] Flush: clearing instructions younger than robIdx=${io.flush_robIdx}\n")
   }
   
   // ========== 性能计数器 ==========

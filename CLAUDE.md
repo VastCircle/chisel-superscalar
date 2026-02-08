@@ -4,67 +4,74 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is a **2-way superscalar out-of-order RISC-V processor** implemented in Chisel 6. The design features a decoupled frontend/backend architecture with sophisticated memory subsystem including non-blocking data cache, store buffer, and load/store queues.
+This is a **2-way superscalar out-of-order RISC-V processor** implemented in **Chisel 7.0.0**. The project uses **Mill** as the build system (not SBT). The design features a decoupled frontend/backend architecture with sophisticated memory subsystem including non-blocking data cache, store buffer, and load/store queues.
+
+**⚠️ Important**: This project has migrated from SBT to Mill. All build commands use `mill`, not `sbt`.
 
 ## Common Commands
+
+### Environment Setup
+
+```bash
+# Create and activate conda environment
+conda env create -f environment.yml
+conda activate chisel-superscalar
+```
 
 ### Building and Compilation
 
 ```bash
-# Compile Chisel code
-sbt compile
+# Compile all modules
+mill compileAll
+
+# Compile specific module
+mill superscalar.compile
+mill difftest.compile
+mill rocketchip.compile
 
 # Run all tests
-sbt test
+mill superscalar.test
 
 # Run specific test
-sbt "testOnly superscalar.CoreTest"
-
-# Generate Verilog for synthesis
-sbt "runMain superscalar.GenerateVerilog"
-
-# Generate Verilog for simulation (with SimDRAM and UART)
-sbt "runMain superscalar.GenerateVerilogSim"
+mill superscalar.test.testOnly superscalar.CoreTest
 
 # Clean build artifacts
-sbt clean
-make clean
+mill cleanAll
+# or manually
+rm -rf out build
 ```
 
-### Simulation
+### Verilog Generation
 
 ```bash
-# Build and run simulation (one command)
-./build_and_sim.sh sim/test_programs/hello.hex
-
-# Manual build process
-sbt "runMain superscalar.GenerateVerilogSim"
-cd sim
-make
-./build/simulation test_programs/hello.hex
-
-# Run with waveform generation
-./build/simulation test_programs/hello.hex -w
-
-# Frontend testing with NEMU backend
-cd sim
-make -f Makefile.frontend run-nemu
-```
-
-### Difftest Integration
-
-```bash
-# Generate SimTop Verilog for Difftest
+# Generate SimTop Verilog for Difftest (recommended)
 mill superscalar.runMain top.GenerateSimTop --target-dir build
 
-# Build Difftest simulator with Verilator
+# Output: build/SimTop.sv
+```
+
+### Difftest Integration (Complete Workflow)
+
+```bash
+# 1. Generate Verilog
+mill superscalar.runMain top.GenerateSimTop --target-dir build
+
+# 2. Build Verilator simulator
 make emu
+
+# 3. Run simulation
+./build/verilator-compile/emu -i <test_image>
+
+# With waveform generation
+make emu EMU_TRACE=1
+./build/verilator-compile/emu -i <test_image> --dump-wave
 ```
 
 ### Code Formatting
 
 ```bash
-sbt scalafmtAll
+# Mill doesn't have built-in formatting, use scalafmt directly
+# or configure in your IDE
 ```
 
 ## High-Level Architecture
@@ -89,7 +96,7 @@ Frontend (Decoupled)          Backend (Out-of-Order)
 
 ### Key Components
 
-#### Frontend (`srcla/superscalar/frontend/`)
+#### Frontend (`src/main/scala/superscalar/frontend/`)
 - **BPU (Branch Prediction Unit)**: Predicts branches using uBTB and rBTB
 - **FTQ (Fetch Target Queue)**: 16-entry circular queue decoupling BPU from IFU
 - **IFU (Instruction Fetch Unit)**: 4-stage pipeline (F0→F1→F2→F3), fetches 4 instructions/cycle
@@ -179,17 +186,14 @@ Extensive verification infrastructure:
 ### Unit Tests
 Located in `src/test/scala/superscalar/`. Run with:
 ```bash
-sbt test
-sbt "testOnly <TestClassName>"
+mill superscalar.test
+mill superscalar.test.testOnly <TestClassName>
 ```
-
-### Simulation Tests
-Test programs in `sim/test_programs/`:
-- `hello.hex`: UART output test
-- Various assembly/binary programs
 
 ### Difftest Verification
 The processor integrates with Difftest for co-simulation against NEMU reference model. ROB exports architectural state for cycle-accurate verification.
+
+**Note**: The old `sim/` directory structure is no longer used. All simulation is done through Difftest.
 
 ## File Organization
 
@@ -264,6 +268,21 @@ Remember the two-phase store execution:
 
 ## Known Issues and Current Status
 
-See `doc/STATUS.md` for current development status and known issues.
+### Current Status
+- ✅ Project migrated to Mill build system
+- ✅ Difftest integration working
+- ✅ Verilator 5.044 support via conda
+- ⚠️ Chisel version inconsistency (RocketChip uses 6.7.0, main project uses 7.0.0)
+- ⚠️ Memory violation checks incomplete (see `VIOLATION_AUDIT.md`)
+
+### Known Issues
+1. **Chisel Version Mismatch**: RocketChip dependencies use Chisel 6.7.0 while main project uses 7.0.0
+2. **Memory Ordering**: RAW checks have bugs, WAR/WAW/RAR checks not implemented (see `VIOLATION_AUDIT.md`)
+3. **Outdated Scripts**: `quickstart.sh` still uses SBT commands
+
+### Documentation
+- See `PROJECT_ANALYSIS.md` for comprehensive project analysis
+- See `VIOLATION_AUDIT.md` for memory violation check status
+- See `difftest/README.md` for Difftest usage
 
 The processor successfully compiles and simulates. Frontend and backend are functional with Difftest integration for verification.

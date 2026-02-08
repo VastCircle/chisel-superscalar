@@ -11,22 +11,6 @@ import freechips.rocketchip.regmapper.RegField.w
 
 
 
-// 后端重定向信号,重定向不一定是分支信号导致的,目前就先不考虑异常了
-class RedirectBundle(implicit p: Parameters) extends SSBundle {
-
-  // val ftqIdx = UInt(log2Ceil(ssParams.ftqSize).W)
-  val ftqPtr = new FtqPtr
-
-  val mispredict = Bool()
-  val taken      = Bool()                     // which direction did the branch go?
-  val cfi_type   = UInt(CFI_SZ.W)
-  val uop        = new MicroOp()
-
-  val cfi_idx = UInt(log2Ceil(ssParams.fetchWidth).W)
-
-  val target = UInt(ssParams.vaddrBitsExtended.W) // 目标地址
-
-}
 
 
 //  ftq 的子队列 

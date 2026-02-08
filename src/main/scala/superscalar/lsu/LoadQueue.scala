@@ -190,18 +190,24 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
   }
   
   // ========== Flush 逻辑 ==========
+  // 只清空比分支指令年轻的条目（rob_idx > flush_robIdx）
   when (io.flush) {
     entries.zipWithIndex.foreach { case (entry, idx) =>
       when (!entry.committed) {
-        entry.valid := false.B
-        entry.allocated := false.B
-        entry.executed := false.B
-        entry.need_replay := false.B
-        can_replay_regs(idx) := false.B
-        entry.raw_check_valid := false.B
+        // 判断当前条目的 rob_idx 是否比分支指令年轻
+        val entryRobIdx = entry.uop.rob_idx
+        val isYounger = entryRobIdx > io.flush_robIdx
+        when(isYounger) {
+          entry.valid := false.B
+          entry.allocated := false.B
+          entry.executed := false.B
+          entry.need_replay := false.B
+          can_replay_regs(idx) := false.B
+          entry.raw_check_valid := false.B
+        }
       }
     }
-    printf(p"[LoadQueueRefactored] Flush: clearing all uncommitted operations\n")
+    printf(p"[LoadQueueRefactored] Flush: clearing instructions younger than robIdx=${io.flush_robIdx}\n")
   }
   
   // ========== 性能计数器 ==========

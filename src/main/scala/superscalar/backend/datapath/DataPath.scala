@@ -41,7 +41,7 @@ case class DataPathConfig(
  * 包含目的寄存器号和要写入的数据
  * 
  */
-class WriteBackReq(implicit p: Parameters) extends SSBundle {
+class WriteBackReqBundle(implicit p: Parameters) extends SSBundle {
   val pdest = UInt(log2Ceil(ssParams.numPregs).W)
   val data = UInt(ssParams.xlen.W)
   val debug_pc = UInt(ssParams.vaddrBitsExtended.W)
@@ -142,8 +142,7 @@ class DataPath(implicit p: Parameters) extends SSModule {
     )
     
     // ========== 写回接口（来自所有执行单元）==========
-    val writeBack = Vec(totalWritePorts, Flipped(Valid(new WriteBackReq)))
-    
+    val writeBack = Vec(totalWritePorts, Flipped(Valid(new WriteBackReqBundle)))
     
     // ========== 刷新信号 ==========
     val flush = Input(Bool())

@@ -24,7 +24,7 @@ class RenameIO(implicit p: Parameters) extends SSBundle {
 
     val flush = Input(Bool()) // 不管怎么会有flush信号的
 
-    val redirect = Input(Bool())
+    val redirect = Flipped(Valid(new RedirectBundle)) 
     
     // Export architectural register mappings for Difftest
     val archRegMap = Output(Vec(32, UInt(log2Ceil(ssParams.numPregs).W)))
@@ -59,8 +59,10 @@ class toFreeListIO(implicit p: Parameters) extends SSBundle {
 
     val commit = Vec(ssParams.commitWidth, Valid(new CommitReq))
 
-
-    val redirect = Output(Bool())
+    val redirect = Flipped(Valid(new superscalar.RedirectBundle))  // 使用 RedirectBundle
+    // 分支指令检测：用于保存快照
+    val branch_in_rename = Input(Vec(ssParams.renameWidth, Bool()))  // 当前周期是否有分支指令在 Rename
+    val branch_robPtr = Input(Vec(ssParams.renameWidth, new superscalar.backend.rob.RobPtr))  // 分支指令的 ROB 指针
 }
 
 
@@ -99,6 +101,15 @@ class Rename(implicit p: Parameters) extends SSModule {
 
     freeList.io.redirect := io.redirect
     mapTable.io.redirect := io.redirect
+    
+    // 检测分支指令：br_type =/= B_N 表示是分支或跳转指令
+    val branchInRename = VecInit(t1_reqs.map(uop => uop.br_type =/= 0.U))  // B_N = 0.U
+    val branchFtqPtr = VecInit(t1_reqs.map(_.ftqPtr))  // 分支指令的 FTQ 指针（用于 MapTable）
+    val branchRobPtr = VecInit(t1_reqs.map(_.rob_ptr))  // 分支指令的 ROB 指针（用于 FreeList）
+    mapTable.io.branch_in_rename := branchInRename
+    mapTable.io.branch_ftqPtr := branchFtqPtr
+    freeList.io.branch_in_rename := branchInRename
+    freeList.io.branch_robPtr := branchRobPtr
 
     // ========== Stage 1: 读取映射表和查询忙状态 ==========
 
