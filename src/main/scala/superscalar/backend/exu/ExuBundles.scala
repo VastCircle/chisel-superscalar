@@ -74,8 +74,6 @@ class ExuIO(implicit p: Parameters) extends baseExuIO {
   // 输出：写回请求
   val writeBack = Valid(new ExuOutBundle)
   
-  // 控制信号
-  val flush = Input(Bool())  // flush 信号，用于清空流水线
 }
 
 /**
@@ -90,12 +88,10 @@ class AguExuIO(implicit p: Parameters) extends baseExuIO {
   val memReq = Decoupled(new MemoryRequest)
   
 
-  
-  // 控制信号
-  val flush = Input(Bool())
 }
 
 
 trait baseExuIO extends SSBundle {
   val fu_type = Output(Vec(FC_SZ, Bool()))
+  // val flush   = Input(Bool()) // 来自重定向的统一冲刷水印
 }

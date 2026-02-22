@@ -5,6 +5,7 @@ import chisel3.util._
 import superscalar._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
+import superscalar.frontend.BPU._
 
 /**
  * PreChecker 输出 - 预检查结果

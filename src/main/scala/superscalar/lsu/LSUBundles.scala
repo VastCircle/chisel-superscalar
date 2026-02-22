@@ -9,6 +9,8 @@ import superscalar.backend.exu.MemoryRequest
 import superscalar.backend.BackendBundles._
 import superscalar.lsu.dcache._
 import bus.simplebus._
+import superscalar._
+
 
 /**
  * LSU Bundles
@@ -369,9 +371,9 @@ class LoadQueueIO(implicit p: Parameters) extends SSBundle {
   // 来自 MissQueue 的 MSHR ready 信息，用于控制哪些 load 可以真正 replay
   val mshr_ready = Input(Vec(dcacheParams.nMSHRs, Bool()))
 
-  // Control signals
-  val flush = Input(Bool())
-  val flush_robIdx = Input(UInt(log2Ceil(ssParams.robSize).W))  // 导致 flush 的分支指令的 ROB 索引
+  val redirect = Flipped(Valid(new RedirectBundle))
+
+
 }
 
 /**
@@ -399,10 +401,9 @@ class StoreQueueIO(implicit p: Parameters) extends SSBundle {
   
   // SBuffer write interface（每周期 1 条 store enq 请求）
   val sbuffer = Decoupled(new SBufferEnqReq)
+
+  val redirect = Flipped(Valid(new RedirectBundle))
   
-  // Control signals
-  val flush = Input(Bool())
-  val flush_robIdx = Input(UInt(log2Ceil(ssParams.robSize).W))  // 导致 flush 的分支指令的 ROB 索引
 }
 
 /**
@@ -427,15 +428,15 @@ class LSUIO(implicit p: Parameters) extends SSBundle {
   // ========== From Execution Units ==========
   val memReq = Vec(backendParams.numLsuExu, Flipped(Decoupled(new superscalar.backend.exu.MemoryRequest)))
   
-  val writeBack = Vec(backendParams.numLsuExu, Decoupled(new superscalar.backend.exu.WriteBackReq))
+  val writeBack = Vec(backendParams.numLsuExu, Valid(new ExuOutBundle))
   
   // ========== From ROB ==========
   val commit = Vec(ssParams.commitWidth, Flipped(new CommitSignal))
   
   // ========== Control Signals ==========
-  val redirect = Output(Valid(new RedirectReq))
-  val flush = Input(Bool())
-  val flush_robIdx = Input(UInt(log2Ceil(ssParams.robSize).W))  // 导致 flush 的分支指令的 ROB 索引
+  val redirect = Flipped(Valid(new RedirectBundle))
+  val lsu_redirect = Output(Valid(new RedirectBundle))
+
   
   // ========== External Interfaces ==========
   val tlb = Vec(backendParams.numLsuExu * 2, new TLBReq)

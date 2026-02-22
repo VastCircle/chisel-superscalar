@@ -306,6 +306,7 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
   uop.fcn_dw := cs.fcn_dw
   uop.fcn_op := cs.fcn_op
 
+
   uop.op1_sel := OP1_RS1
   when (inst === LUI || inst === CSRRWI || inst === CSRRSI || inst === CSRRCI ||
     inst === WFI || inst === SRET || inst === MRET || inst === DRET) {

@@ -40,6 +40,8 @@ class MicroOp(implicit p: Parameters) extends SSBundle
   // // ========== ROB 和 FTQ 信息 ==========
   // val robIdx = UInt(log2Ceil(ssParams.robEntries).W)
   val ftqPtr = new superscalar.frontend.FtqPtr 
+
+  val ftq_offset = UInt(log2Ceil(ssParams.fetchWidth).W)
   
   val cfi_idx = UInt(log2Ceil(ssParams.fetchWidth).W)
   
@@ -165,9 +167,11 @@ class MicroOp(implicit p: Parameters) extends SSBundle
 
 
   // // Predication
-  // def is_br            = br_type.isOneOf(B_NE, B_EQ, B_GE, B_GEU, B_LT, B_LTU)
-  // def is_jal           = br_type === B_J
-  // def is_jalr          = br_type === B_JR
+  def is_br            = br_type.isOneOf(B_NE, B_EQ, B_GE, B_GEU, B_LT, B_LTU)
+  def is_jal           = br_type === B_J
+  def is_jalr          = br_type === B_JR
+
+
   // def is_sfb_br        = br_type =/= B_N && is_sfb && enableSFBOpt.B // Does this write a predicate
   // def is_sfb_shadow    = br_type === B_N && is_sfb && enableSFBOpt.B // Is this predicated
   // val ldst_is_rs1      = Bool() // If this is set and we are predicated off, copy rs1 to dst,
@@ -210,7 +214,8 @@ class MicroOp(implicit p: Parameters) extends SSBundle
 
   // // Do we allocate a branch tag for this?
   // // SFB branches don't get a mask, they get a predicate bit
-  // def allocate_brtag   = (is_br && !is_sfb) || is_jalr
+  def allocate_snapshot   = is_br || is_jalr || is_jal // TODO:现在jal并没有在ifu 就解码出来
+
 
   // def starts_bsy       = !(is_fence || is_fencei)
   // // Is it possible for this uop to misspeculate, preventing the commit of subsequent uops?

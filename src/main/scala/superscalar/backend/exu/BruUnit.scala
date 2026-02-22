@@ -29,7 +29,7 @@ class BruUnit(implicit p: Parameters) extends SSModule
   io.fu_type := fu_type 
   
   // ========== 输入信号 ==========
-  val valid = io.req.valid && !io.flush
+  val valid = io.req.valid 
   val uop = io.req.bits.uop
   val rs1_data = io.req.bits.prs1_data
   val rs2_data = io.req.bits.prs2_data
@@ -74,13 +74,17 @@ class BruUnit(implicit p: Parameters) extends SSModule
   
   // ========== :目标地址计算 ==========
   val target_offset = imm(20,0).asSInt
+  val target_base = rs1_data.asSInt
   val target_pc = Wire(UInt(ssParams.vaddrBitsExtended.W))
+  dontTouch(target_offset)
+  dontTouch(target_pc)
+  val alignMask = ~1.U.asTypeOf(target_pc)
 
   when (uop.br_type === B_JR) {
-    target_pc := (rs1_data + imm) & ~1.U
+    target_pc := (target_base + target_offset).asUInt & alignMask
   } .elsewhen (uop.br_type === B_J || branch_taken.asBool) {
     // JAL or taken branch: PC + imm
-    target_pc := uop.pc + imm
+    target_pc := (uop.pc.asSInt + imm.asSInt).asUInt
   } .otherwise {
     // Not taken: PC + 4
     target_pc := uop.pc + 4.U
@@ -97,9 +101,12 @@ class BruUnit(implicit p: Parameters) extends SSModule
   // RISC-V 要求指令地址 4 字节对齐
   val target_misaligned = target_pc(1, 0) =/= 0.U
 
+  val cfi_idx = uop.pc(ssParams.fetchWidth - 1, 1)
+
   
   
-  io.writeBack.valid := io.req.valid
+  // TODO: 如果有多个bru , 理论上要去判断一下是否writeback 
+  io.writeBack.valid := io.req.valid 
   io.writeBack.bits.uop := uop
   io.writeBack.bits.data := alu.io.out   // 返回地址（PC + 4）
   
@@ -107,7 +114,7 @@ class BruUnit(implicit p: Parameters) extends SSModule
   io.writeBack.bits.redirect.valid := valid && (mispredicted || target_misaligned)
   io.writeBack.bits.redirect.bits.target := target_pc
   io.writeBack.bits.redirect.bits.ftqPtr := uop.ftqPtr
-  io.writeBack.bits.redirect.bits.cfi_idx := uop.cfi_idx
+  io.writeBack.bits.redirect.bits.cfi_idx := cfi_idx 
   io.writeBack.bits.redirect.bits.mispredict := mispredicted
   io.writeBack.bits.redirect.bits.taken := branch_taken
   io.writeBack.bits.redirect.bits.cfi_type := Mux(uop.br_type === B_JR, CFI_JALR,
@@ -127,10 +134,7 @@ class BruUnit(implicit p: Parameters) extends SSModule
   // io.writeBack.bits.redirect_pc := target_pc // 先pc吧
   io.writeBack.bits.debug_pc := uop.pc
   
-  // 当 flush 信号有效时，取消所有输出
-  when (io.flush) {
-    io.writeBack.valid := false.B
-  }
+
   
   // 输入握手信号
   io.req.ready := true.B  // BRU 总是 ready（单周期执行）

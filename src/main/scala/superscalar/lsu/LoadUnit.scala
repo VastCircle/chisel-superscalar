@@ -5,8 +5,10 @@ import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.backend.BackendParams
-import superscalar.backend.exu.{MemoryRequest, WriteBackReq}
+import superscalar.backend.exu.{MemoryRequest}
+import superscalar.backend.BackendBundles.ExuOutBundle
 import superscalar.lsu.dcache._
+import superscalar._
 
 /**
  * LoadUnit - Load 指令执行单元
@@ -25,7 +27,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
     val memReq = Flipped(Decoupled(new MemoryRequest))
     
     // 输出：写回请求
-    val writeBack = Decoupled(new WriteBackReq)
+    val writeBack = Decoupled(new ExuOutBundle)
     
     // TLB 接口
     val tlb = new TLBReq
@@ -53,8 +55,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
     }
     
     // 控制信号
-    val flush = Input(Bool())
-    val redirect = Input(Bool())
+    val redirect = Flipped(Valid(new RedirectBundle))
     
     // 重发接口
     val replay = Flipped(Decoupled(new LoadReplayReq))
@@ -80,10 +81,14 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
 
   
   // flush信号传播
-  val s0_flush = io.flush || io.redirect
-  val s1_flush = io.flush || io.redirect
-  val s2_flush = io.flush || io.redirect
-  val s3_flush = io.flush
+  // val s0_flush = io.flush || io.redirect.valid
+  // val s1_flush = io.flush || io.redirect.valid
+  // val s2_flush = io.flush || io.redirect.valid
+  // val s3_flush = io.flush
+  val s0_flush = io.redirect.valid
+  val s1_flush = io.redirect.valid
+  val s2_flush = io.redirect.valid
+  val s3_flush = io.redirect.valid
 
   dontTouch(s0_fire)
   dontTouch(s1_fire)
@@ -190,6 +195,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s2_forward_data_ready = io.storeForward.resp.bits.data_ready
   val s2_forward_data = io.storeForward.resp.bits.data
   val s2_forward_mask = io.storeForward.resp.bits.mask
+  val s2_forward_hit  = io.storeForward.resp.bits.hit
   
   // ========== Stage 2: RAW Check and Replay Decision ==========
   
@@ -210,7 +216,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   // 决定是否需要重发
   // 如果 forward 成功，即使 dcache miss 也可以直接完成，不需要 replay
   // 只有当 forward 失败且 dcache miss 时，才需要 replay
-  val s2_forward_success = s2_forward_valid && s2_forward_data_ready
+  val s2_forward_success = s2_forward_valid && s2_forward_data_ready && s2_forward_hit
   val s2_need_replay = !s2_has_exception && (
                        s2_tlb_miss ||
                        (s2_dcache_miss && !s2_forward_success) ||
@@ -218,7 +224,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
                        )
   
   // 选择数据源：Store 前递 > DCache
-  val s2_data_raw = Mux(s2_forward_valid && s2_forward_data_ready,
+  val s2_data_raw = Mux(s2_forward_success,
     s2_forward_data,
     s2_dcache_data
   )
@@ -254,9 +260,19 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.writeBack.valid := s3_fire && !s3_need_replay
   io.writeBack.bits.uop := s3_req.uop
   io.writeBack.bits.data := Mux(s3_has_exception, s3_exception_cause, s3_data)
-  io.writeBack.bits.redirect := false.B
-  io.writeBack.bits.redirect_pc := 0.U
   io.writeBack.bits.debug_pc := s3_req.uop.pc
+
+  io.writeBack.bits.redirect <> DontCare
+
+  io.writeBack.bits.robPtr := s3_req.uop.rob_ptr
+
+  io.writeBack.bits.pdest := s3_req.uop.pdst
+  io.writeBack.bits.exception := false.B  // ALU 不产生异常
+  io.writeBack.bits.rfWen := s3_req.uop.dst_rtype =/= RT_X
+  io.writeBack.bits.exceptionVec := 0.U
+  io.writeBack.bits.memAddr := 0.U
+
+
   
   // 更新 LoadQueue（使用Decoupled握手）
   io.lq.update.valid := s3_valid

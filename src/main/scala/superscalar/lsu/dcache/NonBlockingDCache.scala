@@ -375,9 +375,11 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
       } .elsewhen (missQueue.io.mem_acquire.valid) {
         mem_req.addr := missQueue.io.mem_acquire.bits.paddr
         mem_req.cmd := SimpleBusCmd.readBurst
-        mem_req.size := log2Ceil(blockBytes).U
+        mem_req.size := 3.U
         mem_req.id.foreach(_ := missQueue.io.mem_acquire.bits.id)
-        memState := s_mq_wait_resp
+        when(missQueue.io.mem_acquire.fire) {
+          memState := s_mq_wait_resp
+        }
       } .elsewhen (wbq_is_release && writebackQueue.io.mem_release.valid) {
 
         mem_req.addr := writebackQueue.io.mem_release.bits.paddr
@@ -399,7 +401,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     }
 
     is (s_mq_wait_resp) {
-      when (io.mem.resp.fire) {
+      when (io.mem.resp.fire && io.mem.resp.bits.isReadLast) {
         memState := s_idle
       }
     }

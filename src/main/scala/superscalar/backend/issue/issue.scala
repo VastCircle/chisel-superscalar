@@ -37,7 +37,7 @@ class IssueQueueIO(params: IssueParams)(implicit p: Parameters) extends SSBundle
   val toDataPath = Vec(params.issueWidth, Decoupled(new MicroOp))
   val FromDataPath = Input(Vec(params.issueWidth, Vec(FC_SZ, Bool()))) // 告知issue 队列Fu的类型
 
-  val FromWriteBack = Flipped(Vec(ssParams.writebackWidth, Valid(new ExuOutputBundle)))
+  val FromWriteBack = Flipped(Vec(ssParams.writebackWidth, Valid(new ExuOutBundle)))
 
   val redirect = Flipped(Valid(new RedirectBundle))
 
@@ -248,15 +248,15 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
     // 在拉高的时候并不会快一拍
     // 就是要保证不会被再一次issue 出去
     // 对于拉高，这一周期拉高的是dis过来的，或者本来就是高的，应该是没必要高的
-    when(io.redirect.valid) {
+
+    val entryRobIdx = entry.uop.rob_ptr
+    dontTouch(entryRobIdx)
+    val isYounger = isAfter(entryRobIdx, io.redirect.bits.robPtr) // rob_idx 更大表示更年轻
+    when(io.redirect.valid && isYounger) {
       // 判断当前条目的 rob_idx 是否比分支指令年轻
-      val entryRobIdx = entry.uop.rob_ptr
-      val isYounger = isBefore(entryRobIdx, io.redirect.bits.robPtr) // rob_idx 更大表示更年轻
-      when(isYounger) {
         entry_next_enq(idx).valid := false.B
         entry_next_enq(idx).iw_issued_partial_agen := false.B
         entry_next_enq(idx).iw_issued_partial_dgen := false.B
-      }
     } .elsewhen(entry.valid && entryIssued(idx)) {
       // entry_next_enq_valids(idx) := false.B
       entry_next_enq(idx).valid := false.B
@@ -322,7 +322,7 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
   // 两个累计值 ，一个是ready , 还有一个是选择结果的列表
   val grantSeqRev = (0 until params.issueWidth).foldLeft((readyMask, List.empty[UInt])) {
     case ((avail, acc), w) => // avail , 当前未被选走的slot,acc 为为前面端口生成的选择结果列表
-      val canUsePort = io.toDataPath(w).ready && !io.redirect.valid // 还是需要确定当前端口可以使用的
+      val canUsePort = io.toDataPath(w).ready // 还是需要确定当前端口可以使用的
 
       val fuMatchs = VecInit((0 until depth).map {idx => fuMatch(Entries(idx),io.FromDataPath(w))})
 
@@ -351,7 +351,7 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
     // val payload = Mux(grant_oh.orR, Mux1H(grant_oh,entry_next_enq.map(_.uop)), 0.U.asTypeOf(new MicroOp))
     val payload = Mux(grant_oh.orR, Mux1H(grant_oh, Entries.map(_.uop)), 0.U.asTypeOf(new MicroOp))
 
-    io.toDataPath(w).valid := !io.redirect.valid && grant_oh.orR
+    io.toDataPath(w).valid := grant_oh.orR
     io.toDataPath(w).bits := payload
     io.toDataPath(w).bits.iw_issued_partial_agen := Mux(grant_oh.orR, Mux1H(grant_oh, issuedAgen.asUInt), 0.U)
     io.toDataPath(w).bits.iw_issued_partial_dgen := Mux(grant_oh.orR, Mux1H(grant_oh, issuedDgen.asUInt), 0.U)

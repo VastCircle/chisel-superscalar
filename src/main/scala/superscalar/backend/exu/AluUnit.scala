@@ -40,7 +40,7 @@ class AluUnit(implicit p: Parameters) extends SSModule
 
   
   // ========== 输入信号 ==========
-  val valid = io.req.valid && !io.flush
+  val valid = io.req.valid 
   val uop = io.req.bits.uop
   val rs1_data = io.req.bits.prs1_data
   val rs2_data = io.req.bits.prs2_data
@@ -68,7 +68,7 @@ class AluUnit(implicit p: Parameters) extends SSModule
   alu.io.dw := uop.fcn_dw
 
 
-  io.writeBack.valid := io.req.valid
+  io.writeBack.valid := io.req.valid 
   io.writeBack.bits.uop := uop
   io.writeBack.bits.data := alu.io.out
   
@@ -91,9 +91,7 @@ class AluUnit(implicit p: Parameters) extends SSModule
   
   // flush 信号处理
   // 当 flush 信号有效时，取消所有输出
-  when (io.flush) {
-    io.writeBack.valid := false.B
-  }
+
 
   // 输入握手信号
   io.req.ready := true.B  // ALU 总是 ready（单周期执行）

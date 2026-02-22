@@ -1,0 +1,189 @@
+package superscalar.frontend.BPU
+
+import chisel3._
+import chisel3.util._
+import superscalar._
+import org.chipsalliance.cde.config.Parameters
+import superscalar.common._
+
+/**
+ * GShare - Global Shared Predictor
+ * 
+ * 全局共享预测器，使用PC和全局分支历史（GHR）异或索引PHT
+ * 
+ * 延迟：2周期
+ * - Stage 0: PC和GHR异或计算索引
+ * - Stage 1: 读取PHT表项
+ * - Stage 2: 输出预测结果
+ */
+class GShare(implicit p: Parameters) extends SSModule {
+  val io = IO(new Bundle {
+    // 预测请求
+    val req = Input(Valid(new GShareReq))
+    
+    // 预测响应（2周期延迟）
+    val resp = Output(new GShareResp)
+    
+    // 更新接口
+    val update = Input(Valid(new GShareUpdate))
+    
+    // GHR接口（用于获取当前GHR值）
+    val ghr = Input(UInt(ssParams.bpuGHRWidth.W))
+
+    val meta = Output(UInt(ssParams.bpuMaxMetaLength.W))
+
+    // 来自 BPU 的流水线节拍控制（仿照 XiangShan 的 stage fire 风格）：
+    // - s0_fire：GShare 的 Stage 0（计算 index / 发起读）是否在本拍推进
+    // - s1_fire：GShare 的 Stage 1（拿到读出数据 / 形成结果）是否在本拍推进
+    //
+    // 注意：这里的 stage 是 GShare 内部局部流水级，与 BPU 的全局 Stage1/Stage2
+    // 通过 Wrapper 做简单映射（BPU 统一决定何时推进）。
+    val stageFire = Input(Vec(3, Bool()))
+
+    // redirect/flush：来自 BPU 的统一冲刷信号，用于清空本地 valid
+    val flush = Input(Bool())
+  })
+  
+  val phtSize = ssParams.bpuGShareSize
+  val indexWidth = log2Ceil(phtSize)
+  
+  // PHT表：2位饱和计数器，以槽位为粒度存储
+  // 索引以取指块为粒度，但每个表项存储bankWidth个槽位的预测
+  val pht = SyncReadMem(phtSize, Vec(ssParams.bankWidth, UInt(2.W)))
+
+  // 预测阶段需要对外暴露的本地 meta：
+  // - 当前使用的 PHT index（以取指块为粒度）
+  // - 该 index 下 bankWidth 个槽位的旧 2-bit 计数器值
+  class GShareMeta extends SSBundle {
+    val index = UInt(indexWidth.W)
+    val ctrs  = Vec(ssParams.bankWidth, UInt(2.W))
+  }
+  
+  // 饱和计数器更新函数
+  def ctrUpdate(v: UInt, taken: Bool): UInt = {
+    val old_ctr_sat_taken  = v === 3.U
+    val old_ctr_sat_ntaken = v === 0.U
+    Mux(old_ctr_sat_taken  &&  taken, 3.U,
+      Mux(old_ctr_sat_ntaken && !taken, 0.U,
+      Mux(taken, v + 1.U, v - 1.U)))
+  }
+  
+  // Stage 0: 计算索引（以取指块为粒度）
+  val s0_pc = io.req.bits.pc
+  val s0_ghr = io.req.bits.ghr
+  val s0_valid = io.req.valid
+
+  // BPU 下发的局部流水节拍控制
+  val s0_fire = io.stageFire(0)
+  val s1_fire = io.stageFire(1)
+  val s2_fire = io.stageFire(2)
+
+  
+  // 索引计算：以取指块为粒度（fetchIdx = PC >> log2Ceil(fetchBytes)）
+  // 然后与GHR异或作为PHT索引
+  val s0_fetchIdx = s0_pc >> log2Ceil(ssParams.fetchBytes)
+  val s0_index = (s0_fetchIdx(indexWidth-1, 0) ^ s0_ghr(indexWidth-1, 0))
+
+  
+  // Stage 1: 读取PHT（一次读取一个取指块的所有槽位）
+  // 按 s0_fire 节拍推进：只有当上一阶段 fire 时，才更新本阶段寄存器
+  val s1_index = RegEnable(s0_index, s0_fire)
+  val s1_valid = RegInit(false.B)
+  val s1_pc    = RegEnable(s0_pc,   s0_fire)
+  val s1_ghr   = RegEnable(s0_ghr,  s0_fire)
+
+ 
+  
+  val s1_pht_entry = pht.read(s0_index, s0_fire)  // Vec(bankWidth, UInt(2.W))
+  
+  // Stage 2: 输出预测结果（为每个槽位生成预测）
+  // 按 s1_fire 节拍推进：只有当上一阶段 fire 时，才更新本阶段寄存器
+  val s2_pht_entry = RegEnable(s1_pht_entry, s1_fire)
+  val s2_valid     = RegInit(false.B)
+  val s2_pc        = RegEnable(s1_pc,  s1_fire)
+  val s2_ghr       = RegEnable(s1_ghr, s1_fire)
+
+  // 为提交阶段准备的本地 meta（旧计数器 + index）
+  val s2_meta = Wire(new GShareMeta)
+  s2_meta.index := RegEnable(s1_index, s1_fire)
+  s2_meta.ctrs  := s2_pht_entry
+
+
+  when (io.flush) {
+    s2_valid := false.B
+  }.elsewhen (s1_fire) {
+    s2_valid := true.B
+  }.elsewhen (s2_fire) {
+    s2_valid := false.B
+  }
+
+  
+  // 为每个槽位生成预测方向：2位饱和计数器的高位决定（>=2表示taken）
+  io.resp.preds := VecInit((0 until ssParams.bankWidth).map { i =>
+    val pred = Wire(new GShareSlotPrediction)
+    pred.taken := s2_pht_entry(i)(1)  // 2位饱和计数器的高位
+    pred
+  })
+
+  io.resp.pc := s2_pc
+  io.resp.ghr := s2_ghr
+
+  io.meta := s2_meta.asUInt  // 输出meta（index + ctrs）
+  
+  // 更新逻辑：使用meta中的旧计数器，避免重新读取PHT
+  val update = io.update
+  when(update.valid) {
+    // 从meta中解析出index和旧计数器
+    val update_meta = update.bits.meta.asTypeOf(new GShareMeta)
+    val update_index = update_meta.index
+    val old_ctrs = update_meta.ctrs
+
+    // 更新对应槽位的计数器
+    val slot_idx = update.bits.slot_idx
+    val new_ctrs = Wire(Vec(ssParams.bankWidth, UInt(2.W)))
+    for (i <- 0 until ssParams.bankWidth) {
+      when(i.U === slot_idx) {
+        new_ctrs(i) := ctrUpdate(old_ctrs(i), update.bits.taken)
+      }.otherwise {
+        new_ctrs(i) := old_ctrs(i)
+      }
+    }
+    pht.write(update_index, new_ctrs)
+  }
+
+}
+
+/**
+ * GShare预测请求
+ */
+class GShareReq(implicit p: Parameters) extends SSBundle {
+  val pc = UInt(ssParams.vaddrBitsExtended.W)
+  val ghr = UInt(ssParams.bpuGHRWidth.W)
+}
+
+/**
+ * GShare单个槽位预测结果
+ */
+class GShareSlotPrediction(implicit p: Parameters) extends SSBundle {
+  val taken = Bool()  // 方向预测
+}
+
+/**
+ * GShare预测响应（多槽位）
+ */
+class GShareResp(implicit p: Parameters) extends SSBundle {
+  val preds = Vec(ssParams.bankWidth, new GShareSlotPrediction)  // 每个槽位的预测
+  val pc = UInt(ssParams.vaddrBitsExtended.W)
+  val ghr = UInt(ssParams.bpuGHRWidth.W)
+}
+
+/**
+ * GShare更新信息
+ */
+class GShareUpdate(implicit p: Parameters) extends SSBundle {
+  val pc = UInt(ssParams.vaddrBitsExtended.W)
+  val ghr = UInt(ssParams.bpuGHRWidth.W)
+  val taken = Bool()
+  val slot_idx = UInt(log2Ceil(ssParams.bankWidth).W)  // 更新的槽位索引
+  val meta = UInt(ssParams.bpuMaxMetaLength.W)  // 元数据（包含index和旧计数器）
+}

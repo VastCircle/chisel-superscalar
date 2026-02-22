@@ -170,7 +170,7 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
   // 可能会由于后端太强，前端跟不上
   for (i <- 0 until ssParams.decodeWidth) {
     val read_idx = head_ptr + i.U
-    val valid = i.U < out_valid_count && !empty  // 有效的时候
+    val valid = i.U < out_valid_count 
 
     when(valid) {
       io.out.ibuf(i).bits:= ibuffer(read_idx.value)
@@ -178,7 +178,7 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
       io.out.ibuf(i).bits := 0.U.asTypeOf(new IBufEntry)
     }
 
-    io.out.ibuf(i).valid := !empty && !flush && out_valid_count > 0.U
+    io.out.ibuf(i).valid := !empty && !flush && valid
 
   }
 
@@ -190,8 +190,7 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
 
   when(flush) {
     // Flush：重置所有指针
-    head_ptr := 0.U.asTypeOf(head_ptr)
-    tail_ptr := 0.U.asTypeOf(tail_ptr)
+    head_ptr := tail_ptr
 
     // maybe_full := false.B
   }.elsewhen(do_enq && do_deq) {

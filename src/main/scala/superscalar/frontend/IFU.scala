@@ -80,7 +80,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
 
     // ========== ICache 接口 ==========
     val fromIcache = Flipped(new toIfuIO)
-    val icacheStop = Output(Bool())
+    val toIcache   = new toIcacheIO
 
 
     // ========== 输出到 IBuffer ==========
@@ -126,7 +126,20 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   
   // 冲刷信号
   val f0_flush, f1_flush, f2_flush, f3_flush = WireInit(false.B)
-  
+
+  dontTouch(f0_flush)
+  dontTouch(f1_flush)
+  dontTouch(f2_flush)
+  dontTouch(f3_flush)
+  dontTouch(f0_ready)
+  dontTouch(f1_ready)
+  dontTouch(f2_ready)
+  dontTouch(f3_ready)
+  dontTouch(f0_fire)
+  dontTouch(f1_fire)
+  dontTouch(f2_fire)
+  dontTouch(f3_fire)
+
   /**
    * ******************************************************************************
    * IFU Stage 0 (F0): FTQ 请求接收
@@ -139,13 +152,15 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   val f0_valid = io.fromFtq.req.valid
   val f0_ptr = io.fromFtq.ftqPtr
 
-  f0_fire := f0_valid && f1_ready && !f0_flush
+  f0_fire := f0_valid && f1_ready && io.fromIcache.icacheReady && !f0_flush
 
 
   f0_flush := f1_flush
 
   // ftq实际上是要和f1阶段进行握手的
-  io.fromFtq.req.ready := f1_ready && io.fromIcache.icacheReady
+  io.fromFtq.req.ready := f1_ready && io.fromIcache.icacheReady // TODO : 理论上这里不加icacheReady 没什么问题,因为在顶层也加入了
+
+  io.toIcache.ifuReady := f1_ready
   
   // 计算取指范围
   // 取指范围定义为startPC到 cacheline 的结尾，不进行跨cache line
@@ -215,8 +230,10 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   f2_fire := f2_valid && f3_ready && f2_icache_resp.valid && !f2_flush
   f2_ready := f2_fire || !f2_valid
 
+  f2_flush := f3_flush
+
   // 在f3没有ready 的时候， 也暂停icache 的流水线
-  io.icacheStop := !f3_ready
+  io.toIcache.icacheStop := !f3_ready
  
   
   /**

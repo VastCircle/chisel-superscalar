@@ -5,7 +5,9 @@ import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.backend.BackendParams
-import superscalar.backend.exu.{MemoryRequest, WriteBackReq}
+import superscalar.backend.exu.{MemoryRequest}
+import superscalar.backend.BackendBundles.ExuOutBundle
+import superscalar._
 
 /**
  * StoreUnit - Store 指令执行单元（握手型流水线）
@@ -29,7 +31,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
     val memReq = Flipped(Decoupled(new MemoryRequest))
     
     // 输出：写回请求（握手型）
-    val writeBack = Decoupled(new WriteBackReq)
+    val writeBack = Decoupled(new ExuOutBundle)
     
     // TLB 接口
     val tlb = new TLBReq
@@ -37,7 +39,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
     // StoreQueue 接口（握手型）
     val sq = new Bundle {
       val update_addr = Decoupled(new StoreQueueAddrUpdateReq)
-      val redirect = Valid(new RedirectReq)
+      val redirect = Valid(new RedirectBundle)
       val replay = Valid(new Bundle {
         val sqIdx = UInt(log2Ceil(ssParams.storeQueueSize).W)
       })
@@ -47,8 +49,10 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
     val lq_raw = Flipped(new LoadQueueRAWCheckIO)
     
     // 控制信号
-    val flush = Input(Bool())
-    val redirect = Input(Bool())
+    // val flush = Input(Bool())
+    // val redirect = Input(Bool())
+    val redirect = Flipped(Valid(new RedirectBundle))
+
   })
   
   private val backendParams = BackendParams()
@@ -58,10 +62,15 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   val s0_ready, s1_ready, s2_ready, s3_ready = Wire(Bool())
   val s0_fire, s1_fire, s2_fire, s3_fire = Wire(Bool())
 
-  val s0_flush = io.flush || io.redirect
-  val s1_flush = io.flush || io.redirect
-  val s2_flush = io.flush || io.redirect
-  val s3_flush = io.flush
+  // val s0_flush = io.flush || io.redirect
+  // val s1_flush = io.flush || io.redirect
+  // val s2_flush = io.flush || io.redirect
+  // val s3_flush = io.flush
+
+  val s0_flush = io.redirect.valid
+  val s1_flush = io.redirect.valid    
+  val s2_flush = io.redirect.valid    
+  val s3_flush = io.redirect.valid
 
   // ========== Stage 0: TLB Access ==========
   s0_valid := io.memReq.valid
@@ -85,7 +94,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   io.memReq.ready := s0_ready
 
   // TLB 请求
-  io.tlb.req.valid := s0_fire && !s0_misalign_exception && !io.flush
+  io.tlb.req.valid := s0_fire && !s0_misalign_exception && !s0_flush
   io.tlb.req.bits.vaddr := s0_req.addr
   io.tlb.req.bits.cmd := s0_req.uop.mem_cmd
   
@@ -120,7 +129,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   
   // RAW 违例检查：查询 LoadQueue 中是否有更年轻的、相同地址的 Load
   // 只在没有异常时进行RAW检查
-  io.lq_raw.check.valid := s1_valid && !s1_tlb_miss && !s1_has_exception && !io.flush && !io.redirect
+  io.lq_raw.check.valid := s1_valid && !s1_tlb_miss && !s1_has_exception && !s1_flush && !io.redirect.valid
   io.lq_raw.check.bits.sqIdx := s1_req.uop.sqIdx
   io.lq_raw.check.bits.paddr := s1_paddr
   val s1_raw_violation = io.lq_raw.check.resp.violation
@@ -143,21 +152,23 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   val s2_raw_lqIdx = RegEnable(s1_raw_lqIdx, 0.U(log2Ceil(backendParams.loadQueueSize).W), s1_fire)
   
   // 更新 StoreQueue：标记地址已就绪（只在没有异常时更新）
-  io.sq.update_addr.valid := s2_valid && !s2_tlb_miss && !s2_has_exception && !io.flush
+  io.sq.update_addr.valid := s2_valid && !s2_tlb_miss && !s2_has_exception && !s2_flush
   io.sq.update_addr.bits.sqIdx := s2_req.uop.sqIdx
   io.sq.update_addr.bits.paddr := s2_paddr
   io.sq.update_addr.bits.data := s2_req.data
   io.sq.update_addr.bits.mask := GenWriteMask(s2_req.addr, s2_req.uop.mem_size)
   
   // 如果发生 RAW 违例，发起重定向
-  io.sq.redirect.valid := s2_raw_violation && !io.flush
-  io.sq.redirect.bits.valid := s2_raw_violation
-  io.sq.redirect.bits.robIdx := 0.U  // 将由 ROB 处理
-  io.sq.redirect.bits.ftqPtr := 0.U.asTypeOf(new superscalar.frontend.FtqPtr)
-  io.sq.redirect.bits.ftqOffset := 0.U
+
+  // TODO: 先忽略部分端口
+  io.sq.redirect <> DontCare
+  io.sq.redirect.valid := s2_raw_violation && !s2_flush
+  io.sq.redirect.bits.robPtr := s2_req.uop.rob_ptr
+  io.sq.redirect.bits.ftqPtr := s2_req.uop.ftqPtr
+  // io.sq.redirect.bits.ftq_offset := s2_req.uop.ftq_offset
   
   // TLB miss 需要重发（异常不需要重发）
-  io.sq.replay.valid := s2_valid && s2_tlb_miss && !s2_has_exception && !io.flush
+  io.sq.replay.valid := s2_valid && s2_tlb_miss && !s2_has_exception && !s2_flush
   io.sq.replay.bits.sqIdx := s2_req.uop.sqIdx
   
   // ========== Stage 3: Writeback ==========
@@ -178,45 +189,59 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   io.writeBack.valid := s3_valid && !s3_tlb_miss && !s3_raw_violation
   io.writeBack.bits.uop := s3_req.uop
   io.writeBack.bits.data := Mux(s3_has_exception, s3_exception_cause, 0.U)
-  io.writeBack.bits.redirect := false.B
-  io.writeBack.bits.redirect_pc := 0.U
   io.writeBack.bits.debug_pc := s3_req.uop.pc
+  
+  io.writeBack.bits.redirect <> DontCare
+
+  io.writeBack.bits.robPtr := s3_req.uop.rob_ptr
+
+  io.writeBack.bits.pdest := s3_req.uop.pdst
+  io.writeBack.bits.exception := false.B  // ALU 不产生异常
+  io.writeBack.bits.rfWen := s3_req.uop.dst_rtype =/= RT_X
+  io.writeBack.bits.exceptionVec := 0.U
+  io.writeBack.bits.memAddr := 0.U
+
+
   s3_fire := io.writeBack.fire
   
-  // ========== 调试信息 ==========
-  when (s0_fire) {
-    printf(p"[StoreUnit] s0_fire: vaddr=0x${Hexadecimal(s0_req.addr)}, " +
-           p"sqIdx=${s0_req.uop.sqIdx}\n")
-  }
+  // // ========== 调试信息 ==========
+  // when (s0_fire) {
+  //   printf(p"[StoreUnit] s0_fire: vaddr=0x${Hexadecimal(s0_req.addr)}, " +
+  //          p"sqIdx=${s0_req.uop.sqIdx}\n")
+  // }
   
-  when (s1_fire) {
-    printf(p"[StoreUnit] s1_fire: paddr=0x${Hexadecimal(s1_paddr)}, " +
-           p"tlb_miss=${s1_tlb_miss}, raw_violation=${s1_raw_violation}\n")
-  }
+  // when (s1_fire) {
+  //   printf(p"[StoreUnit] s1_fire: paddr=0x${Hexadecimal(s1_paddr)}, " +
+  //          p"tlb_miss=${s1_tlb_miss}, raw_violation=${s1_raw_violation}\n")
+  // }
   
-  when (s2_fire) {
-    printf(p"[StoreUnit] s2_fire: update_sq sqIdx=${s2_req.uop.sqIdx}, " +
-           p"paddr=0x${Hexadecimal(s2_paddr)}, mask=0x${Hexadecimal(GenWriteMask(s2_req.addr, s2_req.uop.mem_size))}\n")
-  }
+  // when (s2_fire) {
+  //   printf(p"[StoreUnit] s2_fire: update_sq sqIdx=${s2_req.uop.sqIdx}, " +
+  //          p"paddr=0x${Hexadecimal(s2_paddr)}, mask=0x${Hexadecimal(GenWriteMask(s2_req.addr, s2_req.uop.mem_size))}\n")
+  // }
   
-  when (s3_fire) {
-    printf(p"[StoreUnit] s3_fire: writeback sqIdx=${s3_req.uop.sqIdx}, " +
-           p"exception=${s3_has_exception}, exc_cause=0x${Hexadecimal(s3_exception_cause)}\n")
-  }
+  // when (s3_fire) {
+  //   printf(p"[StoreUnit] s3_fire: writeback sqIdx=${s3_req.uop.sqIdx}, " +
+  //          p"exception=${s3_has_exception}, exc_cause=0x${Hexadecimal(s3_exception_cause)}\n")
+  // }
   
-  // 调试：流水线停顿
-  when (s0_valid && !s0_ready) {
-    printf(p"[StoreUnit] s0 stalled: s1_valid=${s1_valid}, s1_ready=${s1_ready}\n")
-  }
-  when (s1_valid && !s1_ready) {
-    printf(p"[StoreUnit] s1 stalled: s2_valid=${s2_valid}, s2_ready=${s2_ready}\n")
-  }
-  when (s2_valid && !s2_ready) {
-    printf(p"[StoreUnit] s2 stalled: s3_valid=${s3_valid}, s3_ready=${s3_ready}, sq_ready=${io.sq.update_addr.ready}\n")
-  }
-  when (s3_valid && !s3_ready) {
-    printf(p"[StoreUnit] s3 stalled: writeBack not ready\n")
-  }
+  // // 调试：流水线停顿
+  // when (s0_valid && !s0_ready) {
+  //   printf(p"[StoreUnit] s0 stalled: s1_valid=${s1_valid}, s1_ready=${s1_ready}\n")
+  // }
+  // when (s1_valid && !s1_ready) {
+  //   printf(p"[StoreUnit] s1 stalled: s2_valid=${s2_valid}, s2_ready=${s2_ready}\n")
+  // }
+  // when (s2_valid && !s2_ready) {
+  //   printf(p"[StoreUnit] s2 stalled: s3_valid=${s3_valid}, s3_ready=${s3_ready}, sq_ready=${io.sq.update_addr.ready}\n")
+  // }
+  // when (s3_valid && !s3_ready) {
+  //   printf(p"[StoreUnit] s3 stalled: writeBack not ready\n")
+  // }
+
+
+
+
 }
 
 /**

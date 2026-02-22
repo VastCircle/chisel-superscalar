@@ -5,6 +5,7 @@ import chisel3.util._
 import superscalar._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
+import superscalar.frontend.BPU._
 
 import superscalar.{BackendtoFrontendIO,MemIO}
 
@@ -58,6 +59,11 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
   ftq.io.fromBpu <> bpu.io.toFtq
   ftq.io.toIfu <> ifu.io.fromFtq
   ftq.io.fromIfu <> ifu.io.ftqResp
+  ftq.io.toIcache <> icache.io.ftqReq
+
+
+  ftq.io.toIcache.req.ready := icache.io.ftqReq.req.ready && ifu.io.fromFtq.req.ready
+  ftq.io.toIfu.req.ready := ifu.io.fromFtq.req.ready && icache.io.ftqReq.req.ready
 
 
   ftq.io.fromBackend <> io.fromBackend
@@ -66,7 +72,8 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
   // ========== 连接 IFU ==========
   // IFU 到 ICache
   // icache.io <> DontCare
-  icache.io.ftqReq <> ftq.io.toIcache
+
+
   io.imem.req <> icache.io.mem.req
   icache.io.mem.resp <> io.imem.resp
   dontTouch(io.imem.resp.bits.data)
@@ -75,7 +82,8 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
 
   // 目前就先不清空icache了
   // icache.io.invalidate := false.B
-  icache.io.icacheStop := ifu.io.icacheStop
+  // icache.io.icacheStop := ifu.io.icacheStop
+  icache.io.fromIfu <> ifu.io.toIcache
 
   
   // IFU 到 IFU Buffer

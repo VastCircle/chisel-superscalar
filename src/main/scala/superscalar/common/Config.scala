@@ -52,6 +52,19 @@ case class SSCoreParams(
   writebackWidth:Int = 4,
   idBits:Int = 5,
 
+  // 分支预测器配置参数
+  bpuGShareSize: Int = 1024,        // GShare预测器大小（PHT表项数）
+  bpuGHRWidth: Int = 64,             // 全局分支历史寄存器宽度
+  bpuPHTSize: Int = 2048,            // PHT模式历史表大小
+  bpuMaxMetaLength: Int = 64,        // 预测器元数据最大长度
+  bpuEnableStage3: Boolean = true,   // 是否启用Stage 3（PHT预测器）
+  
+  // 预测器选择配置（可配置性）
+  bpuUseUBTB: Boolean = true,        // 是否使用uBTB（Stage 1）
+  bpuUseL1BTB: Boolean = true,       // 是否使用 L1 BTB（Stage 2 地址预测）
+  bpuUseGShare: Boolean = true,      // 是否使用GShare（Stage 2 方向预测）
+  bpuUsePHT: Boolean = true,         // 是否使用PHT（Stage 3）
+  
 )
 
 

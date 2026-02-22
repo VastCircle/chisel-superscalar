@@ -7,6 +7,8 @@ import superscalar.common._
 import superscalar.backend.BackendParams
 import superscalar.backend.issue.IssueParams
 import superscalar.backend.regfile.{RegisterReadResp, RegFile}
+import utility.DataHoldBypass
+import superscalar.RedirectBundle
 
 /**
  * DataPath Configuration
@@ -44,6 +46,7 @@ case class DataPathConfig(
 class WriteBackReqBundle(implicit p: Parameters) extends SSBundle {
   val pdest = UInt(log2Ceil(ssParams.numPregs).W)
   val data = UInt(ssParams.xlen.W)
+  val rob_ptr = new superscalar.backend.rob.RobPtr() // 用于重定向判断
   val debug_pc = UInt(ssParams.vaddrBitsExtended.W)
 }
 
@@ -140,12 +143,14 @@ class DataPath(implicit p: Parameters) extends SSModule {
         Vec(iqParam.issueWidth, Decoupled(new RegisterReadResp))
       }
     )
+
+    val redirect = Input(Valid(new RedirectBundle))
     
     // ========== 写回接口（来自所有执行单元）==========
     val writeBack = Vec(totalWritePorts, Flipped(Valid(new WriteBackReqBundle)))
     
     // ========== 刷新信号 ==========
-    val flush = Input(Bool())
+    // val flush = Input(Bool())
     
     // ========== Architectural Register Read Interface (for Difftest) ==========
     val archRegRead = Vec(32, new Bundle {
@@ -158,15 +163,6 @@ class DataPath(implicit p: Parameters) extends SSModule {
   
   /**
    * getBypassedData - Bypass 网络核心函数
-   * 
-   * 实现数据前递逻辑，检测 RAW 数据冒险并选择最新的数据源
-   * 
-   * 功能：
-   * 1. 比较源寄存器号与所有 Bypass 源的目的寄存器号
-   * 2. 检测 Bypass 命中（地址匹配 + valid 检查）
-   * 3. 使用优先级多路选择器选择最高优先级的 Bypass 数据
-   * 4. 如果没有 Bypass 命中，返回寄存器文件数据
-   * 5. 特殊处理：0 号寄存器永远返回 0，忽略所有 Bypass
    * 
    * 优先级：WriteBack Bypass > RegFile
    * 
@@ -214,7 +210,8 @@ class DataPath(implicit p: Parameters) extends SSModule {
   
   // WriteBack Bypass（优先级高）
   for (i <- 0 until totalWritePorts) {
-    bypassSources(i).valid := io.writeBack(i).valid
+    val flush = io.redirect.valid && io.redirect.bits.robPtr < io.writeBack(i).bits.rob_ptr
+    bypassSources(i).valid := io.writeBack(i).valid && !flush
     bypassSources(i).bits.pdest := io.writeBack(i).bits.pdest
     bypassSources(i).bits.data := io.writeBack(i).bits.data
   }
@@ -253,27 +250,48 @@ class DataPath(implicit p: Parameters) extends SSModule {
     
     // 遍历该队列的每个发射端口（执行单元）
     for (portIdx <- 0 until iqParam.issueWidth) {
+
+      val t0_valid,t1_valid = WireInit(false.B)
+      val t0_fire,t1_fire = WireInit(false.B)
+      val t0_ready,t1_ready,t2_ready = WireInit(false.B)
+      val t0_req = io.fromIssueQueues(iqIdx)(portIdx)
+      val t1_req = RegEnable(t0_req.bits, t0_fire)
+
+      val flush0 = io.redirect.valid && io.redirect.bits.robPtr < t0_req.bits.rob_ptr
+      val flush1 = io.redirect.valid && io.redirect.bits.robPtr < t1_req.rob_ptr
+
+      t0_ready := t1_ready
+      t2_ready := io.toExeUnits(iqIdx)(portIdx).ready
+      t1_ready := !t1_valid || t1_fire
+      t0_valid := io.fromIssueQueues(iqIdx)(portIdx).valid
+
+      t0_fire := t0_valid && t1_ready && !flush0
+      t1_fire := t1_valid && t2_ready && !flush1
+
+      t1_valid := generatePipeControl(t0_fire,t1_fire,flush1,flush0)
+
+
       val flatIdx = flatPortOffset + portIdx
       val baseRegFilePortIdx = regFilePortOffset + portIdx * numReadPorts
       
       // ========== 生成读地址 ==========
       
       // 所有执行单元都需要 rs1 和 rs2
-      regFile.io.readPorts(baseRegFilePortIdx + 0).t0_addr := io.fromIssueQueues(iqIdx)(portIdx).bits.prs1
-      regFile.io.readPorts(baseRegFilePortIdx + 1).t0_addr := io.fromIssueQueues(iqIdx)(portIdx).bits.prs2
+      regFile.io.readPorts(baseRegFilePortIdx + 0).t0_addr := t0_req.bits.prs1
+      regFile.io.readPorts(baseRegFilePortIdx + 1).t0_addr := t0_req.bits.prs2
       
       // 只有 FPU (numReadPorts=3) 需要 rs3
       if (numReadPorts >= 3) {
-        regFile.io.readPorts(baseRegFilePortIdx + 2).t0_addr := io.fromIssueQueues(iqIdx)(portIdx).bits.prs3
+        regFile.io.readPorts(baseRegFilePortIdx + 2).t0_addr := t0_req.bits.prs3
       }
 
 
       
       // ========== 从 RegFile 读取原始数据 ==========
-      val t1_rf_rs1_data = regFile.io.readPorts(baseRegFilePortIdx + 0).t1_data
-      val t1_rf_rs2_data = regFile.io.readPorts(baseRegFilePortIdx + 1).t1_data
+      val t1_rf_rs1_data = DataHoldBypass(regFile.io.readPorts(baseRegFilePortIdx + 0).t1_data,RegNext(t0_fire))
+      val t1_rf_rs2_data = DataHoldBypass(regFile.io.readPorts(baseRegFilePortIdx + 1).t1_data,RegNext(t0_fire))
       val t1_rf_rs3_data = if (numReadPorts >= 3) {
-        regFile.io.readPorts(baseRegFilePortIdx + 2).t1_data
+        DataHoldBypass(regFile.io.readPorts(baseRegFilePortIdx + 2).t1_data,RegNext(t0_fire))
       } else {
         0.U  // 不需要 rs3 的执行单元，默认为 0
       }
@@ -282,17 +300,14 @@ class DataPath(implicit p: Parameters) extends SSModule {
       dontTouch(t1_rf_rs2_data)
 
 
-      val t1_prs1 = RegNext(io.fromIssueQueues(iqIdx)(portIdx).bits.prs1)
-      val t1_prs2 = RegNext(io.fromIssueQueues(iqIdx)(portIdx).bits.prs2)
+      val t1_prs1 = RegEnable(t0_req.bits.prs1, t0_fire)
+      val t1_prs2 = RegEnable(t0_req.bits.prs2, t0_fire)
       val t1_prs3 = if (numReadPorts >= 3) {
-        RegNext(io.fromIssueQueues(iqIdx)(portIdx).bits.prs3)
+        RegEnable(t0_req.bits.prs3, t0_fire)
       } else {
         0.U  // 不需要 rs3 的执行单元，默认为 0
       }
-
-      val t1_valid = RegNext(io.fromIssueQueues(iqIdx)(portIdx).valid)
-      val t1_uop = RegNext(io.fromIssueQueues(iqIdx)(portIdx).bits)
-
+      val t1_uop = RegEnable(t0_req.bits, t0_fire)
       
       // ========== 应用 Bypass 网络 ==========
       // 使用 getBypassedData 函数检测 RAW 冒险并选择最新数据
@@ -314,7 +329,8 @@ class DataPath(implicit p: Parameters) extends SSModule {
 
       
       // ========== 握手信号逻辑 ==========
-      io.fromIssueQueues(iqIdx)(portIdx).ready := io.toExeUnits(iqIdx)(portIdx).ready
+      io.fromIssueQueues(iqIdx)(portIdx).ready := t0_ready
+
 
     }
   }
@@ -322,9 +338,11 @@ class DataPath(implicit p: Parameters) extends SSModule {
   dontTouch(io.toExeUnits)
 
 
+
   
   for (i <- 0 until totalWritePorts) {
-    regFile.io.writePorts(i).valid := io.writeBack(i).valid
+    val flush = io.redirect.valid && io.redirect.bits.robPtr < io.writeBack(i).bits.rob_ptr
+    regFile.io.writePorts(i).valid := io.writeBack(i).valid && !flush
     regFile.io.writePorts(i).addr := io.writeBack(i).bits.pdest
     regFile.io.writePorts(i).data := io.writeBack(i).bits.data
   }
@@ -332,16 +350,7 @@ class DataPath(implicit p: Parameters) extends SSModule {
   
 
   
-  // ========== 实现 flush 信号处理 ==========
-  
-  when (io.flush) {
-    // 清空所有读取响应的 valid 信号
-    for (iqIdx <- 0 until ssParams.issueParams.length) {
-      for (portIdx <- 0 until ssParams.issueParams(iqIdx).issueWidth) {
-        io.toExeUnits(iqIdx)(portIdx).valid := false.B
-      }
-    }
-  }
+
   
   // ========== 配置一致性检查 ==========
   

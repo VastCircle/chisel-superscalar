@@ -1,10 +1,11 @@
-package superscalar.frontend
+package superscalar.frontend.BPU
 
 import chisel3._
 import chisel3.util._
 import superscalar._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
+import superscalar.frontend.BPU.{BranchPredictionUpdate, BranchPrediction}
 
 
 case class uBTBParams(
@@ -15,18 +16,26 @@ case class uBTBParams(
 // uBTB 
 // 全相连
 // 方向预测和结果预测
-class uBTB(params: uBTBParams)(implicit p: Parameters) extends SSModule {
+  class uBTB(params: uBTBParams)(implicit p: Parameters) extends SSModule {
   val io = IO(new Bundle {
     // 预测请求
     val bpuReq = new Bundle {
       val s0_valid = Input(Bool())
       val s0_vpc = Input(UInt(ssParams.vaddrBitsExtended.W))
     }
-    val update = Flipped(Valid(new BranchPredictionUpdate))
-    val bpuResp = Vec(ssParams.bankWidth, Valid(new BranchPrediction))
 
-    val meta  = Output(UInt((ssParams.bankWidth * 2).W)) 
+    val update  = Flipped(Valid(new BranchPredictionUpdate))
+    val bpuResp = Vec(ssParams.bankWidth, new BranchPrediction)
+
+    val meta = UInt(ssParams.bpuMaxMetaLength.W)  // 元数据（index + ctrs）
     val doing_reset = Output(Bool())  // 暴露复位状态
+
+    // uBTB 只有一个显式预测 stage（s0 -> s1），这里仅使用一个 fire 位：
+    // - stageFire(0)：控制 s0 -> s1 的推进，本拍若为 0，则 s1_* 保持不变。
+    val stageFire = Input(Vec(2, Bool()))
+
+    // redirect/flush：来自 BPU 的统一冲刷信号，用于清空本地 valid（如有）
+    val flush = Input(Bool())
 
   })
 
@@ -44,7 +53,6 @@ class uBTB(params: uBTBParams)(implicit p: Parameters) extends SSModule {
   class uBTBPredictMeta extends Bundle {
     val ctrs  = Vec(bankWidth, UInt(2.W))  // 饱和计数器
   }
- 
 
   // 更新的方式就是饱和计数器，如果taken为true，
   // 则加1，如果taken为false，则减1，如果加1或减1后超过3，则饱和为3，如果减1后小于0，则饱和为0
@@ -68,7 +76,6 @@ class uBTB(params: uBTBParams)(implicit p: Parameters) extends SSModule {
     val tag = UInt(tagSz.W)
   }
 
-
   // 复位逻辑
   val doing_reset = RegInit(true.B)
   val reset_idx   = RegInit(0.U(log2Ceil(nSets).W))
@@ -79,34 +86,43 @@ class uBTB(params: uBTBParams)(implicit p: Parameters) extends SSModule {
   val meta     = SyncReadMem(nSets, Vec(bankWidth, UInt(btbMetaSz.W)))
   val btb      = SyncReadMem(nSets, Vec(bankWidth, UInt(btbEntrySz.W)))
 
-  val s0_idx = io.bpuReq.s0_vpc >> (log2Ceil(ssParams.fetchWidth) + 1) // 其实就是移动了 fetchBytes , 按照取指块为粒度
+  val s0_idx   = io.bpuReq.s0_vpc >> (log2Ceil(ssParams.fetchWidth) + 1) // 其实就是移动了 fetchBytes , 按照取指块为粒度
   val s0_valid = io.bpuReq.s0_valid // 握手成功
 
-  val s1_idx = RegNext(s0_idx)
-  val s1_valid = RegNext(s0_valid)
+  // 来自 BPU 的 fire：控制 s0 -> s1 是否在本拍推进
+  val s0_fire = io.stageFire(0)
+  val s1_fire = io.stageFire(1)
+  val s1_idx   = RegEnable(s0_idx,   s0_fire)
 
 
-  // 读取的btb和meta, 在第二个周期获取成功
+
+  // 读取的btb和meta, 在第二个周期获取成功（以 s0_* 为地址）
   val s1_req_rbtb  = VecInit(btb.read(s0_idx , s0_valid).map(_.asTypeOf(new uBTBEntry)))
   val s1_req_rmeta = VecInit(meta.read(s0_idx, s0_valid).map(_.asTypeOf(new uBTBMeta)))
   val s1_req_tag   = s1_idx >> log2Ceil(nSets)
-  val s1_pc        = RegNext(io.bpuReq.s0_vpc)
+  val s1_pc        = RegEnable(io.bpuReq.s0_vpc, s0_fire)
 
   // 按照取指块为粒度进行划分的
   // 如果命中了的话
   // ubtb命中
   // 匹配上，有效
+
+
   for (i <- 0 until bankWidth) {
       // tag 保存的都是一致的
       io.bpuResp(i).valid := Mux(s1_req_rmeta(i).tag === s1_req_tag && !doing_reset, true.B, false.B)
-      io.bpuResp(i).bits.taken := (s1_req_rmeta(i).ctr(1) || !s1_req_rmeta(i).is_br)   // 是否跳转
-      io.bpuResp(i).bits.is_br := s1_req_rmeta(i).is_br   // 是否是分支
-      io.bpuResp(i).bits.is_jal := !s1_req_rmeta(i).is_br // 是否是jal
-      io.bpuResp(i).bits.predicted_pc := (s1_pc.asSInt + (i << 1).S + s1_req_rbtb(i).offset).asUInt
+      io.bpuResp(i).taken := (s1_req_rmeta(i).ctr(1) || !s1_req_rmeta(i).is_br)   // 是否跳转
+      io.bpuResp(i).is_br := s1_req_rmeta(i).is_br   // 是否是分支
+      io.bpuResp(i).is_jal := !s1_req_rmeta(i).is_br // 是否是jal
+      io.bpuResp(i).predicted_pc := (s1_pc.asSInt + (i << 1).S + s1_req_rbtb(i).offset).asUInt
+      io.bpuResp(i).stage := 1.U
+      io.bpuResp(i).ghr := 0.U // TODO: 先返回0
   }
 
   // meta 在后续后用来训练分支预测器
-  io.meta := s1_req_rmeta.asTypeOf(UInt((ssParams.bankWidth * 2).W))
+  val s2_meta = RegEnable(s1_req_rmeta.asTypeOf(io.meta), s1_fire)
+  io.meta := s2_meta
+
   io.doing_reset := doing_reset
 
   val s1_update = RegNext(io.update)
@@ -185,6 +201,10 @@ class uBTB(params: uBTBParams)(implicit p: Parameters) extends SSModule {
   )
 
   // 还有bypass逻辑没有写
+  // 关于bypass , s0 发起读请求 ， s1 获得读的数据
+
+  // s0 发起的写 ， s1 发起的写都需要bypass
+  // s-1 发起的写也要bypass吗
 
 
 

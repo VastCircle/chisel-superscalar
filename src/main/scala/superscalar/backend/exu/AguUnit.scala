@@ -33,7 +33,7 @@ class AguUnit(implicit p: Parameters) extends SSModule
 
   
   // ========== 输入信号 ==========
-  val valid = io.req.valid && !io.flush
+  val valid = io.req.valid 
   val uop = io.req.bits.uop
   val base = io.req.bits.prs1_data  // 基址寄存器
   val storeData = io.req.bits.prs2_data  // Store 数据
@@ -81,11 +81,6 @@ class AguUnit(implicit p: Parameters) extends SSModule
   // - SD:  64 位存储 (mem_size=3)
 
 
-  // flush 信号处理
-  // 当 flush 信号有效时，取消所有输出
-  when (io.flush) {
-    io.memReq.valid := false.B
-  }
   
   // 输入握手信号
   // AGU 总是 ready（单周期执行），除非 LSU 不能接收请求

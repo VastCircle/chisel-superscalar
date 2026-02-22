@@ -93,7 +93,7 @@ object BackendBundles {
   class ExuOutBundle(implicit p: Parameters) extends SSBundle {
     private val backendParams = BackendParams()
 
-    val valid = Bool()
+    // val valid = Bool()
 
     val uop = new MicroOp()                                    // 微操作（包含 pdst 等信息）
 
@@ -180,6 +180,8 @@ object BackendBundles {
     // Difftest fields
     val isRVC = Bool()              // Is compressed instruction (16-bit)
     val isMMIO = Bool()             // Is MMIO operation (skip difftest comparison)
+
+    val is_br = Bool()
   }
 }
 

@@ -53,6 +53,8 @@ class RobEntry(implicit p: Parameters) extends SSBundle {
 
   val cfi_idx = UInt(log2Ceil(ssParams.fetchWidth).W)  // 控制流指令在取指块中的索引
 
+  val is_br = Bool() // 是否是分支指令
+
   // val ftq_ptr = new FTQPtr()  // 通过ftq表项和 offset 就可以直接寻址pc
   // val ftq_offset = UInt(ssParams.fetchWidth.W)
 }
@@ -144,6 +146,9 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
   archRegFiles(0) := 0.U
 
+  io.flush := false.B
+
+
 
 
   // ROB 存储堆 (使用 Reg 实现，FPGA 上通常映射为分布式 RAM)
@@ -228,6 +233,8 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
         robMem(idx.value).uses_ldq := uop.uses_ldq
         robMem(idx.value).uses_stq := uop.uses_stq
 
+        robMem(idx.value).is_br := uop.allocate_snapshot  // 简单判断是否是分支指令，后续可以根据具体的 br_type 进行更细粒度的分类
+
 
       }
     }
@@ -268,12 +275,13 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
         val idx = deqPtr + i.U
         // 检查: 1. 指针范围内有有效指令 2. 该指令已执行完 3. 之前没有遇到阻断
         val entryExists = i.U <  distanceBetween(enqPtr,deqPtr)  // 简单的防溢出检查逻辑(实际需用 distance)
+        val redirect = io.redirect.valid && io.redirect.bits.robPtr < idx
 
         dontTouch(entryExists)
         dontTouch(canCommitVec)
         
         // 基本提交条件: 这一项是 Valid 的 且 已执行完毕 (Executed)
-        canCommitVec(i) := entryExists && robMem(idx.value).valid && robMem(idx.value).executed
+        canCommitVec(i) := entryExists && robMem(idx.value).valid && robMem(idx.value).executed && !redirect
       }
 
 
@@ -327,6 +335,8 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
     io.commit(i).uses_ldq := robMem(idx.value).uses_ldq
     io.commit(i).uses_stq := robMem(idx.value).uses_stq
+
+    io.commit(i).is_br := robMem(idx.value).is_br
     
     // 如果当前这条指令要提交，且它有异常
     when (commitMask(i) && robMem(idx.value).exception) {
@@ -379,9 +389,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   // } .otherwise {
 
   // 正常推进（只有在没有分支预测错误时才更新）
-  when(!io.redirect.valid) {
-    deqPtr := deqPtr + commitCount
-  }
+  deqPtr := deqPtr + commitCount
 
   // }
 

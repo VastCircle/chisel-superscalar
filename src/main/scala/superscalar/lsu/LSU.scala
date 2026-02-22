@@ -5,7 +5,9 @@ import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.backend.BackendParams
-import superscalar.backend.exu.{MemoryRequest, WriteBackReq}
+import superscalar.backend.exu.{MemoryRequest}
+import superscalar.backend.BackendBundles.ExuOutBundle
+import superscalar._
 
 
 
@@ -13,7 +15,6 @@ class LSU(implicit p: Parameters) extends SSModule {
   private val backendParams = BackendParams()
   
   val io = IO(new LSUIO)
-  
   
   val loadQueue = Module(new LoadQueue(backendParams.loadQueueSize))
   
@@ -24,11 +25,11 @@ class LSU(implicit p: Parameters) extends SSModule {
 
   val dcache = Module(new superscalar.lsu.dcache.NonBlockingDCache())
 
-  dcache.io.flush <> io.flush
+  dcache.io.flush <> io.redirect.valid
+
   // 将 MissQueue 状态一路暴露到 LSU 顶层
   io.fromMissQueue <> dcache.io.fromMissQueue
 
-  // TODO : 先不管这个
   sbuffer.io.forward <> DontCare
 
   // TODO :先不管这个
@@ -87,8 +88,10 @@ class LSU(implicit p: Parameters) extends SSModule {
     io.writeBack(i).bits := Mux(loadWb.valid, loadWb.bits, storeWb.bits)
     io.writeBack(i).valid := loadWb.valid || storeWb.valid
 
-    loadWb.ready := io.writeBack(i).ready
-    storeWb.ready := io.writeBack(i).ready && !loadWb.valid
+    // loadWb.ready := io.writeBack(i).ready
+    // storeWb.ready := io.writeBack(i).ready && !loadWb.valid
+    loadWb.ready := true.B
+    storeWb.ready := !loadWb.valid
 
   }
 
@@ -147,8 +150,9 @@ class LSU(implicit p: Parameters) extends SSModule {
   }
   
   // LoadQueue flush信号
-  loadQueue.io.flush := io.flush
-  loadQueue.io.flush_robIdx := io.flush_robIdx
+  // loadQueue.io.flush := io.flush
+  // loadQueue.io.flush_robIdx := io.flush_robIdx
+
   // LoadQueue 使用 MissQueue 的 MSHR ready 信息来控制 replay
   loadQueue.io.mshr_ready := io.fromMissQueue.mshr_ready
   
@@ -161,10 +165,11 @@ class LSU(implicit p: Parameters) extends SSModule {
   
   // StoreQueue到SBuffer的连接
   sbuffer.io.enq <> storeQueue.io.sbuffer
+
+  storeQueue.io.redirect := io.redirect
+  loadQueue.io.redirect := io.redirect
   
-  // StoreQueue flush信号
-  storeQueue.io.flush := io.flush
-  storeQueue.io.flush_robIdx := io.flush_robIdx
+
   
   // ========== SBuffer 连接 ==========
   
@@ -173,7 +178,7 @@ class LSU(implicit p: Parameters) extends SSModule {
   sbuffer.io.dcacheResp := dcache.io.storeResp
 
   // SBuffer flush信号
-  sbuffer.io.flush := io.flush
+  sbuffer.io.flush := io.redirect.valid
   
   // ========== LoadUnit 连接 ==========
   
@@ -213,8 +218,7 @@ class LSU(implicit p: Parameters) extends SSModule {
     )
     
     // 控制信号
-    loadUnit.io.flush := io.flush
-    loadUnit.io.redirect := io.redirect.valid
+    loadUnit.io.redirect := io.redirect
   }
 
   dcache.io.mem <> io.dmem
@@ -225,7 +229,7 @@ class LSU(implicit p: Parameters) extends SSModule {
   // ========== StoreUnit 连接 ==========
   
   // 聚合所有StoreUnit的重定向请求
-  val redirectReqs = Wire(Vec(backendParams.numLsuExu, Valid(new RedirectReq)))
+  val redirectReqs = Wire(Vec(backendParams.numLsuExu, Valid(new RedirectBundle)))
   
   for (i <- 0 until backendParams.numLsuExu) {
     val storeUnit = storeUnits(i)
@@ -237,25 +241,20 @@ class LSU(implicit p: Parameters) extends SSModule {
     redirectReqs(i) := storeUnit.io.sq.redirect
     
     // 控制信号
-    storeUnit.io.flush := io.flush
-    storeUnit.io.redirect := io.redirect.valid
+    storeUnit.io.redirect := io.redirect
   }
   
   // ========== 重定向信号仲裁 ==========
   val hasRedirect = redirectReqs.map(_.valid).reduce(_ || _)
   val redirectIdx = PriorityEncoder(redirectReqs.map(_.valid))
   
-  io.redirect.valid := hasRedirect
-  io.redirect.bits := Mux1H(redirectReqs.map(_.valid), redirectReqs.map(_.bits))
+  io.lsu_redirect.valid := hasRedirect
+  io.lsu_redirect.bits := Mux1H(redirectReqs.map(_.valid), redirectReqs.map(_.bits))
   
   // ========== 调试输出 ==========
   
-  when (io.redirect.valid) {
-    printf(p"[LSURefactored] Redirect: robIdx=${io.redirect.bits.robIdx}\n")
-  }
-  
-  when (io.flush) {
-    printf(p"[LSURefactored] Flush: clearing all uncommitted operations\n")
+  when (io.lsu_redirect.valid) {
+    // printf(p"[LSURefactored] Redirect: robIdx=${io.lsu_redirect.bits.robIdx}\n")
   }
   
   // 统计分配情况

@@ -20,6 +20,7 @@ import superscalar.lsu._
 import superscalar.{FTQtoBackendIO, BackendtoFrontendIO}
 import superscalar.backend
 import superscalar.RedirectBundle
+import bus.simplebus.SimpleBusCmd.write
 
 /**
  * Backend - 后端顶层模块
@@ -80,6 +81,9 @@ class Backend(implicit p: Parameters) extends SSModule {
   // ========== LSU 模块 ==========
   val lsuModule = Module(new LSU)
 
+  // ========== flush 信号（提前定义以供后续使用） ==========
+  val flush = rob.io.flush
+
   val robWbReqs = Wire(Vec(ssParams.writebackWidth, Valid(new ExuOutBundle)))
 
   // 检测是否有分支预测错误
@@ -98,11 +102,12 @@ class Backend(implicit p: Parameters) extends SSModule {
   val oldest_redirect_oh = RedirectBundle.selectOldestRedirect(redirects)
   val oldest_redirect = Mux1H(oldest_redirect_oh, redirects)
 
-
-
+  dontTouch(oldest_redirect)
 
 
   io.dmem <> lsuModule.io.dmem
+
+  lsuModule.io.redirect <> oldest_redirect
 
   // 连接前端到译码
   // 这里不用插入寄存器，因为已经有队列插在里面了
@@ -117,12 +122,12 @@ class Backend(implicit p: Parameters) extends SSModule {
   // 因为有可以存在有valid 已经握手了，握手了的下一个cycle 就mask掉
   val decode2rename_masks = RegInit(VecInit(Seq.fill(ssParams.decodeWidth)(false.B)))
 
-  val decode2rename_stalls = decode.io.toRename.zipWithIndex.map { case (t, idx) => !t.fire && ! (t.valid && decode2rename_masks(idx))}.scanLeft(false.B)(_ || _).tail
+  val decode2rename_stalls = decode.io.toRename.zipWithIndex.map { case (t, idx) => (t.valid && decode2rename_masks(idx)) && !t.ready}.scanLeft(false.B)(_ || _).tail
 
   val decode2rename_stall = decode2rename_stalls.last
 
   decode2rename_masks.zipWithIndex.map{ case (mask, i) => 
-    when(io.fromFrontend.ibuf(i).fire) {mask := false.B} // 或者也可以通过没有stall了
+    when(!decode2rename_stall) {mask := false.B} // 或者也可以通过没有stall了
     .elsewhen(decode.io.toRename(i).fire) {mask := true.B}
   }
   // 给ibuf 的 ready 加一个条件
@@ -134,7 +139,8 @@ class Backend(implicit p: Parameters) extends SSModule {
     val fire0 = decode.io.toRename(i).fire && !decode2rename_masks(i) && !decode2rename_stalls(i)
     // t1_ready := t1_fire || !t1_valid , 如果t1_valid 为 false 的话,那没影响，下一拍还是false,
     // 所以在清零的时候，可以使用t1_ready 来代替 t1_fire
-    val fire1 = rename.io.fromDecode(i).ready
+    // val fire1 = rename.io.fromDecode(i).ready
+    val fire1 = rename.io.t0_fires(i) // TODO: 先这样应付一下
     val valid1 = generatePipeControl(fire0,fire1,oldest_redirect.valid,oldest_redirect.valid)
     rename.io.fromDecode(i).valid := valid1
     rename.io.fromDecode(i).bits := RegEnable(decode.io.toRename(i).bits, fire0)
@@ -152,6 +158,7 @@ class Backend(implicit p: Parameters) extends SSModule {
 
   rename.io.commit <> DontCare 
   rename.io.writeback <> writeback_busytable
+  rename.io.FromDispatch <> dispatch.io.toRename
 
   // ==========  指令分发模块 (Dispatch) ==========
   
@@ -203,80 +210,118 @@ class Backend(implicit p: Parameters) extends SSModule {
   require(intQueueIssueWidth >= backendParams.numAluExu + backendParams.numBruExu,
   s"INT Queue issueWidth ($intQueueIssueWidth) must be >= numAluExu + numBruExu (${backendParams.numAluExu + backendParams.numBruExu})")
  
+  /**
+   * 辅助函数：连接 DataPath 到执行单元
+   * 
+   * @param exuReqIO 执行单元的 req IO（DecoupledIO[RegisterReadResp]）
+   * @param exuFuTypeIO 执行单元的 fu_type IO
+   * @param exuFlushIO 执行单元的 flush IO（Input[Bool]）
+   * @param dataPathPort DataPath 的输出端口
+   * @param issueQueueIdx IssueQueue 索引
+   * @param issueQueuePortIdx IssueQueue 端口索引（可能与执行单元索引不同，如 BRU）
+   * @param oldestRedirect 最老的重定向信号（用于计算 flush）
+   */
+  def connectExeUnit(
+    exuReqIO: DecoupledIO[exu.RegisterReadResp],
+    exuFuTypeIO: Vec[Bool],
+    // exuFlushIO: Bool,
+    dataPathPort: DecoupledIO[regfile.RegisterReadResp],
+    issueQueueIdx: Int,
+    issueQueuePortIdx: Int,
+    oldestRedirect: ValidIO[RedirectBundle]
+  ): Unit = {
+    val fire0 = dataPathPort.fire
+    val fire1 = dataPathPort.ready
+    val flush0 = oldestRedirect.valid && oldestRedirect.bits.robPtr < dataPathPort.bits.uop.rob_ptr
+    val flush1 = oldestRedirect.valid && oldestRedirect.bits.robPtr < exuReqIO.bits.uop.rob_ptr
+    val valid1 = generatePipeControl(fire0, fire1, flush1, flush0)
+
+    dontTouch(flush0)
+    dontTouch(flush1)
+    dontTouch(valid1)
+    dontTouch(fire0)
+    dontTouch(fire1)
+    
+    exuReqIO.valid := valid1
+    exuReqIO.bits := RegEnable(dataPathPort.bits, fire0)
+    dataPathPort.ready := exuReqIO.ready || !valid1
+    issueQueues(issueQueueIdx).io.FromDataPath(issueQueuePortIdx) := exuFuTypeIO
+    // exuFlushIO := flush1
+  }
+
+
+  // ALU 执行单元连接
   for (i <- 0 until backendParams.numAluExu) {
-    val fire0 = dataPath.io.toExeUnits(intIqIdx)(i).fire
-    val fire1 = dataPath.io.toExeUnits(intIqIdx)(i).ready
-    val valid1 = generatePipeControl(fire0,fire1,oldest_redirect.valid,oldest_redirect.valid)
-    aluUnits(i).io.req.valid := valid1
-    aluUnits(i).io.req.bits := RegEnable(dataPath.io.toExeUnits(intIqIdx)(i).bits, fire0)
-    dataPath.io.toExeUnits(intIqIdx)(i).ready := aluUnits(i).io.req.ready
-    issueQueues(1).io.FromDataPath(i) := aluUnits(i).io.fu_type
-    aluUnits(i).io.flush := flush
+    connectExeUnit(
+      exuReqIO = aluUnits(i).io.req,
+      exuFuTypeIO = aluUnits(i).io.fu_type,
+      // exuFlushIO = aluUnits(i).io.flush,
+      dataPathPort = dataPath.io.toExeUnits(intIqIdx)(i),
+      issueQueueIdx = intIqIdx,
+      issueQueuePortIdx = i,
+      oldestRedirect = oldest_redirect
+    )
   }
   
   // BRU 执行单元连接 - 使用 INT 队列的后 numBruExu 个端口
   val bruPortOffset = backendParams.numAluExu
   for (i <- 0 until backendParams.numBruExu) {
     val portIdx = bruPortOffset + i
-    val fire0 = dataPath.io.toExeUnits(intIqIdx)(portIdx).fire
-    val fire1 = dataPath.io.toExeUnits(intIqIdx)(portIdx).ready
-    val valid1 = generatePipeControl(fire0,fire1,oldest_redirect.valid,oldest_redirect.valid)
-    bruUnits(i).io.req.valid := valid1
-    bruUnits(i).io.req.bits := RegEnable(dataPath.io.toExeUnits(intIqIdx)(portIdx).bits, fire0)
-    dataPath.io.toExeUnits(intIqIdx)(portIdx).ready := bruUnits(i).io.req.ready
-    issueQueues(1).io.FromDataPath(portIdx) := bruUnits(i).io.fu_type
-    bruUnits(i).io.flush := flush
+    connectExeUnit(
+      exuReqIO = bruUnits(i).io.req,
+      exuFuTypeIO = bruUnits(i).io.fu_type,
+      // exuFlushIO = bruUnits(i).io.flush,
+      dataPathPort = dataPath.io.toExeUnits(intIqIdx)(portIdx),
+      issueQueueIdx = intIqIdx,
+      issueQueuePortIdx = portIdx,
+      oldestRedirect = oldest_redirect
+    )
   }
 
   
   // AGU 执行单元连接
   val aguIqIdx = ssParams.issueParams.indexWhere(_.iqType == IQ_MEM)
   for (i <- 0 until backendParams.numLsuExu) {
-    val fire0 = dataPath.io.toExeUnits(aguIqIdx)(i).fire
-    val fire1 = dataPath.io.toExeUnits(aguIqIdx)(i).ready
-    val valid1 = generatePipeControl(fire0,fire1,oldest_redirect.valid,oldest_redirect.valid)
-    aguUnits(i).io.req.valid := valid1
-    aguUnits(i).io.req.bits := RegEnable(dataPath.io.toExeUnits(aguIqIdx)(i).bits, fire0)
-    dataPath.io.toExeUnits(aguIqIdx)(i).ready := aguUnits(i).io.req.ready
-    // aguUnits(i).io.req <> dataPath.io.toExeUnits(aguIqIdx)(i)
-    issueQueues(0).io.FromDataPath(i) := aguUnits(i).io.fu_type
-    aguUnits(i).io.flush := flush
+    connectExeUnit(
+      exuReqIO = aguUnits(i).io.req,
+      exuFuTypeIO = aguUnits(i).io.fu_type,
+      // exuFlushIO = aguUnits(i).io.flush,
+      dataPathPort = dataPath.io.toExeUnits(aguIqIdx)(i),
+      issueQueueIdx = aguIqIdx,
+      issueQueuePortIdx = i,
+      oldestRedirect = oldest_redirect
+    )
     
     // ========== Task 9: 连接 AGU 到 LSU ==========
     // 根据访存类型（Load/Store）将请求路由到 LSU
-    val isLoad = aguUnits(i).io.memReq.bits.uop.uses_ldq
-    val isStore = aguUnits(i).io.memReq.bits.uop.uses_stq
-    
-    // 连接 Load 请求
     lsuModule.io.memReq(i).valid := aguUnits(i).io.memReq.valid
     lsuModule.io.memReq(i).bits := aguUnits(i).io.memReq.bits
-
-    // AGU 的 memReq.ready 信号：Load 或 Store 任一准备好即可
     aguUnits(i).io.memReq.ready := lsuModule.io.memReq(i).ready
-
   }
 
   // TODO: 先这样写
-  lsuModule.io.writeBack.map(_.ready := true.B)
+  // lsuModule.io.writeBack.map(_.ready := true.B)
 
   // ==========  写回网络 (WriteBack) ==========
   // 聚合所有执行单元的写回请求
   
   // ALU 写回
   for (i <- 0 until backendParams.numAluExu) {
-    writeBackReqs(i).valid := aluUnits(i).io.writeBack.valid
+    writeBackReqs(i).valid := aluUnits(i).io.writeBack.valid  
     writeBackReqs(i).bits.pdest := aluUnits(i).io.writeBack.bits.uop.pdst
     writeBackReqs(i).bits.data := aluUnits(i).io.writeBack.bits.data
     writeBackReqs(i).bits.debug_pc := aluUnits(i).io.writeBack.bits.debug_pc
+    writeBackReqs(i).bits.rob_ptr := aluUnits(i).io.writeBack.bits.robPtr
   }
   
   // BRU 写回
   val bruOffset = backendParams.numAluExu
   for (i <- 0 until backendParams.numBruExu) {
-    writeBackReqs(bruOffset + i).valid := bruUnits(i).io.writeBack.valid
+    writeBackReqs(bruOffset + i).valid := bruUnits(i).io.writeBack.valid && bruUnits(i).io.writeBack.bits.uop.dst_rtype =/= RT_X 
     writeBackReqs(bruOffset + i).bits.pdest := bruUnits(i).io.writeBack.bits.uop.pdst
     writeBackReqs(bruOffset + i).bits.data := bruUnits(i).io.writeBack.bits.data
     writeBackReqs(bruOffset + i).bits.debug_pc := bruUnits(i).io.writeBack.bits.debug_pc
+    writeBackReqs(bruOffset + i).bits.rob_ptr := bruUnits(i).io.writeBack.bits.robPtr
   }
   
   // ==========  LSU Load 写回 ==========
@@ -289,6 +334,7 @@ class Backend(implicit p: Parameters) extends SSModule {
       writeBackReqs(lsuLoadOffset + i).bits.pdest := lsuModule.io.writeBack(i).bits.uop.pdst
       writeBackReqs(lsuLoadOffset + i).bits.data := lsuModule.io.writeBack(i).bits.data
       writeBackReqs(lsuLoadOffset + i).bits.debug_pc := lsuModule.io.writeBack(i).bits.debug_pc
+      writeBackReqs(lsuLoadOffset + i).bits.rob_ptr := lsuModule.io.writeBack(i).bits.robPtr
     }
   }
   
@@ -370,16 +416,7 @@ class Backend(implicit p: Parameters) extends SSModule {
   for (i <- 0 until backendParams.numLsuExu) {
     if (lsuLoadWbOffset + i < ssParams.writebackWidth) {
       val wb_idx = lsuLoadWbOffset + i
-      robWbReqs(wb_idx).valid := lsuModule.io.writeBack(i).valid
-      robWbReqs(wb_idx).bits.robPtr := lsuModule.io.writeBack(i).bits.uop.rob_ptr
-      robWbReqs(wb_idx).bits.pdest := lsuModule.io.writeBack(i).bits.uop.pdst
-      robWbReqs(wb_idx).bits.data := lsuModule.io.writeBack(i).bits.data
-      robWbReqs(wb_idx).bits.redirect := false.B  // Load 不产生重定向
-      robWbReqs(wb_idx).bits.exception := false.B  // TODO: 连接 LSU 的异常信号
-      robWbReqs(wb_idx).bits.rfWen := lsuModule.io.writeBack(i).bits.uop.dst_rtype =/= RT_X
-      robWbReqs(wb_idx).bits.exceptionVec := 0.U  // TODO: 连接 LSU 的异常向量
-      robWbReqs(wb_idx).bits.memAddr := 0.U  // TODO: 连接 LSU 的访存地址
-      robWbReqs(wb_idx).bits.debug_pc := lsuModule.io.writeBack(i).bits.debug_pc
+      robWbReqs(wb_idx) <> lsuModule.io.writeBack(i)
     }
   }
 
@@ -391,10 +428,12 @@ class Backend(implicit p: Parameters) extends SSModule {
   // ========== 10. 提交阶段 (Commit) ==========
   // ROB 提交信号连接到 Rename（用于释放物理寄存器）
   for (i <- 0 until ssParams.commitWidth) {
-    rename.io.commit(i).valid := rob.io.commit(i).valid && rob.io.commit(i).rfWen
+    rename.io.commit(i).valid := rob.io.commit(i).valid 
     rename.io.commit(i).bits.ldst := rob.io.commit(i).ldest
     rename.io.commit(i).bits.old_pdst := rob.io.commit(i).oldPdest
     rename.io.commit(i).bits.pdst := rob.io.commit(i).pdest
+    rename.io.commit(i).bits.is_branch := rob.io.commit(i).is_br
+    rename.io.commit(i).bits.rfWen := rob.io.commit(i).rfWen
   }
   
   // ========== Task 9: ROB 提交信号连接到 LSU ==========
@@ -402,13 +441,11 @@ class Backend(implicit p: Parameters) extends SSModule {
 
   // ========== 11. 控制信号连接 ==========
   // flush 信号
-  val flush = rob.io.flush
   rename.io.flush := flush
-  dataPath.io.flush := flush
+  dataPath.io.redirect := oldest_redirect
   
   // ========== Task 9: 连接 LSU 的 flush 信号 ==========
-  lsuModule.io.flush := flush
-  lsuModule.io.flush_robIdx := rob.io.redirect.bits.robPtr
+
   
   // redirect 信号
   // val redirect = rob.io.flush  // 简化：flush 即为 redirect
@@ -457,6 +494,7 @@ class Backend(implicit p: Parameters) extends SSModule {
   for (i <- 0 until ssParams.issueParams.length) {
     issueQueues(i).io.FromWriteBack <> issueQueueWbReqs
     issueQueues(i).io.redirect := oldest_redirect
+    dontTouch(issueQueues(i).io.redirect)
   }
   
   // ========== Task 9: 连接 LSU 的外部接口 ==========
