@@ -80,7 +80,8 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
     })
     
     // Flush 信号
-    val flush = Input(Bool())
+    // val flush = Input(Bool())
+
   })
   
   import params._
@@ -99,11 +100,19 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s1_fire = WireInit(false.B)
   val s2_fire = WireInit(false.B)
   val s3_fire = WireInit(false.B)
+
+  dontTouch(s0_fire)
+  dontTouch(s1_fire)
+  dontTouch(s2_fire)
+  dontTouch(s3_fire)
+  dontTouch(s0_ready)
+  dontTouch(s1_ready)
+  dontTouch(s2_ready)
   
   // ========== Stage 0: Tag Access ==========
   s0_valid := io.req.s0_valid
-  s0_fire := s0_valid && s1_ready && !io.flush
-  s0_ready := s1_ready || !s1_valid
+  s0_fire := s0_valid && s1_ready  
+  s0_ready := s1_ready 
 
   
   val s0_vaddr = io.req.s0_vaddr
@@ -114,16 +123,17 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   io.tagArray_read.req.bits := s0_idx
   
   // ========== Stage 1: Tag Compare and Data Access ==========
-  when (io.flush) {
-    s1_valid := false.B
-  } .elsewhen (s0_fire) {
+  // 这里不加flush 因为可以直接控制req.valid的
+  when (s0_fire) {
     s1_valid := true.B
   } .elsewhen (s1_fire) {
     s1_valid := false.B
+  } .elsewhen (io.req.s1_kill) {
+    s1_valid := false.B
   }
   
-  s1_fire := s1_valid && s2_ready && !io.flush
-  s1_ready := s2_ready || !s1_valid
+  s1_fire := s1_valid && s2_ready && !io.req.s1_kill
+  s1_ready := s1_fire || !s1_valid || io.req.s1_kill
   
   val s1_vaddr = RegEnable(s0_vaddr, 0.U.asTypeOf(s0_vaddr), s0_fire)
   val s1_paddr = io.req.s1_paddr
@@ -151,15 +161,16 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   io.dataArray_read.req.bits := s1_data_idx
   
   // ========== Stage 2: Data Response and Miss Handling ==========
-  when (io.flush) {
-    s2_valid := false.B
-  } .elsewhen (s1_fire) {
+
+  when (s1_fire) {
     s2_valid := true.B
   } .elsewhen (s2_fire) {
     s2_valid := false.B
+  } .elsewhen (io.req.s2_kill) {
+    s2_valid := false.B
   }
-  
-  s2_fire := s2_valid && !io.flush
+
+  s2_fire := s2_valid && !io.req.s2_kill
   s2_ready := true.B  // s2 总是 ready
   
   val s2_hit = RegEnable(s1_hit, false.B, s1_fire)
@@ -188,32 +199,32 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   
   // Miss 处理：向 MissQueue 分配 MSHR
   // 只有在 cache miss 且 MSHR 也 miss 时才分配新的 MSHR
-  io.mshr_alloc.valid := s2_valid && !s2_hit && !s2_mshr_hit
+  io.mshr_alloc.valid := s2_fire && !s2_hit && !s2_mshr_hit 
   io.mshr_alloc.bits.paddr := s2_paddr
   io.mshr_alloc.bits.vaddr := s2_vaddr
 
   
-  // ========== Stage 3: Update Replacement ==========
-  when (io.flush) {
-    s3_valid := false.B
-  } .elsewhen (s2_fire) {
-    s3_valid := true.B
-  } .elsewhen (s3_fire) {
-    s3_valid := false.B
-  }
+  // // ========== Stage 3: Update Replacement ==========
+  // when (io.flush) {
+  //   s3_valid := false.B
+  // } .elsewhen (s2_fire) {
+  //   s3_valid := true.B
+  // } .elsewhen (s3_fire) {
+  //   s3_valid := false.B
+  // }
   
-  s3_fire := s3_valid && !io.flush
+  // s3_fire := s3_valid && !io.flush
   
-  val s3_hit = RegEnable(s2_hit, false.B, s2_fire)
-  val s3_idx = RegEnable(s2_paddr(untagBits-1, offsetBits), 0.U, s2_fire)
-  val s3_hit_way = RegEnable(s2_hit_way, 0.U, s2_fire)
+  // val s3_hit = RegEnable(s2_hit, false.B, s2_fire)
+  // val s3_idx = RegEnable(s2_paddr(untagBits-1, offsetBits), 0.U, s2_fire)
+  // val s3_hit_way = RegEnable(s2_hit_way, 0.U, s2_fire)
   
-  // 更新 PLRU（仅在 hit 时）
-  io.plru_update.valid := s3_valid && s3_hit
-  io.plru_update.set := s3_idx
-  io.plru_update.way := s3_hit_way
+  // // 更新 PLRU（仅在 hit 时）
+  io.plru_update.valid := s2_valid && s2_hit
+  io.plru_update.set := 0.U
+  io.plru_update.way := s2_hit_way
   
-  // ========== 性能计数器 ==========
+  // // ========== 性能计数器 ==========
   io.perf.hit := s2_fire && s2_hit
   io.perf.miss := s2_fire && !s2_hit
   

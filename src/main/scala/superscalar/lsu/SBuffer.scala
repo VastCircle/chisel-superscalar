@@ -502,9 +502,13 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
     // 组装返回数据（F1）
     val offset = f1_paddr(OffsetWidth-1, 0)
     val forwardDataBytes = Wire(Vec(8, UInt(8.W)))
+    val forwardMaskBytes = Wire(Vec(8, Bool()))  // 标记哪些字节实际从 store 中获取
     for (i <- 0 until 8) {
       val byteIdx = offset + i.U
-      when (byteIdx < cacheLineBytes.U && mask(f1_idx)(byteIdx)) {
+      val byteCovered = byteIdx < cacheLineBytes.U && mask(f1_idx)(byteIdx)
+      forwardMaskBytes(i) := byteCovered
+      
+      when (byteCovered) {
         forwardDataBytes(i) := fwdLineBytes(byteIdx)
       } .otherwise {
         forwardDataBytes(i) := 0.U
@@ -520,16 +524,20 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
                 forwardDataBytes(3), forwardDataBytes(2), forwardDataBytes(1), forwardDataBytes(0))
     ))
 
+    val forwardMask = MuxLookup(f1_size, 0.U)(Seq(
+      0.U -> Cat(0.U(7.W), forwardMaskBytes(0)),  // Byte: 只标记第 0 字节
+      1.U -> Cat(0.U(6.W), forwardMaskBytes(1), forwardMaskBytes(0)),  // Half: 标记第 0-1 字节
+      2.U -> Cat(0.U(4.W), forwardMaskBytes(3), forwardMaskBytes(2), 
+                 forwardMaskBytes(1), forwardMaskBytes(0)),  // Word: 标记第 0-3 字节
+      3.U -> Cat(forwardMaskBytes(7), forwardMaskBytes(6), forwardMaskBytes(5), forwardMaskBytes(4),
+                 forwardMaskBytes(3), forwardMaskBytes(2), forwardMaskBytes(1), forwardMaskBytes(0))  // Double: 标记第 0-7 字节
+    ))
+
     io.forward(p).resp.valid := f1_valid 
     io.forward(p).resp.bits.hit := f1_hit  
     io.forward(p).resp.bits.data_ready := true.B
     io.forward(p).resp.bits.data := forwardData
-    io.forward(p).resp.bits.mask := MuxLookup(f1_size, 0.U)(Seq(
-      0.U -> "b00000001".U,
-      1.U -> "b00000011".U,
-      2.U -> "b00001111".U,
-      3.U -> "b11111111".U
-    ))
+    io.forward(p).resp.bits.mask := forwardMask
   }
   
   // ========== 辅助函数实现 ==========

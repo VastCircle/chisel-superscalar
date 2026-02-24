@@ -14,6 +14,8 @@ import freechips.rocketchip.regmapper.RRTestCombinational.delay
 
 import superscalar.frontend._
 import _root_.superscalar.RedirectBundle
+import superscalar.lsu.lqPtr
+import superscalar.lsu.stqPtr
 
 
 // TODO: 目前rob 用 reg来实现
@@ -42,8 +44,10 @@ class RobEntry(implicit p: Parameters) extends SSBundle {
   val exceptionVec = UInt(32.W)  // Exception vector
   val exceptionPC = UInt(64.W)   // PC for exception
 
-  val lqIdx            = UInt(log2Ceil(ssParams.loadQueueSize).W)   // LoadQueue 索引
-  val sqIdx            = UInt(log2Ceil(ssParams.storeQueueSize).W)  // StoreQueue 索引
+  // val lqIdx            = UInt(log2Ceil(ssParams.loadQueueSize).W)   // LoadQueue 索引
+  // val sqIdx            = UInt(log2Ceil(ssParams.storeQueueSize).W)  // StoreQueue 索引
+  val ldq_ptr = new lqPtr
+  val stq_ptr = new stqPtr
 
   val uses_ldq         = Bool()
   val uses_stq         = Bool()
@@ -227,8 +231,8 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
         robMem(idx.value).ftq_ptr := uop.ftqPtr
         robMem(idx.value).cfi_idx := uop.cfi_idx
 
-        robMem(idx.value).lqIdx := uop.lqIdx
-        robMem(idx.value).sqIdx := uop.sqIdx
+        robMem(idx.value).ldq_ptr := uop.ldq_ptr
+        robMem(idx.value).stq_ptr := uop.stq_ptr
 
         robMem(idx.value).uses_ldq := uop.uses_ldq
         robMem(idx.value).uses_stq := uop.uses_stq
@@ -330,8 +334,8 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
     io.commit(i).ftqPtr    := robMem(idx.value).ftq_ptr
 
-    io.commit(i).lqIdx := robMem(idx.value).lqIdx
-    io.commit(i).sqIdx := robMem(idx.value).sqIdx
+    io.commit(i).lqIdx := robMem(idx.value).ldq_ptr.value
+    io.commit(i).sqIdx := robMem(idx.value).stq_ptr.value
 
     io.commit(i).uses_ldq := robMem(idx.value).uses_ldq
     io.commit(i).uses_stq := robMem(idx.value).uses_stq

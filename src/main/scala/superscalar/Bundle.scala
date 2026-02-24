@@ -11,6 +11,8 @@ import bus.simplebus.SimpleBusCmd
 import superscalar.backend.BackendBundles.CommitSignal
 import utility._
 import superscalar.backend.rob.RobPtr
+import superscalar.lsu.lqPtr
+import superscalar.lsu.stqPtr
 
 // 后端重定向信号,重定向不一定是分支信号导致的,目前就先不考虑异常了
 class RedirectBundle(implicit p: Parameters) extends SSBundle {
@@ -28,6 +30,9 @@ class RedirectBundle(implicit p: Parameters) extends SSBundle {
   val target = UInt(ssParams.vaddrBitsExtended.W) // 目标地址
 
   val robPtr = new RobPtr // 导致重定向的指令在 ROB 中的指针,用于 ROB 内部更新状态
+  val ldqPtr = new lqPtr
+  val stqPtr = new stqPtr
+
 
 
 }

@@ -260,15 +260,15 @@ class DataPath(implicit p: Parameters) extends SSModule {
       val flush0 = io.redirect.valid && io.redirect.bits.robPtr < t0_req.bits.rob_ptr
       val flush1 = io.redirect.valid && io.redirect.bits.robPtr < t1_req.rob_ptr
 
-      t0_ready := t1_ready
+      t0_ready := t1_ready 
       t2_ready := io.toExeUnits(iqIdx)(portIdx).ready
-      t1_ready := !t1_valid || t1_fire
+      t1_ready := !t1_valid || t1_fire 
       t0_valid := io.fromIssueQueues(iqIdx)(portIdx).valid
 
       t0_fire := t0_valid && t1_ready && !flush0
       t1_fire := t1_valid && t2_ready && !flush1
 
-      t1_valid := generatePipeControl(t0_fire,t1_fire,flush1,flush0)
+      t1_valid := generatePipeControl(t0_fire,t1_fire,flush1)
 
 
       val flatIdx = flatPortOffset + portIdx

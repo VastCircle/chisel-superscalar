@@ -61,7 +61,7 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
   
   // 输出分配响应
   io.allocateResp.ldq_num := numFree
-  io.allocateResp.ldq_idx := allocPtr.value
+  io.allocateResp.ldq_idx := allocPtr
   
   // dispatch 阶段分配表项
   for (i <- 0 until ssParams.dispatchWidth) {
@@ -115,7 +115,7 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
     // 查找所有满足条件的 Load
     val violations = entries.zipWithIndex.map { case (entry, idx) =>
       val isValid = entry.valid && entry.executed
-      val isYounger = entry.uop.sqIdx > rawCheckSqIdx
+      val isYounger = entry.uop.stq_ptr.value > rawCheckSqIdx
       val addrMatch = (entry.paddr.bits(PAddrBits-1, 6) === rawCheckPaddr(PAddrBits-1, 6))
       
       isValid && isYounger && addrMatch
@@ -192,21 +192,7 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
   // ========== Flush 逻辑 ==========
   // 只清空比分支指令年轻的条目（rob_idx > flush_robIdx）
   when (io.redirect.valid) {
-    entries.zipWithIndex.foreach { case (entry, idx) =>
-      when (!entry.committed) {
-        // 判断当前条目的 rob_idx 是否比分支指令年轻
-        val entryRobIdx = entry.uop.rob_ptr
-        val isYounger = entryRobIdx > io.redirect.bits.robPtr
-        when(isYounger) {
-          entry.valid := false.B
-          entry.allocated := false.B
-          entry.executed := false.B
-          entry.need_replay := false.B
-          can_replay_regs(idx) := false.B
-          entry.raw_check_valid := false.B
-        }
-      }
-    }
+    allocPtr := io.redirect.bits.ldqPtr 
     // printf(p"[LoadQueueRefactored] Flush: clearing instructions younger than robIdx=${io.flush_robIdx}\n")
   }
   

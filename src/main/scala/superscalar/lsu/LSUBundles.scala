@@ -146,6 +146,7 @@ class LoadQueueUpdateReq(implicit p: Parameters) extends SSBundle {
   private val backendParams = BackendParams()
   private val DcacheParams = dcache.NonBlockingDCacheParams()
   
+
   val lqIdx = UInt(log2Ceil(backendParams.loadQueueSize).W)
   val paddr = Valid(UInt(PAddrBits.W))
   val data = Valid(UInt(ssParams.xlen.W))
@@ -264,6 +265,8 @@ class DCacheLoadIO(params:NonBlockingDCacheParams)(implicit p: Parameters) exten
   val s1_paddr = Output(UInt(PAddrBits.W))
   val s1_kill = Output(Bool())
   
+
+  val s2_kill = Output(Bool())
   // Stage 2: Response
   val s2_hit = Input(Bool())
   val s2_data = Input(UInt(ssParams.xlen.W))
@@ -331,7 +334,7 @@ class LSUAllocateResp(implicit p: Parameters) extends SSBundle {
  */
 class LoadQueueAllocateResp(implicit p: Parameters) extends SSBundle {
   val ldq_num = UInt((log2Ceil(ssParams.loadQueueSize) + 1).W)
-  val ldq_idx = UInt(log2Ceil(ssParams.loadQueueSize).W)
+  val ldq_idx = new lqPtr
 }
 
 /**
@@ -340,7 +343,7 @@ class LoadQueueAllocateResp(implicit p: Parameters) extends SSBundle {
  */
 class StoreQueueAllocateResp(implicit p: Parameters) extends SSBundle {
   val stq_num = UInt((log2Ceil(ssParams.loadQueueSize) + 1).W)
-  val stq_idx = UInt(log2Ceil(ssParams.storeQueueSize).W)
+  val stq_idx = new stqPtr
 }
 
 /**

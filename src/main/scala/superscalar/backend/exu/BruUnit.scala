@@ -121,6 +121,8 @@ class BruUnit(implicit p: Parameters) extends SSModule
                                                Mux(uop.br_type === B_J, CFI_JAL, CFI_BR))
   io.writeBack.bits.redirect.bits.uop := uop
   io.writeBack.bits.redirect.bits.robPtr := uop.rob_ptr
+  io.writeBack.bits.redirect.bits.ldqPtr := uop.ldq_ptr
+  io.writeBack.bits.redirect.bits.stqPtr := uop.stq_ptr
 
   io.writeBack.bits.robPtr := uop.rob_ptr
 

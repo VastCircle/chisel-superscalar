@@ -189,6 +189,15 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s1_fire = WireInit(false.B)
   val s2_fire = WireInit(false.B)
   val s3_fire = WireInit(false.B)
+
+  dontTouch(s0_fire)
+  dontTouch(s1_fire)
+  dontTouch(s2_fire)
+  dontTouch(s3_fire)
+  dontTouch(s0_ready)
+  dontTouch(s1_ready)
+  dontTouch(s2_ready)
+  dontTouch(s3_ready)
   
   // ========== Stage 0: 仲裁和 Tag 访问 ==========
   // 请求类型
@@ -229,7 +238,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s0_set_conflict = s0_s1_conflict || s0_s2_conflict || s0_s3_conflict
   
   s0_ready := s1_ready && !s0_set_conflict
-  s0_fire := s0_valid && s1_ready && !io.flush
+  s0_fire := s0_valid && s1_ready 
   
   // 握手信号
   io.probe_req.ready := s0_ready && (s0_req_type === REQ_PROBE)
@@ -241,15 +250,13 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   io.tagArray_read.req.bits := s0_idx
   
   // ========== Stage 1: Tag 比较和 Data 访问 ==========
-  when (io.flush) {
-    s1_valid := false.B
-  } .elsewhen (s0_fire) {
+  when (s0_fire) {
     s1_valid := true.B
   } .elsewhen (s1_fire) {
     s1_valid := false.B
   }
   
-  s1_fire := s1_valid && s2_ready && !io.flush
+  s1_fire := s1_valid && s2_ready 
   s1_ready := s2_ready || !s1_valid
   
   val s1_req_type = RegEnable(s0_req_type, 0.U, s0_fire)
@@ -289,13 +296,13 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   io.dataArray_read.req.bits := s1_data_idx
   
   // ========== Stage 2: 数据合并和 Miss 处理 ==========
-  when (io.flush) {
-    s2_valid := false.B
-  } .elsewhen (s1_fire) {
+  when (s1_fire) {
     s2_valid := true.B
   } .elsewhen (s2_fire) {
     s2_valid := false.B
   }
+
+  s2_ready := s3_ready || !s2_valid
   
   
   
@@ -315,7 +322,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
 
   val s2_store_miss = s2_req_type === REQ_STORE && !s2_hit
 
-  s2_fire := s2_valid && s3_ready && !io.flush
+  s2_fire := s2_valid && s3_ready 
   s3_ready := Mux(s2_store_miss, io.store_miss_alloc.ready, true.B)  // store miss 需要等待 MissQueue 分配
   
   s2_idx := RegEnable(s1_idx, 0.U, s1_fire)
@@ -336,7 +343,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   io.toMissQueue.s2_mshr_id := s2_refill_mshr_id
 
   // Store miss 分配到 MissQueue
-  io.store_miss_alloc.valid := s2_valid && s2_store_miss && !io.flush
+  io.store_miss_alloc.valid := s2_valid && s2_store_miss 
   io.store_miss_alloc.bits.paddr := s2_paddr
   io.store_miss_alloc.bits.vaddr := 0.U
   io.store_miss_alloc.bits.data := s2_store_data.asUInt
@@ -361,15 +368,13 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   }
   
   // ========== Stage 3: 写入 Cache 和 Writeback ==========
-  when (io.flush) {
-    s3_valid := false.B
-  } .elsewhen (s2_fire) {
+  when (s2_fire) {
     s3_valid := true.B
   } .elsewhen (s3_fire) {
     s3_valid := false.B
   }
   
-  s3_fire := s3_valid && !io.flush
+  s3_fire := s3_valid 
   
   val s3_req_type = RegEnable(s2_req_type, 0.U, s2_fire)
   val s3_paddr = RegEnable(s2_paddr, 0.U, s2_fire)

@@ -6,13 +6,15 @@ import superscalar._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.backend.rob._
+import superscalar.lsu.lqPtr
+import superscalar.lsu.stqPtr
 
 
 class FromLSUIO(implicit p: Parameters) extends SSBundle {
   val ldq_num = Input(UInt((log2Ceil(ssParams.loadQueueSize) + 1).W))
-  val ldq_idx = Input(UInt(log2Ceil(ssParams.loadQueueSize).W))
+  val ldq_idx = Input(new lqPtr)
   val stq_num = Input(UInt((log2Ceil(ssParams.storeQueueSize) + 1).W))
-  val stq_idx = Input(UInt(log2Ceil(ssParams.storeQueueSize).W))
+  val stq_idx = Input(new stqPtr)
 } 
 
 
@@ -36,7 +38,6 @@ class DispatchIO (implicit p: Parameters) extends SSBundle {
     val toIssue = MixedVec(ssParams.issueParams.map(ip=>Vec(ip.dispatchWidth, Valid(new MicroOp))))
 
     val fromIssue = MixedVec(ssParams.issueParams.map(ip=>Input(UInt((log2Ceil(ip.numEntries) + 1).W)))) // 返回 issue_queue 的空闲
-
 
     val toRob = Vec(ssParams.dispatchWidth, Valid(new MicroOp)) // 发射到ROB的接口
 
@@ -154,8 +155,8 @@ class Dispatch(implicit p: Parameters) extends SSModule {
   out_uop.zipWithIndex.map{case (uop,i) => 
     uop.rob_ptr  := io.robptr + PopCount(final_fires_vec.take(i))
     io.toRename(i) := uop.rob_ptr // TODO:先这样打个补丁
-    uop.lqIdx    := io.fromLsu.ldq_idx + PopCount(final_fires_vec.zip(use_ldq_vec).map{case(a,b)=>a&b}.take(i)) 
-    uop.sqIdx    := io.fromLsu.stq_idx + PopCount(final_fires_vec.zip(use_stq_vec).map{case(a,b)=>a&b}.take(i)) 
+    uop.ldq_ptr    := io.fromLsu.ldq_idx + PopCount(final_fires_vec.zip(use_ldq_vec).map{case(a,b)=>a&b}.take(i)) 
+    uop.stq_ptr    := io.fromLsu.stq_idx + PopCount(final_fires_vec.zip(use_stq_vec).map{case(a,b)=>a&b}.take(i)) 
   }
 
 

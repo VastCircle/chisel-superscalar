@@ -19,6 +19,8 @@ import freechips.rocketchip.util._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.frontend.IBufEntry
 import superscalar.backend.rob.RobPtr
+import superscalar.lsu.stqPtr
+import superscalar.lsu.lqPtr
 
 
 
@@ -135,8 +137,10 @@ class MicroOp(implicit p: Parameters) extends SSBundle
   // val rob_idx          = UInt(log2Ceil(ssParams.robEntries).W)
   val rob_ptr         = new RobPtr
   // val rob_idx          = UInt(log2Ceil(ssParams.robEntries).W)
-  val lqIdx            = UInt(log2Ceil(ssParams.loadQueueSize).W)   // LoadQueue 索引
-  val sqIdx            = UInt(log2Ceil(ssParams.storeQueueSize).W)  // StoreQueue 索引
+  // val lqIdx            = UInt(log2Ceil(ssParams.loadQueueSize).W)   // LoadQueue 索引
+  // val sqIdx            = UInt(log2Ceil(ssParams.storeQueueSize).W)  // StoreQueue 索引
+  val stq_ptr          = new stqPtr
+  val ldq_ptr          = new lqPtr
   // val rxq_idx          = UInt(log2Ceil(numRxqEntries).W)
   val pdst             = UInt(log2Ceil(ssParams.numPregs).W)
   val prs1             = UInt(log2Ceil(ssParams.numPregs).W)

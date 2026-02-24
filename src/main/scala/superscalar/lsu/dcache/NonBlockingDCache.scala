@@ -142,7 +142,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     }
     
     // Flush 信号
-    loadPipes(i).io.flush := io.flush
+    // loadPipes(i).io.flush := io.flush
   }
   
   // ========== MissQueue 实例化 ==========

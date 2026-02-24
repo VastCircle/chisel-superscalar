@@ -98,23 +98,24 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
 
     // 回收旧的物理寄存器
     // 提交的时候回收
-    val commit_valids = io.commit.map(_.valid)
+    // val commit_valids = io.commit.map(_.valid)
+    val free_valids = io.commit.map(c => c.valid && c.bits.rfWen && c.bits.old_pdst =/= 0.U)
 
     for (i <- 0 until ssParams.commitWidth) {
-      val offset = if (i == 0) 0.U else PopCount(commit_valids.take(i))
+      val offset = if (i == 0) 0.U else PopCount(free_valids.take(i))
       val enqPtr = tailPtr + offset
 
       // 将释放的物理寄存器写入freelist
-      when (commit_valids(i) && io.commit(i).bits.rfWen && io.commit(i).bits.old_pdst =/= 0.U) {
+      when (free_valids(i)) {
         freeList(enqPtr.value) := io.commit(i).bits.old_pdst
       }
     }
 
     // 更新尾指针
-    tailPtr := tailPtr + PopCount(commit_valids)
+    tailPtr := tailPtr + PopCount(free_valids)
 
     // 更新架构头指针
-    archHeadPtr := archHeadPtr + PopCount(commit_valids)
+    archHeadPtr := archHeadPtr + PopCount(free_valids)
 
 
 
@@ -259,6 +260,25 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
     // 减去握手的数量
     // freeRegCnt := distanceBetween(tailPtr, headPtr) - PopCount(req_fires)
     freeRegCnt := distanceBetween(tailPtr, headPtr) 
+
+
+    
+    // for(i <- 0 until freeListSize) {
+
+    //   val flags = (0 until freeListSize).map {j => 
+    //     val idx  = headPtr + j.U
+    //     freeList(idx.value) === i.U && idx < tailPtr
+    //   }
+
+
+    //   assert(PopCount(flags) <= 1.U, s"FreeList should have at most one entry for each physical register $i" )
+
+    // }
+
+
+    // assert(tailPtr > headPtr, "Tail pointer should be less than head pointer")
+
+
 
     // 优先级: (1) exception and flushPipe; (2) walking; (3) mis-prediction; (4) normal dequeue
     // val realDoAllocate = !io.redirect && isAllocate

@@ -43,4 +43,12 @@ abstract class SSModule(implicit val p: Parameters) extends Module
     valid
   }
 
+  def generatePipeControl(lastFire: Bool, thisFire: Bool, thisFlush: Bool): Bool = {
+    val valid = RegInit(false.B)
+    when(lastFire)(valid := true.B)
+      .elsewhen(thisFlush)(valid := false.B)
+      .elsewhen(thisFire)(valid := false.B)
+    valid
+  }
+
   }

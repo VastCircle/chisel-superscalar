@@ -72,7 +72,7 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
   
   // 输出分配响应
   io.allocateResp.stq_num := numFree
-  io.allocateResp.stq_idx := allocPtr.value
+  io.allocateResp.stq_idx := allocPtr
 
   dontTouch(io.allocateResp)
   
@@ -194,7 +194,7 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
       // 年龄比较：使用 sqIdx 和 commitPtr 判断 Store 是否比 Load 更老
       // 更老的 Store 是指：在 StoreQueue 中位置更靠前（sqIdx 更小）
       // 使用循环队列指针比较：如果 sqIdx < commitPtr.value，说明在 wrap 之后
-      val entrySqIdx = entry.uop.sqIdx
+      val entrySqIdx = entry.uop.stq_ptr.value
       val sameFlag = (entrySqIdx >= commitPtr.value) === (forwardLqIdx >= commitPtr.value)
       val isOlder = Mux(sameFlag,
         entrySqIdx < forwardLqIdx,  // same flag: 直接比较
@@ -250,6 +250,7 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
     // 从 Store 的 64 位数据中提取 Load 需要的字节
     // Store 数据按小端序存储：data[7:0] 对应 storeByteOffset，data[15:8] 对应 storeByteOffset+1，等等
     val forwardDataBytes = Wire(Vec(8, UInt(8.W)))
+    val forwardMaskBytes = Wire(Vec(8, Bool()))  // 标记哪些字节实际从 store 中获取
     for (j <- 0 until 8) {
       val loadByteAddr = loadByteOffset + j.U  // Load 需要的字节地址
       val storeByteIdx = Mux(loadByteAddr >= storeByteOffset,
@@ -257,7 +258,10 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
         (8.U + loadByteAddr) - storeByteOffset  // Load 在 Store 之前（wrap around，但理论上不会发生）
       )
       
-      when (storeByteIdx < 8.U && forwardEntry.mask(storeByteIdx)) {
+      val byteCovered = storeByteIdx < 8.U && forwardEntry.mask(storeByteIdx)
+      forwardMaskBytes(j) := byteCovered
+      
+      when (byteCovered) {
         // 从 64 位数据中提取对应字节
         // 使用 Mux1H 选择对应的字节
         forwardDataBytes(j) := Mux1H(
@@ -281,10 +285,12 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
     
     // 构造前递掩码（只包含 Load 需要的字节）
     val forwardMask = MuxLookup(forwardSize, 0.U)(Seq(
-      0.U -> "b00000001".U,
-      1.U -> "b00000011".U,
-      2.U -> "b00001111".U,
-      3.U -> "b11111111".U
+      0.U -> Cat(0.U(7.W), forwardMaskBytes(0)),  // Byte: 只标记第 0 字节
+      1.U -> Cat(0.U(6.W), forwardMaskBytes(1), forwardMaskBytes(0)),  // Half: 标记第 0-1 字节
+      2.U -> Cat(0.U(4.W), forwardMaskBytes(3), forwardMaskBytes(2), 
+                 forwardMaskBytes(1), forwardMaskBytes(0)),  // Word: 标记第 0-3 字节
+      3.U -> Cat(forwardMaskBytes(7), forwardMaskBytes(6), forwardMaskBytes(5), forwardMaskBytes(4),
+                 forwardMaskBytes(3), forwardMaskBytes(2), forwardMaskBytes(1), forwardMaskBytes(0))  // Double: 标记第 0-7 字节
     ))
     
     val f1_valid = RegNext(f0_fire, init = false.B)
@@ -300,11 +306,11 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
     io.forward(i).resp.bits.mask := f1_mask
     
     // 调试输出
-    when (RegNext(hasForwardMatch && f0_fire, init = false.B)) {
-      printf(p"[StoreQueueRefactored] Forward[$i]: paddr=0x${Hexadecimal(forwardPaddr)}, " +
-             p"sqIdx=${forwardEntry.uop.sqIdx}, data_ready=${f1_data_ready}, " +
-             p"data=0x${Hexadecimal(f1_data)}, mask=0x${Hexadecimal(f1_mask)}\n")
-    }
+    // when (RegNext(hasForwardMatch && f0_fire, init = false.B)) {
+    //   printf(p"[StoreQueueRefactored] Forward[$i]: paddr=0x${Hexadecimal(forwardPaddr)}, " +
+    //          p"sqIdx=${forwardEntry.uop.stq_ptr.value}, data_ready=${f1_data_ready}, " +
+    //          p"data=0x${Hexadecimal(f1_data)}, mask=0x${Hexadecimal(f1_mask)}\n")
+    // }
   }
 
   // ========== 提交解耦：ROB 标记 committed，SQ 按序 drain 到 SBuffer ==========
@@ -349,18 +355,19 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
   // ========== Flush 逻辑 ==========
   // 只清空比分支指令年轻的条目（rob_idx > flush_robIdx）
   when (io.redirect.valid) {
-    entries.foreach { entry =>
-      when (!entry.committed) {
-        // 判断当前条目的 rob_idx 是否比分支指令年轻
-        val entryRobIdx = entry.uop.rob_ptr
-        val isYounger = entryRobIdx > io.redirect.bits.robPtr
-        when(isYounger) {
-        entry.valid := false.B
-        entry.vaddr.valid := false.B
-        entry.data.valid := false.B
-      }
-    }
-    }
+    allocPtr := io.redirect.bits.stqPtr
+    // entries.foreach { entry =>
+    //   when (!entry.committed) {
+    //     // 判断当前条目的 rob_idx 是否比分支指令年轻
+    //     val entryRobIdx = entry.uop.rob_ptr
+    //     val isYounger = entryRobIdx > io.redirect.bits.robPtr
+    //     when(isYounger) {
+    //     entry.valid := false.B
+    //     entry.vaddr.valid := false.B
+    //     entry.data.valid := false.B
+    //   }
+    // }
+    // }
     // printf(p"[StoreQueueRefactored] Flush: clearing instructions younger than robIdx=${io.flush_robIdx}\n")
   }
   

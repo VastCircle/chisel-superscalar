@@ -67,7 +67,7 @@ class LSU(implicit p: Parameters) extends SSModule {
 
     // Route store DGEN directly into StoreQueue.update_data
     storeQueue.io.update_data(i).valid := memReq.valid && isStore && isDgen
-    storeQueue.io.update_data(i).bits.sqIdx := memReq.bits.uop.sqIdx
+    storeQueue.io.update_data(i).bits.sqIdx := memReq.bits.uop.stq_ptr.value
     storeQueue.io.update_data(i).bits.data := memReq.bits.data
 
     // Backpressure / ready: accept when the selected sink is ready
@@ -207,15 +207,39 @@ class LSU(implicit p: Parameters) extends SSModule {
     val sq_hit   = storeQueue.io.forward(i).resp.bits.hit
     val sb_hit   = sbuffer.io.forward(i).resp.bits.hit
 
+    val sq_data = storeQueue.io.forward(i).resp.bits.data
+    val sb_data = sbuffer.io.forward(i).resp.bits.data
+    val sq_mask = storeQueue.io.forward(i).resp.bits.mask
+    val sb_mask = sbuffer.io.forward(i).resp.bits.mask
+    val sq_data_ready = storeQueue.io.forward(i).resp.bits.data_ready
+    val sb_data_ready = sbuffer.io.forward(i).resp.bits.data_ready
+
+    val merged_hit = sq_hit || sb_hit
+    val merged_mask = Mux(merged_hit, sq_mask | sb_mask, 0.U)  // mask 取并集：任一源有数据就标记
+    val merged_data_ready = (sq_hit && sq_data_ready) || (sb_hit && sb_data_ready)
+    
+    // 合并数据：优先 StoreQueue（更年轻），如果 StoreQueue 的 mask 为 0，则用 SBuffer 的数据
+    // 注意：由于 mask 已经限制了范围，合并时只会在 load size 范围内有数据
+    val merged_data = VecInit(Seq.fill(8)(0.U(8.W)))
+    for (j <- 0 until (ssParams.xlen / 8)) {
+      when (sq_hit && sq_mask(j)) {
+        // StoreQueue 有该字节，优先使用（StoreQueue 中的 store 更年轻）
+        merged_data(j) := sq_data(8*(j+1)-1, 8*j)
+      } .elsewhen (sb_hit && sb_mask(j)) {
+        // SBuffer 有该字节（StoreQueue 没有该字节）
+        merged_data(j) := sb_data(8*(j+1)-1, 8*j)
+      }
+    }
+
     // resp.ready：只让被选中的一侧消耗 ready
     storeQueue.io.forward(i).resp.ready := loadUnit.io.storeForward.resp.ready 
     sbuffer.io.forward(i).resp.ready := loadUnit.io.storeForward.resp.ready 
 
     loadUnit.io.storeForward.resp.valid := sq_valid || sb_valid // 需要一起有效
-    loadUnit.io.storeForward.resp.bits := Mux(sq_valid && sq_hit,
-      storeQueue.io.forward(i).resp.bits,
-      sbuffer.io.forward(i).resp.bits
-    )
+    loadUnit.io.storeForward.resp.bits.hit := merged_hit
+    loadUnit.io.storeForward.resp.bits.data_ready := merged_data_ready
+    loadUnit.io.storeForward.resp.bits.data := merged_data.asTypeOf(loadUnit.io.storeForward.resp.bits.data)
+    loadUnit.io.storeForward.resp.bits.mask := merged_mask
     
     // 控制信号
     loadUnit.io.redirect := io.redirect
@@ -262,11 +286,11 @@ class LSU(implicit p: Parameters) extends SSModule {
   val numStqAlloc = PopCount(io.allocate.map(a => a.valid && a.bits.uses_stq))
   
   when (numLdqAlloc > 0.U) {
-    printf(p"[LSURefactored] Allocated ${numLdqAlloc} LDQ entries\n")
+    // printf(p"[LSURefactored] Allocated ${numLdqAlloc} LDQ entries\n")
   }
   
   when (numStqAlloc > 0.U) {
-    printf(p"[LSURefactored] Allocated ${numStqAlloc} STQ entries\n")
+    // printf(p"[LSURefactored] Allocated ${numStqAlloc} STQ entries\n")
   }
   
   // ========== 性能计数器 ==========

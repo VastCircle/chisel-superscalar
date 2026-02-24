@@ -334,17 +334,18 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   }
   
   // ========== Flush 处理 ==========
-  when (io.flush) {
-    valid := false.B
-    state := MissEntryState.s_invalid
-    grant_first_seen := false.B
-    grant_last_seen := false.B
-    primary_load_id := 0.U
-    is_primary_store := false.B
-    merged_load.foreach(_ := false.B)
-    merged_store := false.B
-    refill_valid := false.B
-  }
+  // when (io.flush) {
+  //   valid := false.B
+  //   state := MissEntryState.s_invalid
+  //   grant_first_seen := false.B
+  //   grant_last_seen := false.B
+  //   primary_load_id := 0.U
+  //   is_primary_store := false.B
+  //   merged_load.foreach(_ := false.B)
+  //   merged_store := false.B
+  //   refill_valid := false.B
+  // }
+
 }
 
 object MissEntry {

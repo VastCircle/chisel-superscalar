@@ -87,13 +87,14 @@ class Backend(implicit p: Parameters) extends SSModule {
   val robWbReqs = Wire(Vec(ssParams.writebackWidth, Valid(new ExuOutBundle)))
 
   // 检测是否有分支预测错误
-  val redirects = WireInit(VecInit(Seq.fill(ssParams.writebackWidth)(0.U.asTypeOf(Valid(new RedirectBundle())))))
+  val redirects = WireInit(VecInit(Seq.fill(backendParams.numBruExu)(0.U.asTypeOf(Valid(new RedirectBundle())))))
+
 
   // 扫描所有写回数据，找到分支预测错误
   // BRU 的 redirect 已经包含了完整信息（ftqPtr、cfi_idx 等）
-  for (w <- 0 until ssParams.writebackWidth) {
-    redirects(w).valid := robWbReqs(w).valid && robWbReqs(w).bits.redirect.valid
-    redirects(w).bits := robWbReqs(w).bits.redirect.bits
+  for (w <- 0 until backendParams.numBruExu) {
+    redirects(w).valid := bruUnits(w).io.writeBack.bits.redirect.valid
+    redirects(w).bits := bruUnits(w).io.writeBack.bits.redirect.bits
   }
 
   // 找到最早的分支预测错误（rob_idx 最小的，即最老的）
@@ -230,11 +231,14 @@ class Backend(implicit p: Parameters) extends SSModule {
     issueQueuePortIdx: Int,
     oldestRedirect: ValidIO[RedirectBundle]
   ): Unit = {
-    val fire0 = dataPathPort.fire
-    val fire1 = dataPathPort.ready
     val flush0 = oldestRedirect.valid && oldestRedirect.bits.robPtr < dataPathPort.bits.uop.rob_ptr
     val flush1 = oldestRedirect.valid && oldestRedirect.bits.robPtr < exuReqIO.bits.uop.rob_ptr
-    val valid1 = generatePipeControl(fire0, fire1, flush1, flush0)
+
+    val fire0 = dataPathPort.fire && !flush0
+    val fire1 = dataPathPort.ready && !flush1
+
+    val valid1 = generatePipeControl(fire0, fire1, flush1)
+
 
     dontTouch(flush0)
     dontTouch(flush1)

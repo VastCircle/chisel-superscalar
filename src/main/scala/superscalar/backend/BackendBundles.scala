@@ -8,7 +8,8 @@ import superscalar.frontend._
 import superscalar.RedirectBundle
 import superscalar.backend.rob.RobPtr
 import superscalar._
-
+import superscalar.lsu.lqPtr
+import superscalar.lsu.stqPtr
 /**
  * Backend Bundles
  * 参照香山的设计，定义后端各个阶段的数据结构
@@ -174,8 +175,8 @@ object BackendBundles {
     val ftqPtr = new superscalar.frontend.FtqPtr 
     val uses_ldq = Bool()
     val uses_stq = Bool()
-    val lqIdx =  UInt(log2Ceil(ssParams.loadQueueSize).W)
-    val sqIdx =  UInt(log2Ceil(ssParams.storeQueueSize).W)
+    val lqIdx = UInt(log2Ceil(backendParams.loadQueueSize).W)
+    val sqIdx = UInt(log2Ceil(backendParams.storeQueueSize).W)
 
     // Difftest fields
     val isRVC = Bool()              // Is compressed instruction (16-bit)

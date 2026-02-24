@@ -130,7 +130,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   // RAW 违例检查：查询 LoadQueue 中是否有更年轻的、相同地址的 Load
   // 只在没有异常时进行RAW检查
   io.lq_raw.check.valid := s1_valid && !s1_tlb_miss && !s1_has_exception && !s1_flush && !io.redirect.valid
-  io.lq_raw.check.bits.sqIdx := s1_req.uop.sqIdx
+  io.lq_raw.check.bits.sqIdx := s1_req.uop.stq_ptr.value
   io.lq_raw.check.bits.paddr := s1_paddr
   val s1_raw_violation = io.lq_raw.check.resp.violation
   val s1_raw_lqIdx = io.lq_raw.check.resp.lqIdx
@@ -153,7 +153,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   
   // 更新 StoreQueue：标记地址已就绪（只在没有异常时更新）
   io.sq.update_addr.valid := s2_valid && !s2_tlb_miss && !s2_has_exception && !s2_flush
-  io.sq.update_addr.bits.sqIdx := s2_req.uop.sqIdx
+  io.sq.update_addr.bits.sqIdx := s2_req.uop.stq_ptr.value
   io.sq.update_addr.bits.paddr := s2_paddr
   io.sq.update_addr.bits.data := s2_req.data
   io.sq.update_addr.bits.mask := GenWriteMask(s2_req.addr, s2_req.uop.mem_size)
@@ -169,7 +169,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   
   // TLB miss 需要重发（异常不需要重发）
   io.sq.replay.valid := s2_valid && s2_tlb_miss && !s2_has_exception && !s2_flush
-  io.sq.replay.bits.sqIdx := s2_req.uop.sqIdx
+  io.sq.replay.bits.sqIdx := s2_req.uop.stq_ptr.value
   
   // ========== Stage 3: Writeback ==========
 
