@@ -46,10 +46,10 @@ case class SSCoreParams(
   renameSnapshotNum:Int = 4,
   issueParams: Seq[IssueParams] = Seq(  // 发射队列的配置 ,内存 ，加减，乘除，浮点指令
     IssueParams(issueWidth=1, numEntries=16, iqType=IQ_MEM, dispatchWidth=2, numReadPortsPerExu=2),  // MEM: 地址 + 数据
-    IssueParams(issueWidth=3, numEntries=16, iqType=IQ_INT, dispatchWidth=2, numReadPortsPerExu=2)),  // INT: 2 ALU + 1 BRU (rs1 + rs2)
+    IssueParams(issueWidth=4, numEntries=16, iqType=IQ_INT, dispatchWidth=2, numReadPortsPerExu=2)),  // INT: 2 ALU + 1 BRU + 1 CSR (rs1 + rs2)
     // IssueParams(issueWidth=1, numEntries=16, iqType=IQ_FP, dispatchWidth=2, isFp=true, numReadPortsPerExu=3)),  // FPU: rs1 + rs2 + rs3
   robSize:Int = 32,
-  writebackWidth:Int = 4,
+  writebackWidth:Int = 5,
   idBits:Int = 5,
 
   // 分支预测器配置参数
@@ -64,6 +64,7 @@ case class SSCoreParams(
   bpuUseL1BTB: Boolean = true,       // 是否使用 L1 BTB（Stage 2 地址预测）
   bpuUseGShare: Boolean = true,      // 是否使用GShare（Stage 2 方向预测）
   bpuUsePHT: Boolean = true,         // 是否使用PHT（Stage 3）
+  EnableSnapShot : Boolean = false,   // 是否启用快照机制
   
 )
 

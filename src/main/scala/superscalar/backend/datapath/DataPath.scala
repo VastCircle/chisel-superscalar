@@ -257,8 +257,8 @@ class DataPath(implicit p: Parameters) extends SSModule {
       val t0_req = io.fromIssueQueues(iqIdx)(portIdx)
       val t1_req = RegEnable(t0_req.bits, t0_fire)
 
-      val flush0 = io.redirect.valid && io.redirect.bits.robPtr < t0_req.bits.rob_ptr
-      val flush1 = io.redirect.valid && io.redirect.bits.robPtr < t1_req.rob_ptr
+      val flush0 = t0_req.bits.rob_ptr.needFlush(io.redirect)
+      val flush1 = t1_req.rob_ptr.needFlush(io.redirect)
 
       t0_ready := t1_ready 
       t2_ready := io.toExeUnits(iqIdx)(portIdx).ready
@@ -341,7 +341,7 @@ class DataPath(implicit p: Parameters) extends SSModule {
 
   
   for (i <- 0 until totalWritePorts) {
-    val flush = io.redirect.valid && io.redirect.bits.robPtr < io.writeBack(i).bits.rob_ptr
+    val flush = io.writeBack(i).bits.rob_ptr.needFlush(io.redirect)
     regFile.io.writePorts(i).valid := io.writeBack(i).valid && !flush
     regFile.io.writePorts(i).addr := io.writeBack(i).bits.pdest
     regFile.io.writePorts(i).data := io.writeBack(i).bits.data

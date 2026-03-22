@@ -8,6 +8,7 @@ import superscalar.backend.BackendParams
 import superscalar.backend.exu.{MemoryRequest}
 import superscalar.backend.BackendBundles.ExuOutBundle
 import superscalar._
+import superscalar.backend.rob._
 
 /**
  * StoreUnit - Store 指令执行单元（握手型流水线）
@@ -49,8 +50,6 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
     val lq_raw = Flipped(new LoadQueueRAWCheckIO)
     
     // 控制信号
-    // val flush = Input(Bool())
-    // val redirect = Input(Bool())
     val redirect = Flipped(Valid(new RedirectBundle))
 
   })
@@ -58,20 +57,11 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   private val backendParams = BackendParams()
   
   // ========== 流水线控制信号（与 LoadUnit 风格一致） ==========
-  val s0_valid, s1_valid, s2_valid, s3_valid = Wire(Bool())
-  val s0_ready, s1_ready, s2_ready, s3_ready = Wire(Bool())
-  val s0_fire, s1_fire, s2_fire, s3_fire = Wire(Bool())
-
-  // val s0_flush = io.flush || io.redirect
-  // val s1_flush = io.flush || io.redirect
-  // val s2_flush = io.flush || io.redirect
-  // val s3_flush = io.flush
-
-  val s0_flush = io.redirect.valid
-  val s1_flush = io.redirect.valid    
-  val s2_flush = io.redirect.valid    
-  val s3_flush = io.redirect.valid
-
+  val s0_valid, s1_valid, s2_valid, s3_valid = WireInit(false.B)
+  val s0_ready, s1_ready, s2_ready, s3_ready = WireInit(false.B)
+  val s0_fire, s1_fire, s2_fire, s3_fire = WireInit(false.B)
+  val s0_flush, s1_flush, s2_flush, s3_flush = WireInit(false.B)
+  
   // ========== Stage 0: TLB Access ==========
   s0_valid := io.memReq.valid
   val s0_req = io.memReq.bits
@@ -89,21 +79,21 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   val s0_misalign_exception = s0_misaligned && s0_cross_16b
   
   // ready/fire：s0 是否能推进完全由 s1_ready 与 flush 决定
-  s0_ready := s1_ready && !s0_flush
+  s0_ready := s1_ready 
   s0_fire := s0_valid && s1_ready
   io.memReq.ready := s0_ready
 
   // TLB 请求
-  io.tlb.req.valid := s0_fire && !s0_misalign_exception && !s0_flush
+  io.tlb.req.valid := s0_fire && !s0_misalign_exception 
   io.tlb.req.bits.vaddr := s0_req.addr
   io.tlb.req.bits.cmd := s0_req.uop.mem_cmd
   
   // ========== Stage 1: RAW Violation Check ==========
 
   // s1_valid/ready/fire
-  s1_valid := generatePipeControl(s0_fire, s1_fire, s1_flush, s0_flush)
-  s1_ready := !s1_valid || s2_ready
-  s1_fire := s1_valid && s2_ready
+  s1_valid := generatePipeControl(s0_fire, s1_fire, s1_flush)
+  s1_ready := !s1_valid || s2_ready || s1_flush
+  s1_fire := s1_valid && s2_ready && !s1_flush
 
   val s1_req = RegEnable(s0_req, 0.U.asTypeOf(s0_req), s0_fire)
   val s1_misalign_exception = RegEnable(s0_misalign_exception, false.B, s0_fire)
@@ -118,6 +108,8 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   val s1_exc_cause = 0.U(ssParams.xlen.W) 
   val s1_tlb_miss = false.B 
   val s1_tlb_exception = false.B 
+
+  s1_flush := s1_req.uop.rob_ptr.needFlush(io.redirect)
  
   
   // 合并异常：对齐异常优先于TLB异常
@@ -127,45 +119,30 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
     s1_exc_cause  // TLB异常（页错误或访问违例）
   )
   
-  // RAW 违例检查：查询 LoadQueue 中是否有更年轻的、相同地址的 Load
-  // 只在没有异常时进行RAW检查
-  io.lq_raw.check.valid := s1_valid && !s1_tlb_miss && !s1_has_exception && !s1_flush && !io.redirect.valid
-  io.lq_raw.check.bits.sqIdx := s1_req.uop.stq_ptr.value
-  io.lq_raw.check.bits.paddr := s1_paddr
-  val s1_raw_violation = io.lq_raw.check.resp.violation
-  val s1_raw_lqIdx = io.lq_raw.check.resp.lqIdx
+  // 更新 StoreQueue：标记地址已就绪（只在没有异常时更新）
+  io.sq.update_addr.valid := s1_valid && !s1_tlb_miss && !s1_has_exception && !s1_flush
+  io.sq.update_addr.bits.sqIdx := s1_req.uop.stq_ptr.value
+  io.sq.update_addr.bits.paddr := s1_paddr
+  io.sq.update_addr.bits.data := s1_req.data
+  io.sq.update_addr.bits.mask := GenWriteMask(s1_req.addr, s1_req.uop.mem_size)
   
   // ========== Stage 2: Update StoreQueue ==========
 
   // s2_valid/ready/fire
-  s2_valid := generatePipeControl(s1_fire, s2_fire, s2_flush, s1_flush)
+  s2_valid := generatePipeControl(s1_fire, s2_fire, s2_flush)
   // s2 需要同时满足：下一级能接收 + StoreQueue update_addr ready
-  s2_ready := (!s2_valid) || (s3_ready && io.sq.update_addr.ready)
-  s2_fire := s2_valid && s3_ready && io.sq.update_addr.ready
+  s2_ready := (!s2_valid) || (s3_ready && io.sq.update_addr.ready) || s2_flush
+  s2_fire := s2_valid && s3_ready && io.sq.update_addr.ready && !s2_flush
 
   val s2_req = RegEnable(s1_req, 0.U.asTypeOf(new MemoryRequest), s1_fire)
   val s2_paddr = RegEnable(s1_paddr, 0.U(PAddrBits.W), s1_fire)
   val s2_tlb_miss = RegEnable(s1_tlb_miss, false.B, s1_fire)
   val s2_has_exception = RegEnable(s1_has_exception, false.B, s1_fire)
   val s2_exception_cause = RegEnable(s1_exception_cause, 0.U(ssParams.xlen.W), s1_fire)
-  val s2_raw_violation = RegEnable(s1_raw_violation, false.B, s1_fire)
-  val s2_raw_lqIdx = RegEnable(s1_raw_lqIdx, 0.U(log2Ceil(backendParams.loadQueueSize).W), s1_fire)
-  
-  // 更新 StoreQueue：标记地址已就绪（只在没有异常时更新）
-  io.sq.update_addr.valid := s2_valid && !s2_tlb_miss && !s2_has_exception && !s2_flush
-  io.sq.update_addr.bits.sqIdx := s2_req.uop.stq_ptr.value
-  io.sq.update_addr.bits.paddr := s2_paddr
-  io.sq.update_addr.bits.data := s2_req.data
-  io.sq.update_addr.bits.mask := GenWriteMask(s2_req.addr, s2_req.uop.mem_size)
-  
-  // 如果发生 RAW 违例，发起重定向
 
-  // TODO: 先忽略部分端口
-  io.sq.redirect <> DontCare
-  io.sq.redirect.valid := s2_raw_violation && !s2_flush
-  io.sq.redirect.bits.robPtr := s2_req.uop.rob_ptr
-  io.sq.redirect.bits.ftqPtr := s2_req.uop.ftqPtr
-  // io.sq.redirect.bits.ftq_offset := s2_req.uop.ftq_offset
+
+  s2_flush := s2_req.uop.rob_ptr.needFlush(io.redirect)
+
   
   // TLB miss 需要重发（异常不需要重发）
   io.sq.replay.valid := s2_valid && s2_tlb_miss && !s2_has_exception && !s2_flush
@@ -174,15 +151,43 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   // ========== Stage 3: Writeback ==========
 
   // s3_valid/ready/fire
-  s3_ready := io.writeBack.ready
+  s3_ready := io.writeBack.ready || s3_flush
   // 注意：s3_fire 必须是 writeBack.fire，不能只看 s3_valid && ready（否则 raw_violation 时会“假 fire”）
-  s3_valid := generatePipeControl(s2_fire, s3_fire, s3_flush, s2_flush)
+  s3_valid := generatePipeControl(s2_fire, s3_fire, s3_flush)
 
   val s3_req = RegEnable(s2_req, 0.U.asTypeOf(new MemoryRequest), s2_fire)
   val s3_tlb_miss = RegEnable(s2_tlb_miss, false.B, s2_fire)
   val s3_has_exception = RegEnable(s2_has_exception, false.B, s2_fire)
   val s3_exception_cause = RegEnable(s2_exception_cause, 0.U(ssParams.xlen.W), s2_fire)
-  val s3_raw_violation = RegEnable(s2_raw_violation, false.B, s2_fire)
+  val s3_paddr = RegEnable(s2_paddr, 0.U(PAddrBits.W), s2_fire)
+
+  // RAW 违例检查：查询 LoadQueue 中是否有更年轻的、相同地址的 Load
+  // 只在没有异常时进行RAW检查
+  io.lq_raw.check.valid := s3_valid && !s3_tlb_miss && !s3_has_exception && !s3_flush && !io.redirect.valid
+  io.lq_raw.check.bits.sqIdx := s3_req.uop.stq_ptr
+  io.lq_raw.check.bits.paddr := s3_paddr
+  io.lq_raw.check.bits.mask := GenWriteMask(s3_req.addr, s3_req.uop.mem_size)
+
+  val s3_raw_violation = io.lq_raw.check.resp.violation
+  val s3_raw_ldIdx = io.lq_raw.check.resp.ldIdx
+  val s3_raw_robPtr = io.lq_raw.check.resp.robPtr
+  val s3_raw_ftqPtr = io.lq_raw.check.resp.ftqPtr
+  val s3_raw_pc = io.lq_raw.check.resp.pc
+  val s3_raw_stIdx = io.lq_raw.check.resp.stIdx
+  
+  // 如果发生 RAW 违例，发起重定向
+
+  // TODO: 先忽略部分端口
+  io.sq.redirect <> DontCare
+  io.sq.redirect.valid := s3_raw_violation && !s3_flush
+  io.sq.redirect.bits.ftqPtr := s3_raw_ftqPtr
+  io.sq.redirect.bits.ldqPtr := s3_raw_ldIdx
+  io.sq.redirect.bits.robPtr := s3_raw_robPtr
+  io.sq.redirect.bits.target := s3_raw_pc
+  io.sq.redirect.bits.flushItself := true.B
+  io.sq.redirect.bits.stqPtr := s3_raw_stIdx
+
+  s3_flush := s3_req.uop.rob_ptr.needFlush(io.redirect)
   
   // Store 指令在地址计算完成后即可写回（写回 x0）
   // 异常情况：写回异常原因码
@@ -202,44 +207,9 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   io.writeBack.bits.memAddr := 0.U
 
 
-  s3_fire := io.writeBack.fire
-  
-  // // ========== 调试信息 ==========
-  // when (s0_fire) {
-  //   printf(p"[StoreUnit] s0_fire: vaddr=0x${Hexadecimal(s0_req.addr)}, " +
-  //          p"sqIdx=${s0_req.uop.sqIdx}\n")
-  // }
-  
-  // when (s1_fire) {
-  //   printf(p"[StoreUnit] s1_fire: paddr=0x${Hexadecimal(s1_paddr)}, " +
-  //          p"tlb_miss=${s1_tlb_miss}, raw_violation=${s1_raw_violation}\n")
-  // }
-  
-  // when (s2_fire) {
-  //   printf(p"[StoreUnit] s2_fire: update_sq sqIdx=${s2_req.uop.sqIdx}, " +
-  //          p"paddr=0x${Hexadecimal(s2_paddr)}, mask=0x${Hexadecimal(GenWriteMask(s2_req.addr, s2_req.uop.mem_size))}\n")
-  // }
-  
-  // when (s3_fire) {
-  //   printf(p"[StoreUnit] s3_fire: writeback sqIdx=${s3_req.uop.sqIdx}, " +
-  //          p"exception=${s3_has_exception}, exc_cause=0x${Hexadecimal(s3_exception_cause)}\n")
-  // }
-  
-  // // 调试：流水线停顿
-  // when (s0_valid && !s0_ready) {
-  //   printf(p"[StoreUnit] s0 stalled: s1_valid=${s1_valid}, s1_ready=${s1_ready}\n")
-  // }
-  // when (s1_valid && !s1_ready) {
-  //   printf(p"[StoreUnit] s1 stalled: s2_valid=${s2_valid}, s2_ready=${s2_ready}\n")
-  // }
-  // when (s2_valid && !s2_ready) {
-  //   printf(p"[StoreUnit] s2 stalled: s3_valid=${s3_valid}, s3_ready=${s3_ready}, sq_ready=${io.sq.update_addr.ready}\n")
-  // }
-  // when (s3_valid && !s3_ready) {
-  //   printf(p"[StoreUnit] s3 stalled: writeBack not ready\n")
-  // }
+  s3_fire := s3_valid && io.writeBack.ready && !s3_flush
 
-
+  
 
 
 }
@@ -260,7 +230,7 @@ object GenWriteMask {
       3.U -> "b11111111".U   // Double (SD)
     ))
     
-    mask << offset
+    mask 
   }
 }
 

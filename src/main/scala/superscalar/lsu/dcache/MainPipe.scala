@@ -6,6 +6,7 @@ import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.lsu._
 import superscalar.backend.BackendParams
+import utility.DataHoldBypass
 
 /**
  * MainPipe IO 定义
@@ -40,7 +41,11 @@ class MainPipeIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extend
     
     // 输出响应
     val store_resp = Valid(new Bundle {
-      val success = Bool()
+      // store hit or store refill done (miss_success) => success
+      // replay => success=false, replay=true
+      val hit = Bool()
+      val refill_success = Bool()
+      val replay = Bool()
       val id = UInt(log2Ceil(backendParams.sbufferSize).W)
     })
     
@@ -91,10 +96,13 @@ class MainPipeIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extend
       val data = UInt((8 * params.wordBits).W)
     })
     
-    // Meta 数组读写接口
+    // Meta 数组读：S0 发 req（与 tag 同拍），S1 用 resp（顶层锁存 set 后组合读 metaArray，一拍对齐 tag SyncReadMem）
     val metaArray_read = new Bundle {
-      val set = Output(UInt(params.indexBits.W))
-      val meta = Input(Vec(params.nWays, UInt(2.W)))
+      val req = Output(new Bundle {
+        val valid = Bool()
+        val bits = UInt(params.indexBits.W)
+      })
+      val resp = Input(Vec(params.nWays, UInt(2.W)))
     }
     
     val metaArray_write = Output(new Bundle {
@@ -104,20 +112,6 @@ class MainPipeIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extend
       val meta = UInt(2.W)
     })
     
-    // Valid/Dirty bit 数组接口
-    val validArray_write = Output(new Bundle {
-      val valid = Bool()
-      val set = UInt(params.indexBits.W)
-      val way = UInt(log2Ceil(params.nWays).W)
-      val data = Bool()
-    })
-    
-    val dirtyArray_write = Output(new Bundle {
-      val valid = Bool()
-      val set = UInt(params.indexBits.W)
-      val way = UInt(log2Ceil(params.nWays).W)
-      val data = Bool()
-    })
     
     // PLRU 接口
     val plru_victim = new Bundle {
@@ -152,6 +146,9 @@ class MainPipeIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extend
       val s2_valid = Bool()
       val s2_mshr_id  = UInt(log2Ceil(params.nMSHRs).W)
     })
+
+    // WBQ 是否阻塞 store-miss 发送（用于 replay）
+    val wbq_block_miss_req = Input(Bool())
     
     // Flush 信号
     val flush = Input(Bool())
@@ -248,6 +245,10 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   // 读取 tag 数组
   io.tagArray_read.req.valid := s0_fire
   io.tagArray_read.req.bits := s0_idx
+
+  // S0 发起 meta 读（set = s0_idx），S1 见 resp
+  io.metaArray_read.req.valid := s0_fire
+  io.metaArray_read.req.bits := s0_idx
   
   // ========== Stage 1: Tag 比较和 Data 访问 ==========
   when (s0_fire) {
@@ -268,24 +269,39 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s1_refill_is_store = RegEnable(io.refill_req.bits.is_store, false.B, s0_fire)
   val s1_refill_store_id = RegEnable(io.refill_req.bits.store_id, 0.U, s0_fire)
   val s1_probe_param = RegEnable(io.probe_req.bits.param, 0.U, s0_fire)
+
+  val s1_meta_resp = DataHoldBypass(io.metaArray_read.resp,RegNext(s0_fire))
+
   
   s1_idx := RegEnable(s0_idx, 0.U, s0_fire)
   val s1_tag = s1_paddr(PAddrBits-1, untagBits)
   
   // Tag 比较
-  val s1_tag_rdata = io.tagArray_read.resp
+  val s1_tag_rdata = DataHoldBypass(io.tagArray_read.resp,RegNext(s0_fire))
+
   val s1_tag_hit = Wire(Vec(nWays, Bool()))
   
+  // 行有效：meta != 0（2'b00 为 Nothing/invalid）；命中需 tag 一致且该行有效（meta 为 S0 请求、S1 返回）
   for (i <- 0 until nWays) {
-    s1_tag_hit(i) := s1_tag_rdata(i) === s1_tag
+    s1_tag_hit(i) := (s1_meta_resp(i) =/= 0.U(2.W)) && (s1_tag_rdata(i) === s1_tag)
   }
+
   
   val s1_hit = s1_tag_hit.reduce(_||_)
   val s1_hit_way = OHToUInt(s1_tag_hit)
   
-  // PLRU 替换选择
+  // PLRU 替换选择（该 set 四路均有效时使用）
   io.plru_victim.set := s1_idx
-  val s1_victim_way = io.plru_victim.way
+  val s1_plru_way = io.plru_victim.way
+
+  // Miss 时优先使用 meta==0 的空路，否则按 PLRU 替换
+  val s1_invalid_mask = VecInit((0 until nWays).map(i => io.metaArray_read.resp(i) === 0.U(2.W)))
+  val s1_has_invalid_way = s1_invalid_mask.asUInt.orR
+  val s1_first_invalid_way = PriorityEncoder(s1_invalid_mask.asUInt)
+  val s1_victim_way = Mux(!s1_hit && s1_has_invalid_way, s1_first_invalid_way, s1_plru_way)
+
+  // Victim 行的 tag（refill miss 写回时 wb 地址必须用被替换行的 tag，不能用请求 paddr 上的新行 tag）
+  val s1_victim_line_tag = s1_tag_rdata(s1_victim_way)
   
   // 选择要访问的路（hit 时用 hit_way，miss 时用 victim_way）
   val s1_access_way = Mux(s1_hit, s1_hit_way, s1_victim_way)
@@ -304,8 +320,6 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
 
   s2_ready := s3_ready || !s2_valid
   
-  
-  
   val s2_req_type = RegEnable(s1_req_type, 0.U, s1_fire)
   val s2_paddr = RegEnable(s1_paddr, 0.U, s1_fire)
   val s2_hit = RegEnable(s1_hit, false.B, s1_fire)
@@ -319,11 +333,17 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s2_refill_is_store = RegEnable(s1_refill_is_store, false.B, s1_fire)
   val s2_refill_store_id = RegEnable(s1_refill_store_id, 0.U, s1_fire)
   val s2_probe_param = RegEnable(s1_probe_param, 0.U, s1_fire)
+  val s2_victim_line_tag = RegEnable(s1_victim_line_tag, 0.U(tagBits.W), s1_fire)
+  val s2_meta_vec = RegEnable(s1_meta_resp, 0.U.asTypeOf(io.metaArray_read.resp), s1_fire)
 
   val s2_store_miss = s2_req_type === REQ_STORE && !s2_hit
 
   s2_fire := s2_valid && s3_ready 
-  s3_ready := Mux(s2_store_miss, io.store_miss_alloc.ready, true.B)  // store miss 需要等待 MissQueue 分配
+  // Store miss: 如果 MissQueue 不 ready 或 WBQ 阻塞 miss req，则走 replay 路径（不分配 MSHR，让 SBuffer 之后重发）
+  val s2_store_replay = s2_valid && s2_store_miss && (!io.store_miss_alloc.ready || io.wbq_block_miss_req)
+
+  s3_ready := Mux(s2_store_miss, Mux(s2_store_replay, true.B, io.store_miss_alloc.ready), true.B)
+
   
   s2_idx := RegEnable(s1_idx, 0.U, s1_fire)
   val s2_tag = s2_paddr(PAddrBits-1, untagBits)
@@ -343,7 +363,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   io.toMissQueue.s2_mshr_id := s2_refill_mshr_id
 
   // Store miss 分配到 MissQueue
-  io.store_miss_alloc.valid := s2_valid && s2_store_miss 
+  io.store_miss_alloc.valid := s2_valid && s2_store_miss
   io.store_miss_alloc.bits.paddr := s2_paddr
   io.store_miss_alloc.bits.vaddr := 0.U
   io.store_miss_alloc.bits.data := s2_store_data.asUInt
@@ -389,9 +409,18 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s3_refill_is_store = RegEnable(s2_refill_is_store, false.B, s2_fire)
   val s3_refill_store_id = RegEnable(s2_refill_store_id, 0.U, s2_fire)
   val s3_probe_param = RegEnable(s2_probe_param, 0.U, s2_fire)
+  val s3_victim_line_tag = RegEnable(s2_victim_line_tag, 0.U(tagBits.W), s2_fire)
+  val s3_meta_vec = RegEnable(s2_meta_vec, 0.U.asTypeOf(s2_meta_vec), s2_fire)
+  val s3_store_repaly = RegEnable(s2_store_replay, false.B, s2_fire)
+
   
   s3_idx := RegEnable(s2_idx, 0.U, s2_fire)
   val s3_tag = s3_paddr(PAddrBits-1, untagBits)
+  /** Refill miss 时写回 victim：物理块地址 = victim_tag || set_idx || block_offset(0) */
+  val s3_victim_wb_paddr = Cat(s3_victim_line_tag, s3_idx, 0.U(offsetBits.W))
+  val s3_victim_meta = s3_meta_vec(s3_victim_way)
+  val s3_line_valid = s3_victim_meta =/= 0.U
+  val s3_line_dirty = s3_victim_meta === 3.U
   
   // 写入 Tag 数组
   io.tagArray_write.valid := s3_fire && (s3_req_type === REQ_REFILL)
@@ -427,21 +456,6 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   io.metaArray_write.way := s3_access_way
   io.metaArray_write.meta := s3_new_meta
 
-  io.metaArray_read <> DontCare
-  
-  // 写入 Valid bit
-  io.validArray_write.valid := s3_fire && (s3_req_type === REQ_REFILL)
-  io.validArray_write.set := s3_idx
-  io.validArray_write.way := s3_access_way
-  io.validArray_write.data := true.B
-
-  dontTouch(io.validArray_write)
-  
-  // 写入 Dirty bit
-  io.dirtyArray_write.valid := s3_fire && ((s3_req_type === REQ_STORE && s3_hit) || (s3_req_type === REQ_REFILL && s3_refill_is_store))
-  io.dirtyArray_write.set := s3_idx
-  io.dirtyArray_write.way := s3_access_way
-  io.dirtyArray_write.data := true.B
   
   // 更新 PLRU
   io.plru_update.valid := s3_fire && s3_hit
@@ -454,28 +468,40 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s3_wb_param = WireInit(0.U(3.W))
   val s3_wb_data = WireInit(s3_old_data)
   
-  when (s3_req_type === REQ_REFILL && !s3_hit) {
-    // Refill miss: 需要替换，如果 victim 是 valid 则写回
-    s3_need_wb := true.B  // 简化：总是写回
+  when (s3_req_type === REQ_REFILL && !s3_hit && s3_line_valid && s3_line_dirty) {
+    // Refill miss: victim 行有效且为 Dirty 时才写回
+    s3_need_wb := true.B
     s3_wb_cmd := 0.U  // Release
     s3_wb_param := 0.U
-  } .elsewhen (s3_req_type === REQ_PROBE) {
-    // Probe: 需要返回 ProbeAck
+  } .elsewhen (s3_req_type === REQ_PROBE && s3_line_valid && s3_line_dirty) {
+    // Probe: 如果本地有 dirty 行，则写回并返回 ProbeAck
     s3_need_wb := true.B
     s3_wb_cmd := 1.U  // ProbeAck
     s3_wb_param := s3_probe_param
   }
   
   io.wb_req.valid := s3_fire && s3_need_wb
-  io.wb_req.bits.paddr := s3_paddr
+  // Refill 替换写回：必须用 victim 行的 tag；请求 paddr 对应的是即将装入的新行
+  io.wb_req.bits.paddr := Mux(s3_req_type === REQ_REFILL && !s3_hit, s3_victim_wb_paddr, s3_paddr)
   io.wb_req.bits.data := s3_wb_data
   io.wb_req.bits.cmd := s3_wb_cmd
   io.wb_req.bits.param := s3_wb_param
   
   // 响应信号
-  io.store_resp.valid := (s3_fire && (s3_req_type === REQ_STORE) && s3_hit) || (io.refill_resp.valid && io.refill_resp.bits.is_store)
-  io.store_resp.bits.success := Mux(io.refill_resp.valid && io.refill_resp.bits.is_store, true.B, s3_hit)
-  io.store_resp.bits.id := Mux(io.refill_resp.valid && io.refill_resp.bits.is_store, io.refill_resp.bits.store_id, s3_store_id)
+  val s3_store_replay_fire = s3_fire && s3_store_repaly
+  val s3_store_hit_fire = s3_fire && (s3_req_type === REQ_STORE) && s3_hit
+  val refill_store_fire = io.refill_resp.valid && io.refill_resp.bits.is_store
+
+  io.store_resp.valid := s3_store_hit_fire || refill_store_fire || s3_store_replay_fire
+  io.store_resp.bits.replay := s3_store_replay_fire
+  io.store_resp.bits.refill_success := refill_store_fire
+  io.store_resp.bits.hit := s3_store_hit_fire 
+
+  io.store_resp.bits.id := Mux(
+    refill_store_fire,
+    io.refill_resp.bits.store_id,
+    s3_store_id
+  )
   
   io.refill_resp.valid := s3_fire && (s3_req_type === REQ_REFILL)
   io.refill_resp.bits.mshr_id := s3_refill_mshr_id
@@ -489,14 +515,14 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   when (s3_fire) {
     when (s3_req_type === REQ_STORE) {
       when (s3_hit) {
-        printf(p"[MainPipe] Store hit: paddr=0x${Hexadecimal(s3_paddr)}\n")
+        // printf(p"[MainPipe] Store hit: paddr=0x${Hexadecimal(s3_paddr)}\n")
       } .otherwise {
-        printf(p"[MainPipe] Store miss: paddr=0x${Hexadecimal(s3_paddr)}\n")
+        // printf(p"[MainPipe] Store miss: paddr=0x${Hexadecimal(s3_paddr)}\n")
       }
     } .elsewhen (s3_req_type === REQ_REFILL) {
-      printf(p"[MainPipe] Refill: paddr=0x${Hexadecimal(s3_paddr)}, mshr_id=$s3_refill_mshr_id\n")
+      // printf(p"[MainPipe] Refill: paddr=0x${Hexadecimal(s3_paddr)}, mshr_id=$s3_refill_mshr_id\n")
     } .elsewhen (s3_req_type === REQ_PROBE) {
-      printf(p"[MainPipe] Probe: paddr=0x${Hexadecimal(s3_paddr)}\n")
+      // printf(p"[MainPipe] Probe: paddr=0x${Hexadecimal(s3_paddr)}\n")
     }
   }
 }

@@ -7,6 +7,7 @@ import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.backend._
 import utility.CircularQueuePtr
+import utility.DataHoldBypass
 
 
 class SnapshotPtr(entries: Int) extends CircularQueuePtr[SnapshotPtr](
@@ -37,6 +38,10 @@ class RenameIO(implicit p: Parameters) extends SSBundle {
 
     val writeback = Vec(ssParams.writebackWidth, Flipped(ValidIO(new BusyTableWbReq)))
 
+    val fromRob = new Bundle {
+      val can_alloc = Input(Bool())
+    }
+
 
     // rename 传递给dispatch 有前一个cycle的
     // TODO : dispatch 需不需要整体的ready 信号
@@ -49,6 +54,8 @@ class RenameIO(implicit p: Parameters) extends SSBundle {
     
     // Export architectural register mappings for Difftest
     val archRegMap = Output(Vec(32, UInt(log2Ceil(ssParams.numPregs).W)))
+
+    val snapshot_resp = new SnapshotResp
 
 }
 
@@ -79,6 +86,9 @@ class toFreeListIO(implicit p: Parameters) extends SSBundle {
     val resp = Vec(ssParams.renameWidth, Input(new FreeListResp))
 
     val snapshot_req = Vec(ssParams.renameWidth, Decoupled(new SnapshotReq))
+
+    val snapshot_resp = Input(new SnapshotResp)
+
 
     val commit = Vec(ssParams.commitWidth, Valid(new CommitReq))
 
@@ -123,6 +133,13 @@ class Rename(implicit p: Parameters) extends SSModule {
 
     freeList.io.redirect := io.redirect
     mapTable.io.redirect := io.redirect
+
+
+    io.snapshot_resp := mapTable.io.snapshot_resp
+
+
+    assert(mapTable.io.snapshot_resp.valid === freeList.io.snapshot_resp.valid)
+    assert(mapTable.io.snapshot_resp.rob_ptr === freeList.io.snapshot_resp.rob_ptr)
     // ========== Stage 1: 读取映射表和查询忙状态 ==========
 
     // 1. 准备读取请求，从当前的微指令中提取逻辑寄存器
@@ -187,7 +204,7 @@ class Rename(implicit p: Parameters) extends SSModule {
     //   ready := (!t0_valids(index) || t0_fires(index)) 
     // }
 
-    t0_fires.zipWithIndex.map {case (fire,i) => fire := !io.redirect.valid && t0_valids(i) && t1_readys(i) && !t0_stalls(i)  }
+    t0_fires.zipWithIndex.map {case (fire,i) => fire := !io.redirect.valid && t0_valids(i) && t1_readys(i) && !t0_stalls(i) && io.fromRob.can_alloc}
 
     io.fromDecode.zip(t0_readys).foreach { case (uop, ready) =>
       uop.ready := ready
@@ -218,7 +235,7 @@ class Rename(implicit p: Parameters) extends SSModule {
 
     // t1_fire 已经是 dispatch 和 issue 的握手了
     for (i <- 0 until ssParams.renameWidth) {
-      t1_fires(i) := !io.redirect.valid && t1_valids(i) && io.toDispatch(i).ready && !t1_stalls(i) && ((mapTable.io.snapshot_req(i).ready && freeList.io.snapshot_req(i).ready) || !t1_branchInRename(i))
+      t1_fires(i) := !io.redirect.valid && t1_valids(i) && io.toDispatch(i).ready && !t1_stalls(i) && (((mapTable.io.snapshot_req(i).ready && freeList.io.snapshot_req(i).ready) || !ssParams.EnableSnapShot.asBool) || !t1_branchInRename(i))
     }
 
     freeList.io.req.zip(t1_reqs).zipWithIndex.foreach{ case ((req, uop),i) =>
@@ -245,15 +262,18 @@ class Rename(implicit p: Parameters) extends SSModule {
     }   
 
 
-
-
     val t1_freeListResp = freeList.io.resp
     // val t1_freeListResp = Wire(Vec(ssParams.renameWidth, new FreeListResp))
 
     
+    // t1_readys.zipWithIndex.foreach { case (ready, index) =>
+    //   ready := (!t1_valids(index) || io.toDispatch(index).ready) && !(t1_stall_all)
+    // }
+
     t1_readys.zipWithIndex.foreach { case (ready, index) =>
-      ready := (!t1_valids(index) || io.toDispatch(index).ready) && !(t1_stall_all)
+      ready := (!t1_valids(index) || t1_fires(index)) && !(t1_stall_all)
     }
+
 
 
     // t1_freeListResp.zipWithIndex.foreach { case (resp,index) => 
@@ -264,9 +284,9 @@ class Rename(implicit p: Parameters) extends SSModule {
 
 
     for (i <- 0 until ssParams.renameWidth) {
-      mapTable.io.snapshot_req(i).valid := t1_branchInRename(i) && t1_fires(i)
+      mapTable.io.snapshot_req(i).valid := t1_branchInRename(i) && t1_fires(i) && ssParams.EnableSnapShot.asBool
       mapTable.io.snapshot_req(i).bits.robPtr := t1_branchRobPtr(i)
-      freeList.io.snapshot_req(i).valid := t1_branchInRename(i) && t1_fires(i)
+      freeList.io.snapshot_req(i).valid := t1_branchInRename(i) && t1_fires(i) && ssParams.EnableSnapShot.asBool
       freeList.io.snapshot_req(i).bits.robPtr := t1_branchRobPtr(i)
     }
 
@@ -295,7 +315,13 @@ class Rename(implicit p: Parameters) extends SSModule {
       req.bits.pdest := t1_freeListResp(index).pdst
     }
 
+
     busyTable.io.wbReqs <> io.writeback
+
+    val t1_freeListResp_reg = (0 until ssParams.renameWidth).map { index =>
+      DataHoldBypass(t1_freeListResp(index), t1_fires(index))
+    }
+
 
     io.toDispatch.zipWithIndex.foreach{ case (out_uop, index) =>
 
@@ -310,15 +336,20 @@ class Rename(implicit p: Parameters) extends SSModule {
       // bpyass 的逻辑 就是 ，对于每个源寄存器，需要去检查前面的目的寄存器 ， 然后最老的那个就要直接bypass 过来
       // 不过foldLeft 是一个串行链 , 效率确实可能没有掩码的效果好
       val prs1_bypass = (0 until index).foldLeft(t1_mapReadResp(index).prs1) { (acc,i) => 
-        Mux(uop.lrs1 === t1_reqs(i).ldst, t1_freeListResp(i).pdst, acc)
+        Mux(uop.lrs1 === t1_reqs(i).ldst, t1_freeListResp_reg(i).pdst, acc)
       }
 
       val prs2_bypass = (0 until index).foldLeft(t1_mapReadResp(index).prs2) { (acc,i) => 
-        Mux(uop.lrs2 === t1_reqs(i).ldst, t1_freeListResp(i).pdst, acc)
+        Mux(uop.lrs2 === t1_reqs(i).ldst, t1_freeListResp_reg(i).pdst, acc)
       }
       val prs3_bypass = (0 until index).foldLeft(t1_mapReadResp(index).prs3) { (acc,i) => 
-        Mux(uop.lrs3 === t1_reqs(i).ldst, t1_freeListResp(i).pdst, acc)
+        Mux(uop.lrs3 === t1_reqs(i).ldst, t1_freeListResp_reg(i).pdst, acc)
       }
+
+      val old_dest_bypass = (0 until index).foldLeft(t1_mapReadResp(index).old_pdst) { (acc,i) => 
+        Mux(uop.ldst === t1_reqs(i).ldst, t1_freeListResp_reg(i).pdst, acc)
+      }
+
 
       out_uop.bits.prs1 :=  prs1_bypass
       out_uop.bits.prs2 :=  prs2_bypass
@@ -326,7 +357,7 @@ class Rename(implicit p: Parameters) extends SSModule {
 
       // 更新目标寄存器的物理寄存器
       out_uop.bits.pdst := t1_freeListResp(index).pdst
-      out_uop.bits.old_pdst := t1_mapReadResp(index).old_pdst
+      out_uop.bits.old_pdst := old_dest_bypass
 
       // 更新源操作数的就绪状态
       out_uop.bits.prs1_ready := busyTable.io.ready_resps(index).prs1_ready || uop.lrs1_rtype =/= RT_FIX

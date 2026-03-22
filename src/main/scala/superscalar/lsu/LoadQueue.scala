@@ -76,6 +76,8 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
       new_entry.raw_check_valid := true.B
       new_entry.mshr_can_replay := false.B  // 新分配时，MSHR 还未 ready
       entry := new_entry
+
+      can_replay_regs(alloc_next.value) := false.B  // 完成 replay 后清除标志
     }
   }
   
@@ -97,6 +99,8 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
         entry.data := io.update(i).bits.data
         entry.need_replay := io.update(i).bits.need_replay
         entry.mshr_id := io.update(i).bits.mshr_id
+        entry.replay_case := io.update(i).bits.replay_case
+        entry.replay_stq_idx := io.update(i).bits.stq_idx
         
         // 如果执行成功，清除 RAW 检查标记和 MSHR replay 标志
         when (io.update(i).bits.success && !io.update(i).bits.need_replay) {
@@ -105,33 +109,61 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
       }
     }
   }
+
+  def byteOverlap(storePaddr: UInt, storeMask: UInt, 
+                  loadPaddr: UInt, loadSize: UInt): Bool = {
+    val cacheLineAddrBits = 3  // 64B cache line 粒度
+    val cacheLineMatch = storePaddr(PAddrBits-1, cacheLineAddrBits) === loadPaddr(PAddrBits-1, cacheLineAddrBits)
+    
+    // 计算字节范围（64B 行内偏移）
+    val storeStart = storePaddr(2, 0)
+    val storeEnd = storeStart + PopCount(storeMask)
+    val loadStart = loadPaddr(2, 0)
+    val loadEnd = loadStart + (1.U << loadSize)  // loadSize: 0->1, 1->2, 2->4, 3->8
+    
+    val byteOverlap = !((storeEnd <= loadStart) || (loadEnd <= storeStart))
+    
+    cacheLineMatch && byteOverlap
+
+  }
   
   // ========== 多端口 RAW 违例检测逻辑 ==========
   for (i <- 0 until backendParams.numLsuExu) {
     val rawCheckValid = io.raw_check(i).check.valid
     val rawCheckSqIdx = io.raw_check(i).check.bits.sqIdx
     val rawCheckPaddr = io.raw_check(i).check.bits.paddr
+    val rawCheckMask = io.raw_check(i).check.bits.mask
     
     // 查找所有满足条件的 Load
     val violations = entries.zipWithIndex.map { case (entry, idx) =>
       val isValid = entry.valid && entry.executed
-      val isYounger = entry.uop.stq_ptr.value > rawCheckSqIdx
-      val addrMatch = (entry.paddr.bits(PAddrBits-1, 6) === rawCheckPaddr(PAddrBits-1, 6))
+      val isYounger = entry.uop.stq_ptr >= rawCheckSqIdx
+      val addrMatch = byteOverlap(rawCheckPaddr, rawCheckMask, entry.paddr.bits, entry.uop.mem_size)
       
       isValid && isYounger && addrMatch
     }
     
     val hasViolation = violations.reduce(_ || _)
-    val violationIdx = PriorityEncoder(violations)
+
+    val (older_hit, older_ldq_ptr) = entries.zipWithIndex.foldLeft((false.B,lqPtr(false.B, 0.U))) { case ((hit, acc), (entry, idx)) =>
+      val older = WireInit(acc)
+      when (violations(idx)) {
+        when (!hit){
+          older := entry.uop.ldq_ptr
+        }.elsewhen((entry.uop.ldq_ptr > acc)) {
+          older := entry.uop.ldq_ptr
+        }
+      }
+      (hit || violations(idx), older)
+    }
     
     io.raw_check(i).check.resp.violation := rawCheckValid && hasViolation
-    io.raw_check(i).check.resp.lqIdx := violationIdx
-    
-    // 调试输出
-    when (rawCheckValid && hasViolation) {
-      printf(p"[LoadQueueRefactored] RAW Violation[$i]: sqIdx=${rawCheckSqIdx}, lqIdx=${violationIdx}, " +
-             p"paddr=0x${Hexadecimal(rawCheckPaddr)}\n")
-    }
+    io.raw_check(i).check.resp.ldIdx := older_ldq_ptr
+    io.raw_check(i).check.resp.robPtr := entries(older_ldq_ptr.value).uop.rob_ptr
+    io.raw_check(i).check.resp.ftqPtr := entries(older_ldq_ptr.value).uop.ftqPtr
+    io.raw_check(i).check.resp.stIdx := entries(older_ldq_ptr.value).uop.stq_ptr
+    io.raw_check(i).check.resp.pc := entries(older_ldq_ptr.value).uop.pc
+
   }
   
   // ========== 多端口提交逻辑 ==========
@@ -139,19 +171,17 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
     when (io.commit(i).valid) {
       val idx = io.commit(i).bits.lqIdx
       val entry = entries(idx)
-      
-      when (entry.valid) {
-        entry.committed := true.B
-        entry.valid := false.B
-        
-        // 更新提交指针（只在提交头部时更新）
-        when (idx === commitPtr.value) {
-          commitPtr := commitPtr + 1.U
-        }
 
-      }
+      assert(entry.valid, "LoadQueue entry is not valid")
+      
+      entry.committed := true.B
+      entry.valid := false.B
     }
   }
+
+
+  commitPtr := commitPtr + PopCount(io.commit.map(_.valid))
+
   
   // ========== 重发逻辑 ==========
   // 方案 B：直接在 entry 中设置 mshr_can_replay 标志，避免全局 mshrs_refill_ready 数组
@@ -162,12 +192,29 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
     when (ready) {
       // 找到所有使用该 MSHR 且需要 replay 的 entry，设置它们的 mshr_can_replay
       entries.zipWithIndex.foreach { case (entry, idx) =>
-        when (entry.valid && entry.need_replay && (entry.mshr_id === mshrIdx.U)) {
+
+        when (entry.valid  && (entry.replay_case === 1.U && (entry.mshr_id === mshrIdx.U))) {
           can_replay_regs(idx) := true.B
         }
       }
+      // 一个ready 就唤醒一个
+      entries.zipWithIndex.foldLeft(false.B) { case (acc, (entry, idx)) =>
+        val can_replay = entry.valid && (entry.replay_case === 2.U ) && !acc
+        when (can_replay) {
+          can_replay_regs(idx) := true.B
+        }
+        can_replay || acc
+      }
     }
   }
+
+  entries.zipWithIndex.foreach { case (entry, idx) =>
+    when (entry.valid  && (entry.replay_case === 3.U && (io.fromStoreQueue.data_ready(entry.replay_stq_idx)))) {
+      can_replay_regs(idx) := true.B
+    }
+  }
+
+
   
   // 2. 选择可以 replay 的 entry（直接检查 entry 的标志位，无需 Mux）
   val need_replay_vec = entries.zipWithIndex.map { case (e, idx) =>
@@ -193,6 +240,11 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
   // 只清空比分支指令年轻的条目（rob_idx > flush_robIdx）
   when (io.redirect.valid) {
     allocPtr := io.redirect.bits.ldqPtr 
+    entries.zipWithIndex.foreach { case (entry, idx) =>
+      when (entry.uop.rob_ptr.needFlush(io.redirect)) {
+        entry.valid := false.B
+      }
+    }
     // printf(p"[LoadQueueRefactored] Flush: clearing instructions younger than robIdx=${io.flush_robIdx}\n")
   }
   

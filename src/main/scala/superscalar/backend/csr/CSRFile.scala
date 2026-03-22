@@ -73,17 +73,12 @@ class TrapIO(implicit p: Parameters) extends SSBundle {
 /**
  * CSR File Module
  * Implements RISC-V Control and Status Registers
- * 
- * Supports:
- * - Machine-mode CSRs (mstatus, mtvec, mepc, mcause, mip, mie, mscratch, mideleg, medeleg)
- * - Supervisor-mode CSRs (sstatus, stvec, sepc, scause, stval, sscratch, satp)
- * - Privilege mode tracking
- * - Exception/interrupt handling
  */
+
 class CSRFile(implicit p: Parameters) extends SSModule {
   val io = IO(new Bundle {
     // Read ports (multiple read ports for parallel access)
-    val read = Vec(2, new CSRReadIO)
+    val read = Vec(1, new CSRReadIO)
     
     // Write port (single write port for commit stage)
     val write = Flipped(Valid(new CSRWriteIO))
@@ -167,7 +162,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
   io.privMode := reg_privMode
   
   // ========== CSR Read Logic ==========
-  for (i <- 0 until 2) {
+  for (i <- 0 until 1) {
     val readData = WireDefault(0.U(ssParams.xlen.W))
     
     switch (io.read(i).addr) {

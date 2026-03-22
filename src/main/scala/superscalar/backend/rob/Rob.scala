@@ -75,6 +75,7 @@ class RobIO(implicit p: Parameters) extends SSBundle {
   val commit = Output(Vec(ssParams.commitWidth, new RobEntry))
 
 
+
 }
 
 
@@ -84,6 +85,11 @@ class RobPtr(entries: Int) extends CircularQueuePtr[RobPtr](
       entries
     ) {
   def this()(implicit p: Parameters) = this(p(SSCoreParamsKey).robSize)
+
+
+  def needFlush(redirect: Valid[RedirectBundle]): Bool = {
+    redirect.valid && (redirect.bits.robPtr < this || (redirect.bits.flushItself && redirect.bits.robPtr === this))
+  }
 }
 
 object RobPtr {
@@ -111,7 +117,10 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
     val fromDispatch = Flipped(Vec(ssParams.dispatchWidth, Valid(new MicroOp))) 
     
-    val toDispatch = Output(UInt((log2Ceil(ssParams.robEntries) + 1).W))
+    val toDispatch = new Bundle {
+      val freeEntry = Output(UInt((log2Ceil(ssParams.robEntries) + 1).W))
+      val can_alloc = Output(Bool())
+    }
 
     // val rob_idxs     = Output(Vec(ssParams.dispatchWidth, UInt(ptrWidth.W))) 
     val robptr = new RobPtr
@@ -126,6 +135,8 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     val flush  = Output(Bool())
 
     val redirect = Flipped(Valid(new RedirectBundle))
+
+    val snapshot_resp = Flipped(new superscalar.backend.rename.SnapshotResp)
 
     // val redirect_target = Output(UInt(ssParams.vaddrBitsExtended.W))
     // val redirect_ftqPtr = Output(new FtqPtr)  // 导致重定向的分支指令的 FTQ 指针
@@ -164,6 +175,16 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   val enqPtr = RegInit(RobPtr(false.B,0.U))
   val deqPtr = RegInit(RobPtr(false.B,0.U))
 
+  val s_idle :: s_walk :: Nil = Enum(2)
+  val State = RegInit(s_idle)
+
+  // ========== Walk 状态机 ==========
+  // Walk 指针：从 redirect.robPtr + 1 开始，逐步递增到 walkTarget
+  val walkPtr = RegInit(RobPtr(false.B, 0.U))
+  // Walk 目标位置：保存 walk 开始时的 enqPtr，避免 walk 过程中 enqPtr 变化
+  val walkTarget = RegInit(RobPtr(false.B, 0.U))
+
+
   // ========== Cycle and Instruction Counters ==========
   // Cycle counter: counts every clock cycle
   val cycleCnt = RegInit(0.U(64.W))
@@ -184,7 +205,8 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   val freeEntries = robSize.U - validEntries
 
 
-  io.toDispatch := freeEntries
+  io.toDispatch.freeEntry := freeEntries
+  io.toDispatch.can_alloc := State === s_idle && !RegNext(State === s_walk)
 
   dontTouch(io.toDispatch)
   
@@ -278,14 +300,15 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
       for (i <- 0 until ssParams.commitWidth) {
         val idx = deqPtr + i.U
         // 检查: 1. 指针范围内有有效指令 2. 该指令已执行完 3. 之前没有遇到阻断
-        val entryExists = i.U <  distanceBetween(enqPtr,deqPtr)  // 简单的防溢出检查逻辑(实际需用 distance)
-        val redirect = io.redirect.valid && io.redirect.bits.robPtr < idx
+        val entryExists = i.U <  distanceBetween(enqPtr,deqPtr) 
+        // val redirect = io.redirect.valid && io.redirect.bits.robPtr < idx
+        val redirect = io.redirect.valid || State =/= s_idle
 
         dontTouch(entryExists)
         dontTouch(canCommitVec)
         
         // 基本提交条件: 这一项是 Valid 的 且 已执行完毕 (Executed)
-        canCommitVec(i) := entryExists && robMem(idx.value).valid && robMem(idx.value).executed && !redirect
+        canCommitVec(i) := entryExists && robMem(idx.value).valid && robMem(idx.value).executed && !redirect 
       }
 
 
@@ -311,11 +334,14 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   // Update instruction counter with number of committed instructions
   instrCnt := instrCnt + commitCount
 
+  val commitPtr = Mux(State === s_walk,walkPtr,deqPtr)
+
   for (i <- 0 until ssParams.commitWidth) {
-    val idx = deqPtr + i.U
+    val idx = commitPtr + i.U
     
     // 输出给 Arch State / RCU
-    io.commit(i).valid     := commitMask(i)
+    io.commit(i).valid     := Mux(State === s_walk,idx <= walkTarget,commitMask(i))
+    io.commit(i).is_walk   := State === s_walk
     io.commit(i).rfWen     := robMem(idx.value).rfWen // 写 0 寄存器无效
     io.commit(i).oldPdest  := robMem(idx.value).old_pdst
     io.commit(i).pdest     := robMem(idx.value).pdst // 有些设计需要这个释放 PRF
@@ -341,40 +367,63 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     io.commit(i).uses_stq := robMem(idx.value).uses_stq
 
     io.commit(i).is_br := robMem(idx.value).is_br
+
+    io.commit(i).is_walk := State === s_walk
     
     // 如果当前这条指令要提交，且它有异常
-    when (commitMask(i) && robMem(idx.value).exception) {
+    when (State =/= s_walk && commitMask(i) && robMem(idx.value).exception) {
       exceptionDetected := true.B
       flushTargetPC     := robMem(idx.value).pc // 或者是异常处理入口
     }
 
     // 提交后清除 ROB (可选，或者直接移动指针覆盖)
-    when (commitMask(i)) {
+    when (State =/= s_walk && commitMask(i)) {
       robMem(idx.value).valid := false.B
     }
   }
 
 
-  // ========== 分支预测错误检测和处理 ==========
-
+  // Walk 完成条件：walkPtr 已经到达 walkTarget
+  val walkDone = walkPtr >= walkTarget
   
-  // 从 ROB 中读取导致重定向的分支指令信息
-  // 先不从 rob 读吧，直接先用microop里面的
-  // val mispredictEntry = robMem(mispredictRobIdx)
-
-  // io.redirect.bits.ftqPtr := Mux(has_mispredict, mispredictEntry.ftq_ptr, 0.U.asTypeOf(new FtqPtr))
-  // io.redirect.bits.cfi_idx := Mux(has_mispredict, mispredictEntry.cfi_idx, 0.U)
-  // io.redirect.bits.robPtr := Mux(has_mispredict, mispredictEntry.robPtr, 0.U.asTypeOf(new RobPtr))
-
-  // 回退 ROB 指针和清空年轻条目
-  when(io.redirect.valid) {
-    // enqPtr 回退到 mispredictRobIdx + 1（分支指令之后）
-    val mispredictPtr = io.redirect.bits.robPtr
-    enqPtr := mispredictPtr + 1.U
-    
-  }.otherwise {
-    // 正常更新入队指针
-    enqPtr := nextEnqPtr
+  // Walk 状态机转换
+  switch (State) {
+    is (s_idle) {
+      when (io.redirect.valid) {
+        when (io.snapshot_resp.valid && io.snapshot_resp.rob_ptr === io.redirect.bits.robPtr) {
+          State := s_idle
+        } .otherwise {
+          State := s_walk
+          walkPtr := Mux(io.snapshot_resp.valid,io.snapshot_resp.rob_ptr,deqPtr)      //从 redirect.robPtr + 1 开始清空
+          walkTarget := Mux(io.redirect.bits.flushItself,io.redirect.bits.robPtr - 1.U ,io.redirect.bits.robPtr )  // 保存 walk 开始时的 enqPtr 作为目标
+        }
+      }
+    }
+    is (s_walk) {
+      // 如果 walk 过程中又有新的 redirect，重新开始 walk
+      when (io.redirect.valid) {
+        walkPtr := Mux(io.snapshot_resp.valid,io.snapshot_resp.rob_ptr,deqPtr)      //从 redirect.robPtr + 1 开始清空
+        walkTarget := Mux(io.redirect.bits.flushItself,io.redirect.bits.robPtr - 1.U ,io.redirect.bits.robPtr )  // 保存 walk 开始时的 enqPtr 作为目标
+      } .elsewhen (walkDone) {
+        State := s_idle
+      } .otherwise {
+        walkPtr := walkPtr + ssParams.commitWidth.U  
+      }
+    }
+  }
+  
+  // ========== 分支预测错误检测和处理 ==========
+  // 回退 ROB 指针：在 walk 完成时更新 enqPtr
+  when (io.redirect.valid) {
+    val target = Mux(io.redirect.bits.flushItself,
+                    io.redirect.bits.robPtr - 1.U,
+                    io.redirect.bits.robPtr)
+    enqPtr := target + 1.U
+  } .otherwise {
+    // 正常更新入队指针（只有在 idle 状态且没有 redirect 时）
+    when (State === s_idle && !io.redirect.valid) {
+      enqPtr := nextEnqPtr
+    }
   }
 
   // 3.4 更新出队指针
@@ -401,7 +450,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   // Create DiffInstrCommit probes for each commit port
   for (i <- 0 until ssParams.commitWidth) {
     val diffInstrCommit = DifftestModule(new DiffInstrCommit(32),delay = 2)
-    diffInstrCommit.valid := io.commit(i).valid
+    diffInstrCommit.valid := io.commit(i).valid && io.commit(i).is_walk === false.B
     diffInstrCommit.pc := io.commit(i).pc
     diffInstrCommit.instr := io.commit(i).inst
     diffInstrCommit.skip := io.commit(i).isMMIO

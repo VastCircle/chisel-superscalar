@@ -41,7 +41,10 @@ class DispatchIO (implicit p: Parameters) extends SSBundle {
 
     val toRob = Vec(ssParams.dispatchWidth, Valid(new MicroOp)) // 发射到ROB的接口
 
-    val fromRob = Input(UInt((log2Ceil(ssParams.robSize) + 1).W)) // 返回 ROB 的空闲条目
+    val fromRob = new Bundle {
+      val freeEntry = Input(UInt((log2Ceil(ssParams.robSize) + 1).W)) // 返回 ROB 的空闲条目
+      val can_alloc = Input(Bool())
+    }
 
     val robptr = Input(new RobPtr)
 
@@ -63,7 +66,9 @@ class Dispatch(implicit p: Parameters) extends SSModule {
   // 发射到 issuequeue
   // 最简单的ready 就是多对1 的ready 
   val free_issue_queues = VecInit(io.fromIssue.map(d=>d))
-  val free_rob_queues = io.fromRob
+  val free_rob_queues = io.fromRob.freeEntry
+
+  val can_alloc = io.fromRob.can_alloc
 
   val free_ldq = io.fromLsu.ldq_num
   val free_stq = io.fromLsu.stq_num
@@ -163,7 +168,7 @@ class Dispatch(implicit p: Parameters) extends SSModule {
   dontTouch(final_fires_vec)
 
   io.FromRename.zipWithIndex.foreach{ case (ren_uop, i) =>
-    ren_uop.ready := final_readys(i) 
+    ren_uop.ready := final_readys(i) && can_alloc
   }
 
 

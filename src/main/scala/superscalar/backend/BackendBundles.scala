@@ -183,6 +183,8 @@ object BackendBundles {
     val isMMIO = Bool()             // Is MMIO operation (skip difftest comparison)
 
     val is_br = Bool()
+
+    val is_walk = Bool()
   }
 }
 

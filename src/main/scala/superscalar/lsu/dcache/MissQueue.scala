@@ -124,20 +124,17 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     getBlockAddr(paddr) << params.offsetBits
   }
   
-  // ========== 连接 Flush 信号 ==========
   entries.foreach(_.io.flush := io.flush)
 
-  // MSHR ready 向外输出（基于每个 MissEntry 的 refill_ready）
   io.mshr_ready := VecInit(entries.map(_.io.refill_ready))
   
   // ========== 空闲 MSHR 查找 ==========
   val primary_ready_vec = VecInit(entries.map(_.io.primary_ready))
   val has_free = primary_ready_vec.reduce(_||_)
   val free_idx = PriorityEncoder(primary_ready_vec)
+  dontTouch(free_idx)
   
   // ========== 分配仲裁器 ==========
-  // 每个 cycle 只允许一个 Load 或 Store 分配 MSHR
-  // 使用 RR 仲裁器在多个 Load pipe 和 Store 之间选择
   val alloc_arb = Module(new RRArbiter(UInt(2.W), nLoadPipes + 1))
   
   // ========== Load 分配逻辑 ==========
@@ -159,6 +156,10 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     val secondary_ready_vec = VecInit(entries.map(_.io.secondary_ready))
     val can_merge = Cat(match_vec.zip(secondary_ready_vec).map { case (m, r) => m && r }).orR
     val merge_idx = PriorityEncoder(match_vec.zip(secondary_ready_vec).map { case (m, r) => m && r })
+
+    dontTouch(can_merge)
+    dontTouch(merge_idx)
+    
     
     // 检查是否需要阻塞（与 WBQ 冲突）
     val wbq_conflict = io.wbq_block_addr.map(wb => 
@@ -178,7 +179,7 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     
     // 只有仲裁成功才 ready
     val arb_grant = alloc_arb.io.in(i).ready
-    req.ready := need_alloc && arb_grant
+    req.ready := arb_grant
     
     // 记录分配信息
     load_primary_fire(i) := req.fire && !can_merge
@@ -298,12 +299,17 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   
   // 只有仲裁成功才 ready
   val store_arb_grant = alloc_arb.io.in(nLoadPipes).ready
-  store_req.ready := store_need_alloc && store_arb_grant
+  store_req.ready := store_arb_grant
   
   // Store 分配信号
   val store_primary_fire = store_req.fire && !store_can_merge
   val store_secondary_fire = store_req.fire && store_can_merge
   val store_alloc_idx = Mux(store_can_merge, store_merge_idx, free_idx)
+
+  dontTouch(store_alloc_idx)
+  dontTouch(store_primary_fire)
+  dontTouch(store_secondary_fire)
+
   
   when (store_req.fire) {
     when (store_can_merge) {
@@ -411,7 +417,7 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   // 连接 refill 请求，添加 MSHR ID
   io.refill_req.valid := refill_arb.io.out.valid
   io.refill_req.bits.paddr := refill_arb.io.out.bits.paddr
-  io.refill_req.bits.mshr_id := OHToUInt(refill_arb.io.chosen)
+  io.refill_req.bits.mshr_id := refill_arb.io.chosen
   io.refill_req.bits.is_store := refill_arb.io.out.bits.is_store
   io.refill_req.bits.store_id := refill_arb.io.out.bits.store_id
   refill_arb.io.out.ready := io.refill_req.ready

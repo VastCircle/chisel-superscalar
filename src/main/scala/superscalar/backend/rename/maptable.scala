@@ -12,6 +12,7 @@ import superscalar.frontend.FtqPtr
 import superscalar.backend.rob.RobPtr
 import superscalar.backend.rename.SnapshotPtr
 import freechips.rocketchip.util.SeqToAugmentedSeq
+import freechips.rocketchip.regmapper.RRTest0Map.ar
 
 class MapReq()(implicit p:Parameters) extends SSBundle
 {
@@ -45,6 +46,7 @@ class CommitReq()(implicit p:Parameters) extends SSBundle
   val valid = Bool()
   val rfWen = Bool()
   val is_branch = Bool()
+  val is_walk = Bool()
 
 }
 
@@ -52,6 +54,12 @@ class CommitReq()(implicit p:Parameters) extends SSBundle
 class SnapshotReq()(implicit p:Parameters) extends SSBundle
 {
   val robPtr = new RobPtr
+}
+
+class SnapshotResp()(implicit p:Parameters) extends SSBundle
+{
+  val valid = Bool()
+  val rob_ptr = new RobPtr
 }
 
 
@@ -66,6 +74,7 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
       val write_req = Flipped(Vec(ssParams.renameWidth, Valid(new RemapReq))) // 写入请求
       val commit_req = Flipped(Vec(ssParams.commitWidth, Valid(new CommitReq))) // 提交请求
       val snapshot_req = Flipped(Vec(ssParams.renameWidth, Decoupled(new SnapshotReq)))
+      val snapshot_resp = new SnapshotResp
       val redirect = Flipped(Valid(new RedirectBundle))  // 使用 RedirectBundle
       // 分支指令检测：用于保存快照
       // Export architectural register mappings for Difftest
@@ -159,10 +168,20 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
     // WAW 会有问题，就是如果目的寄存器一致的话，选择最后的目的物理寄存器写入
     // 通过优先选择器选择
 
+    val wreq = Wire(Vec(ssParams.renameWidth, Valid(new RemapReq)))
+    wreq.zipWithIndex.foreach{case (req,i) => 
+      req.valid := Mux(io.commit_req(i).bits.is_walk,io.commit_req(i).bits.rfWen && io.commit_req(i).valid && io.commit_req(i).bits.ldst =/= 0.U,t1_wreq_valids(i) && t1_wreq_ldsts(i) =/= 0.U)
+      req.bits.ldst := Mux(io.commit_req(i).bits.is_walk,io.commit_req(i).bits.ldst,t1_wreq_ldsts(i))
+      req.bits.pdst := Mux(io.commit_req(i).bits.is_walk,io.commit_req(i).bits.pdst,t1_wreq_pdsts(i))
+    }
+
+    dontTouch(wreq)
+
+
     for (ldst <- 0 until ssParams.numLregs) { // 遍历每一个逻辑寄存器
 
       val updates = (ssParams.renameWidth - 1 to 0 by -1).map { i =>
-        (t1_wreqs(i).valid && t1_wreqs(i).bits.ldst === ldst.U, t1_wreqs(i).bits.pdst)
+        (wreq(i).valid && wreq(i).bits.ldst === ldst.U, wreq(i).bits.pdst)
       }
       
       // 使用 PriorityMux 自动选择第一个匹配的（即最后一条指令）
@@ -183,7 +202,7 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
 
 
     io.commit_req.foreach { req =>
-      when(req.valid && req.bits.rfWen) {
+      when(req.valid && req.bits.rfWen && !req.bits.is_walk && req.bits.ldst =/= 0.U) {
         arch_table(req.bits.ldst) := req.bits.pdst
       }
     }
@@ -191,6 +210,8 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
     // ========== 快照机制 ==========
     // 当分支指令进入 Rename 时保存快照
     val snapshot_fires = io.snapshot_req.map{req => req.fire}
+
+    dontTouch(io.snapshot_req)
 
     val valid_entries = ssParams.renameSnapshotNum.U - distanceBetween(enqPtr, deqPtr)
 
@@ -209,9 +230,14 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
     enqPtr := enqPtr + PopCount(snapshot_fires)
 
     // 提交了之后就清除快照
-    val commit_valids =  io.commit_req.map {req => req.bits.is_branch && req.valid}
+    val commit_valids =  io.commit_req.map {req => req.bits.is_branch && req.valid && !req.bits.is_walk}
 
-    deqPtr := deqPtr + PopCount(commit_valids)
+    if (ssParams.EnableSnapShot) {
+      deqPtr := deqPtr + PopCount(commit_valids)
+    }
+
+
+    io.snapshot_resp <> DontCare
 
     // 当出现 redirect 的时候，恢复快照
     when(io.redirect.valid) {
@@ -221,9 +247,9 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
       // 查找匹配的快照（找到 ftqPtr 匹配的快照）
       val snapshotMatch = VecInit((0 until ssParams.renameSnapshotNum).map { i =>
           val idx = deqPtr + i.U
-          dontTouch(idx)
-          val a = idx < enqPtr
-          dontTouch(a)
+          // dontTouch(idx)
+          // val a = idx < enqPtr
+          // dontTouch(a)
           (snapshotRobPtr(idx.value) === redirect_rob_ptr && idx < enqPtr)
       })
       // 如果满了的话， idx.value === enqPtr.value , idx.flag =/= enqPtr.flag
@@ -251,8 +277,16 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
         // 回退快照指针到匹配的快照位置
         // deqPtr := deqPtr + matchedSnapshotIdx
         enqPtr := deqPtr + matchedSnapshotIdx + 1.U
+      }.otherwise{
+        map_table := arch_table
+        // enqPtr := deqPtr + 1.U
       }
+
+    io.snapshot_resp.valid := hasMatch
     }
+
+
+    io.snapshot_resp.rob_ptr := io.redirect.bits.robPtr
 
     // 这里也会有bypass，这一个cycle 如果目的寄存器都相同，就写入最后的目的寄存器
     // ========== Export Architectural Register Mappings ==========

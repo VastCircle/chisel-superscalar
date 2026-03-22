@@ -99,7 +99,7 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
     // 回收旧的物理寄存器
     // 提交的时候回收
     // val commit_valids = io.commit.map(_.valid)
-    val free_valids = io.commit.map(c => c.valid && c.bits.rfWen && c.bits.old_pdst =/= 0.U)
+    val free_valids = io.commit.map(c => c.valid && c.bits.rfWen && c.bits.ldst =/= 0.U && !c.bits.is_walk)
 
     for (i <- 0 until ssParams.commitWidth) {
       val offset = if (i == 0) 0.U else PopCount(free_valids.take(i))
@@ -165,10 +165,20 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
 
     val req_fires = io.req.map(_.fire)
 
+    val alloc_fires = VecInit.fill(ssParams.renameWidth)(false.B)
+
+    alloc_fires.zipWithIndex.foreach{case (a,i) => 
+      a := Mux(io.commit(i).bits.is_walk,
+           io.commit(i).valid && io.commit(i).bits.rfWen && io.commit(i).bits.ldst =/= 0.U,req_fires(i))}
+    
+    dontTouch(alloc_fires)
+
+
+
     // val headPtrAllocate = Mux(redirect_reg, redirectedHeadPtr, headPtr + PopCount(req_fires))
     // val headPtrOHAllocate = Mux(redirect_reg, redirectedHeadPtrOH, headPtrOHVec(PopCount(req_fires)))
-    val headPtrAllocate = headPtr + PopCount(req_fires)
-    val headPtrOHAllocate = headPtrOHVec(PopCount(req_fires))
+    val headPtrAllocate = headPtr + PopCount(alloc_fires)
+    val headPtrOHAllocate = headPtrOHVec(PopCount(alloc_fires))
 
     // 请求ready
     val req_readys = io.req.zipWithIndex.map{case (req,i) => req.valid && PopCount(io.req.take(i).map(_.valid)) <= freeRegCnt}
@@ -203,8 +213,11 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
     val commit_valids_branch =  io.commit.map {req => req.bits.is_branch && req.valid }
 
 
-    deqPtr := deqPtr + PopCount(commit_valids_branch)
+    if (ssParams.EnableSnapShot) {
+      deqPtr := deqPtr + PopCount(commit_valids_branch)
+    }
 
+    io.snapshot_resp <> DontCare
 
     // 当出现 redirect 的时候，恢复快照
     when(io.redirect.valid) {
@@ -220,6 +233,10 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
       val hasMatch = snapshotMatch.asUInt.orR
       val matchedSnapshotIdx = PriorityEncoder(snapshotMatch)
       dontTouch(matchedSnapshotIdx)
+
+      io.snapshot_resp.valid := hasMatch
+      io.snapshot_resp.rob_ptr := io.redirect.bits.robPtr
+
       
       when(hasMatch) {
         // 恢复匹配的快照
@@ -234,6 +251,8 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
         // 如果没有匹配的快照，恢复到架构头指针（fallback）
         redirectedHeadPtr := archHeadPtr
         redirectedHeadPtrOH := archHeadPtr.toOH
+        headPtr := redirectedHeadPtr
+        headPtrOH := redirectedHeadPtrOH
       }
     }.otherwise {
       // 没有 redirect 时，使用架构头指针（不应该发生，但作为 fallback）
@@ -274,7 +293,6 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
     //   assert(PopCount(flags) <= 1.U, s"FreeList should have at most one entry for each physical register $i" )
 
     // }
-
 
     // assert(tailPtr > headPtr, "Tail pointer should be less than head pointer")
 

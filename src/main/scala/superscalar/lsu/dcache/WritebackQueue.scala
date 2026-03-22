@@ -35,7 +35,7 @@ class WritebackEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) ex
     val mem_release = Decoupled(new Bundle {
       val paddr = UInt(PAddrBits.W)         // 行基地址
       val data  = UInt(params.wordBits.W)   // 单个 64-bit beat
-      val cmd   = UInt(2.W)                 // 0: Release, 1: ProbeAck
+      val cmd   = UInt(3.W)                 // 0: Release, 1: ProbeAck
       val param = UInt(3.W)
       val last  = Bool()                   // 是否为最后一个 beat
       val first = Bool()                  // 是否为第一个 beat
@@ -103,6 +103,8 @@ class WritebackEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) ex
   io.mem_release.bits.first := beat_oh(0) 
   io.mem_release.bits.last  := (PopCount(remain) === 1.U)
 
+  dontTouch(io.mem_release)
+
 
   when (state === s_release_req && io.mem_release.fire) {
     remain := (remain.zip(beat_oh).map(x => x._1 && !x._2))
@@ -155,7 +157,7 @@ class WritebackQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) ex
     val mem_release = Decoupled(new Bundle {
       val paddr = UInt(PAddrBits.W)
       val data =  UInt(params.wordBits.W)
-      val cmd = UInt(2.W)
+      val cmd = UInt(3.W)
       val param = UInt(3.W)
       val last = Bool()
       val first = Bool()                  // 是否为第一个 beat
@@ -193,11 +195,11 @@ class WritebackQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) ex
   for (i <- 0 until nWBQEntries) {
     entries(i).io.req.valid := io.req.valid && has_free && (free_idx === i.U)
     entries(i).io.req.bits  := io.req.bits
-    entries(i).io.flush     := io.flush
+    entries(i).io.flush     := false.B
   }
 
   when (io.req.fire) {
-    printf(p"[WritebackQueue] Allocated entry[$free_idx], cmd=${io.req.bits.cmd}\n")
+    // printf(p"[WritebackQueue] Allocated entry[$free_idx], cmd=${io.req.bits.cmd}\n")
   }
 
   // ========== Release/ProbeAck 发送仲裁 ==========
@@ -213,7 +215,7 @@ class WritebackQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) ex
   val ackQ = Module(new Queue(UInt(log2Ceil(nWBQEntries).W), nWBQEntries))
 
   // 只有 Release（cmd=0）需要等待 Ack
-  ackQ.io.enq.valid := entries.map(_.io.mem_release.bits.first).reduce(_|_) && (io.mem_release.bits.cmd === 0.U) 
+  ackQ.io.enq.valid := entries.map(_.io.mem_release.bits.first).reduce(_|_) && (io.mem_release.bits.is_release) 
   ackQ.io.enq.bits  := release_arb.io.chosen
 
 
@@ -228,7 +230,7 @@ class WritebackQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) ex
   when (io.mem_grant.fire && ackQ.io.deq.valid) {
     val idx = ackQ.io.deq.bits
     ackVec(idx) := true.B
-    printf(p"[WritebackQueue] Entry[$idx] received ReleaseAck\n")
+    // printf(p"[WritebackQueue] Entry[$idx] received ReleaseAck\n")
   }
 
   for (i <- 0 until nWBQEntries) {

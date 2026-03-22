@@ -141,7 +141,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   // Secondary Miss: 可以在特定状态下合并
   val can_merge = valid && (
     (state === MissEntryState.s_send_acquire && cmd === 0.U) ||
-    (state === MissEntryState.s_wait_grant && !grant_first_seen)
+    (state === MissEntryState.s_wait_grant && !grant_first_seen) 
   )
   
   io.secondary_ready := can_merge
@@ -297,7 +297,8 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
 
   io.refill_data := refill_data.asTypeOf(io.refill_data)
   // 当 entry 有效且已完成一整行 refill 时，对外报告 ready
-  io.refill_ready := valid && io.mem_grant.bits.is_last
+  // io.refill_ready := valid && io.mem_grant.bits.is_last
+  io.refill_ready := valid && (state === MissEntryState.s_wait_refill_resp || state === MissEntryState.s_send_refill_req)
 
   // ========== 内存接口输出 ==========
   io.mem_acquire.valid := valid && state === MissEntryState.s_send_acquire

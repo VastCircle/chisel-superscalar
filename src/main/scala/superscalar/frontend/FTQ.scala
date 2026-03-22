@@ -484,6 +484,10 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   ftq_pc_mem.io.wen(0) := io.fromBpu.fire 
   ftq_pc_mem.io.waddr(0) := bpuPtr.value
   ftq_pc_mem.io.wdata(0) :=  frombpu_pc_entry
+
+  when (io.fromBpu.fire) {
+    commitqueue(bpuPtr.value) := 0.U.asTypeOf(commitqueue(bpuPtr.value))
+  }
   
 
   
@@ -634,14 +638,14 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
 
 
   when (s0_backend_redirect) {
-    ifuPtr := backend_redirect.bits.ftqPtr + 1.U
+    ifuPtr := Mux(backend_redirect.bits.flushItself,backend_redirect.bits.ftqPtr, backend_redirect.bits.ftqPtr + 1.U)
   }.elsewhen(io.toIfu.req.fire) {
     ifuPtr := ifuPtr + 1.U
   }
 
 
   when (s0_backend_redirect) {
-    bpuPtr := backend_redirect.bits.ftqPtr + 1.U
+    bpuPtr := Mux(backend_redirect.bits.flushItself,backend_redirect.bits.ftqPtr, backend_redirect.bits.ftqPtr + 1.U)
   }.elsewhen(io.fromBpu.fire) {
     bpuPtr := bpuPtr + 1.U
   }

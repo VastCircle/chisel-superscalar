@@ -33,6 +33,8 @@ class RedirectBundle(implicit p: Parameters) extends SSBundle {
   val ldqPtr = new lqPtr
   val stqPtr = new stqPtr
 
+  val flushItself = Bool()
+
 
 
 }

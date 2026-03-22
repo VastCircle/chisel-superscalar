@@ -167,7 +167,7 @@ class MicroOp(implicit p: Parameters) extends SSBundle
   // val is_unique        = Bool()                      // only allow this instruction in the pipeline, wait for STQ to
   //                                                    // drain, clear fetcha fter it (tell ROB to un-ready until empty)
   // val flush_on_commit  = Bool()                      // some instructions need to flush the pipeline behind them
-  // val csr_cmd          = UInt(freechips.rocketchip.rocket.CSR.SZ.W)
+  val csr_cmd          = UInt(freechips.rocketchip.rocket.CSR.SZ.W)
 
 
   // // Predication

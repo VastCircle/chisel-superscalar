@@ -10,6 +10,7 @@ import superscalar.backend.BackendBundles._
 import superscalar.lsu.dcache._
 import bus.simplebus._
 import superscalar._
+import superscalar.backend.rob._
 
 
 /**
@@ -40,6 +41,8 @@ class LoadQueueEntry(implicit p: Parameters) extends SSBundle {
   val data = Valid(UInt(ssParams.xlen.W))                      // Load 数据
 
   val mshr_id = UInt(log2Ceil(dcacheParams.nMSHRs).W)
+  val replay_case = UInt(2.W)
+  val replay_stq_idx = UInt(log2Ceil(backendParams.storeQueueSize).W)
   
   // RAW 违例检测
   val raw_check_valid = Bool()                          // 是否需要 RAW 检查
@@ -91,15 +94,16 @@ class StoreForwardIO(implicit p: Parameters) extends SSBundle {
     val vaddr = UInt(ssParams.vaddrBitsExtended.W)
     val paddr = UInt(PAddrBits.W)
     val size = UInt(2.W)
-    val lqIdx = UInt(log2Ceil(backendParams.loadQueueSize).W)
+    val stqIdx = new stqPtr
   }))
   
   // (StoreQueue/SBuffer) -> LoadUnit
   val resp = Decoupled(new Bundle {
     val hit = Bool()
-    val data_ready = Bool()      // Store 数据是否已就绪
+    val data_ready = Vec(ssParams.xlen/8, Bool())      // Store 数据是否已就绪
     val data = UInt(ssParams.xlen.W)
     val mask = UInt((ssParams.xlen/8).W)
+    val stq_idx = UInt(log2Ceil(backendParams.storeQueueSize).W)
   })
 
 }
@@ -119,12 +123,17 @@ class LoadQueueRAWCheckIO(implicit p: Parameters) extends SSBundle {
   val check = new Bundle {
     val valid = Input(Bool())
     val bits = Input(new Bundle {
-      val sqIdx = UInt(log2Ceil(backendParams.storeQueueSize).W)
+      val sqIdx = new stqPtr
       val paddr = UInt(PAddrBits.W)
+      val mask  = UInt((ssParams.xlen/8).W)       // 字节掩码（8bit）
     })
     val resp = Output(new Bundle {
       val violation = Bool()
-      val lqIdx = UInt(log2Ceil(backendParams.loadQueueSize).W)
+      val ldIdx = new lqPtr
+      val stIdx = new stqPtr
+      val robPtr = new RobPtr
+      val ftqPtr = new superscalar.frontend.FtqPtr
+      val pc = UInt(ssParams.vaddrBitsExtended.W)
     })
   }
 }
@@ -153,6 +162,8 @@ class LoadQueueUpdateReq(implicit p: Parameters) extends SSBundle {
   val need_replay = Bool()
   val success = Bool()
   val mshr_id = UInt(log2Ceil(DcacheParams.nMSHRs).W)
+  val replay_case = UInt(4.W)
+  val stq_idx = UInt(log2Ceil(backendParams.storeQueueSize).W)
 }
 
 /**
@@ -257,21 +268,25 @@ class TLBReq(implicit p: Parameters) extends SSBundle {
  * 
  */
 class DCacheLoadIO(params:NonBlockingDCacheParams)(implicit p: Parameters) extends SSBundle {
-  // Stage 0: Tag access
-  val s0_valid = Output(Bool())
-  val s0_vaddr = Output(UInt(ssParams.vaddrBitsExtended.W))
-  
-  // Stage 1: Data access
-  val s1_paddr = Output(UInt(PAddrBits.W))
-  val s1_kill = Output(Bool())
-  
 
-  val s2_kill = Output(Bool())
-  // Stage 2: Response
-  val s2_hit = Input(Bool())
-  val s2_data = Input(UInt(ssParams.xlen.W))
-  val s2_miss = Input(Bool())
-  val s2_mshr_id = Input(UInt(log2Ceil(params.nMSHRs).W))
+  val toDcache = new Bundle {
+    val s0_valid = Output(Bool())
+    val s0_vaddr = Output(UInt(ssParams.vaddrBitsExtended.W))
+    val s1_paddr = Output(UInt(PAddrBits.W))
+    val s1_kill = Output(Bool())
+    val s2_kill = Output(Bool())
+
+  }
+
+  val fromDcache = new Bundle {
+    val s2_hit = Input(Bool())
+    val s2_data = Input(UInt(ssParams.xlen.W))
+    val s2_miss = Input(Bool())
+    val s2_mshr_id = Input(UInt(log2Ceil(params.nMSHRs).W))
+    val s2_replay = Input(Bool())
+  }
+
+
 }
 
 /**
@@ -376,6 +391,10 @@ class LoadQueueIO(implicit p: Parameters) extends SSBundle {
 
   val redirect = Flipped(Valid(new RedirectBundle))
 
+  val fromStoreQueue = new Bundle {
+    val data_ready = Input(Vec(backendParams.storeQueueSize, Bool()))
+  }
+
 
 }
 
@@ -406,6 +425,10 @@ class StoreQueueIO(implicit p: Parameters) extends SSBundle {
   val sbuffer = Decoupled(new SBufferEnqReq)
 
   val redirect = Flipped(Valid(new RedirectBundle))
+
+  val toLoadQueue = new Bundle {
+               val data_ready = Vec(backendParams.storeQueueSize, Bool())
+  }
   
 }
 
@@ -438,7 +461,7 @@ class LSUIO(implicit p: Parameters) extends SSBundle {
   
   // ========== Control Signals ==========
   val redirect = Flipped(Valid(new RedirectBundle))
-  val lsu_redirect = Output(Valid(new RedirectBundle))
+  val lsu_redirect = Output(Vec(backendParams.numStorePipe, Valid(new RedirectBundle)))
 
   
   // ========== External Interfaces ==========

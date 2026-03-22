@@ -104,6 +104,7 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   import cacheConfig._
 
   def row(addr: UInt) = addr(untagBits-1, offsetBits-log2Ceil(refillCycles))
+  def refillrow(addr: UInt) = addr(offsetBits - 1, offsetBits-log2Ceil(refillCycles))
 
   // 流水线准备好接收数据了
   val s0_valid = WireInit(false.B)
@@ -307,7 +308,7 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   val dataArray = SyncReadMem(ramDepth, Vec(numWays, UInt(wordBits.W)))
     
 
-  val refill_row = row(refill_vaddr)  // 真正需要的行
+  val refill_row = refillrow(refill_vaddr)  // 真正需要的行
 
 
   val s0_ren = s0_fire // 握手的时候读取
@@ -373,14 +374,17 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   // io.toIfu.icacheResp.bits.data := Mux(s2_hit && !(s2_refill_match_s0 || s2_refill_match_s1), s2_way_mux, 
   //                                  Mux(s2_refill_match_s0,s0_refill_bypass_data,
   //                                  Mux(s2_refill_match_s1,s1_refill_bypass_data,refill_data)))
-  val s2_refill_row = row(s2_vaddr)
+  val s2_refill_row = refillrow(s2_vaddr)
 
   io.toIfu.icacheResp.bits.data := Mux(s2_hit && !(s2_refill_match_s0 || s2_refill_match_s1), s2_way_mux, 
-                                   refill_buffer(s2_refill_row))
+                                   Mux(s2_refill_row === 7.U, io.mem.resp.bits.data,
+                                   refill_buffer(s2_refill_row)))
 
 
   dontTouch(s2_refill_match_s0)
   dontTouch(s2_refill_match_s1)
+
+  dontTouch(s2_refill_row)
 
 
   io.toIfu.icacheResp.bits.ae := false.B

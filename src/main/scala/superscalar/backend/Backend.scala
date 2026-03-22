@@ -73,6 +73,7 @@ class Backend(implicit p: Parameters) extends SSModule {
   val aluUnits = Seq.fill(backendParams.numAluExu)(Module(new AluUnit))
   val bruUnits = Seq.fill(backendParams.numBruExu)(Module(new BruUnit))
   val aguUnits = Seq.fill(backendParams.numLsuExu)(Module(new AguUnit))  // 使用 numLsuExu
+  val csrUnits = Seq.fill(backendParams.numCsrExu)(Module(new CsrUnit))
 
   val csrFile = Module(new CSRFile)
 
@@ -87,7 +88,7 @@ class Backend(implicit p: Parameters) extends SSModule {
   val robWbReqs = Wire(Vec(ssParams.writebackWidth, Valid(new ExuOutBundle)))
 
   // 检测是否有分支预测错误
-  val redirects = WireInit(VecInit(Seq.fill(backendParams.numBruExu)(0.U.asTypeOf(Valid(new RedirectBundle())))))
+  val redirects = WireInit(VecInit(Seq.fill(backendParams.numBruExu + backendParams.numStorePipe)(0.U.asTypeOf(Valid(new RedirectBundle())))))
 
 
   // 扫描所有写回数据，找到分支预测错误
@@ -95,6 +96,11 @@ class Backend(implicit p: Parameters) extends SSModule {
   for (w <- 0 until backendParams.numBruExu) {
     redirects(w).valid := bruUnits(w).io.writeBack.bits.redirect.valid
     redirects(w).bits := bruUnits(w).io.writeBack.bits.redirect.bits
+  }
+
+  for (w <- 0 until backendParams.numStorePipe) {
+    redirects(backendParams.numBruExu + w).valid := lsuModule.io.lsu_redirect(w).valid
+    redirects(backendParams.numBruExu + w).bits := lsuModule.io.lsu_redirect(w).bits
   }
 
   // 找到最早的分支预测错误（rob_idx 最小的，即最老的）
@@ -108,7 +114,8 @@ class Backend(implicit p: Parameters) extends SSModule {
 
   io.dmem <> lsuModule.io.dmem
 
-  lsuModule.io.redirect <> oldest_redirect
+  lsuModule.io.redirect <> RegNext(oldest_redirect)
+
 
   // 连接前端到译码
   // 这里不用插入寄存器，因为已经有队列插在里面了
@@ -231,8 +238,8 @@ class Backend(implicit p: Parameters) extends SSModule {
     issueQueuePortIdx: Int,
     oldestRedirect: ValidIO[RedirectBundle]
   ): Unit = {
-    val flush0 = oldestRedirect.valid && oldestRedirect.bits.robPtr < dataPathPort.bits.uop.rob_ptr
-    val flush1 = oldestRedirect.valid && oldestRedirect.bits.robPtr < exuReqIO.bits.uop.rob_ptr
+    val flush0 = dataPathPort.bits.uop.rob_ptr.needFlush(oldestRedirect)
+    val flush1 = exuReqIO.bits.uop.rob_ptr.needFlush(oldestRedirect)
 
     val fire0 = dataPathPort.fire && !flush0
     val fire1 = dataPathPort.ready && !flush1
@@ -275,6 +282,20 @@ class Backend(implicit p: Parameters) extends SSModule {
       exuReqIO = bruUnits(i).io.req,
       exuFuTypeIO = bruUnits(i).io.fu_type,
       // exuFlushIO = bruUnits(i).io.flush,
+      dataPathPort = dataPath.io.toExeUnits(intIqIdx)(portIdx),
+      issueQueueIdx = intIqIdx,
+      issueQueuePortIdx = portIdx,
+      oldestRedirect = oldest_redirect
+    )
+  }
+
+  // CSR 执行单元连接 - 复用 INT 队列的额外端口
+  val csrPortOffset = bruPortOffset + backendParams.numBruExu
+  for (i <- 0 until backendParams.numCsrExu) {
+    val portIdx = csrPortOffset + i
+    connectExeUnit(
+      exuReqIO = csrUnits(i).io.req,
+      exuFuTypeIO = csrUnits(i).io.fu_type,
       dataPathPort = dataPath.io.toExeUnits(intIqIdx)(portIdx),
       issueQueueIdx = intIqIdx,
       issueQueuePortIdx = portIdx,
@@ -342,21 +363,29 @@ class Backend(implicit p: Parameters) extends SSModule {
     }
   }
   
+  // CSR 写回到 DataPath
+  val csrOffset = lsuLoadOffset + backendParams.numLsuExu
+  for (i <- 0 until backendParams.numCsrExu) {
+    writeBackReqs(csrOffset + i).valid := csrUnits(i).io.writeBack.valid && csrUnits(i).io.writeBack.bits.uop.dst_rtype =/= RT_X
+    writeBackReqs(csrOffset + i).bits.pdest := csrUnits(i).io.writeBack.bits.uop.pdst
+    writeBackReqs(csrOffset + i).bits.data := csrUnits(i).io.writeBack.bits.data
+    writeBackReqs(csrOffset + i).bits.debug_pc := csrUnits(i).io.writeBack.bits.debug_pc
+    writeBackReqs(csrOffset + i).bits.rob_ptr := csrUnits(i).io.writeBack.bits.robPtr
+  }
+  
   // 连接写回到 DataPath
   dataPath.io.writeBack <> writeBackReqs
 
   // ========== 8. CSR 文件 (CSRFile) ==========
   
-  // CSR read ports - currently not connected to decode/execute
-  // TODO: Connect when CSR instructions are implemented
-  csrFile.io.read(0).addr := 0.U
-  csrFile.io.read(1).addr := 0.U
-  
-  // CSR write port - currently not connected
-  // TODO: Connect when CSR instructions are implemented
-  csrFile.io.write.valid := false.B
-  csrFile.io.write.bits.addr := 0.U
-  csrFile.io.write.bits.data := 0.U
+  // CSR read/write 连接到 CSRUnit（使用 read(0) 端口）
+  // 目前只支持单个 CSRUnit
+  csrFile.io.read(0).addr := csrUnits.head.io.csrRead.addr
+  csrUnits.head.io.csrRead.data := csrFile.io.read(0).data
+
+  csrFile.io.write.valid := csrUnits.head.io.csrWrite.valid
+  csrFile.io.write.bits.addr := csrUnits.head.io.csrWrite.bits.addr
+  csrFile.io.write.bits.data := csrUnits.head.io.csrWrite.bits.data
   
   // Trap handling - currently not connected
   // TODO: Connect when exception/interrupt handling is implemented
@@ -380,18 +409,18 @@ class Backend(implicit p: Parameters) extends SSModule {
   rob.io.fromDispatch <> dispatch.io.toRob
 
   rob.io.toDispatch <> dispatch.io.fromRob
+  rename.io.fromRob.can_alloc := rob.io.toDispatch.can_alloc 
   
-  // Connect architectural register map from rename to ROB
   rob.io.archRegMap := rename.io.archRegMap
 
   rob.io.redirect <> oldest_redirect
+
+  // TODO: 目前有快照就是选择快照，没快照就是选择deqptr
+  rob.io.snapshot_resp <> rename.io.snapshot_resp
   
-  // Connect ROB to DataPath for reading architectural register state
-  // DataPath will handle the register file reads
   dataPath.io.archRegRead <> rob.io.archRegRead
   
-  // Connect commit signal to CSRFile for Difftest export
-  val anyCommit = rob.io.commit.map(_.valid).reduce(_ || _)
+  val anyCommit = rob.io.commit.map(i => i.valid && !i.is_walk).reduce(_ || _)
   csrFile.io.commitValid := anyCommit
   
   // 连接执行单元到 ROB（用于标记指令完成）
@@ -407,20 +436,29 @@ class Backend(implicit p: Parameters) extends SSModule {
   // ALU 写回到 ROB
   for (i <- 0 until backendParams.numAluExu) {
     robWbReqs(i) <> aluUnits(i).io.writeBack
-
-  }
-
-  for (i <- 0 until  backendParams.numBruExu) {
-      val wb_idx = i + backendParams.numAluExu
-      robWbReqs(wb_idx) <> bruUnits(i).io.writeBack
   }
   
-  // ========== Task 9: LSU 写回到 ROB ==========
+  // BRU 写回到 ROB
+  for (i <- 0 until backendParams.numBruExu) {
+    val wb_idx = i + backendParams.numAluExu
+    robWbReqs(wb_idx) <> bruUnits(i).io.writeBack
+  }
+  
+  // LSU Load 写回到 ROB
   val lsuLoadWbOffset = backendParams.numAluExu + backendParams.numBruExu 
   for (i <- 0 until backendParams.numLsuExu) {
-    if (lsuLoadWbOffset + i < ssParams.writebackWidth) {
-      val wb_idx = lsuLoadWbOffset + i
+    val wb_idx = lsuLoadWbOffset + i
+    if (wb_idx < ssParams.writebackWidth) {
       robWbReqs(wb_idx) <> lsuModule.io.writeBack(i)
+    }
+  }
+  
+  // CSR 写回到 ROB（如果还有剩余写回端口）
+  val csrRobWbOffset = lsuLoadWbOffset + backendParams.numLsuExu
+  for (i <- 0 until backendParams.numCsrExu) {
+    val wb_idx = csrRobWbOffset + i
+    if (wb_idx < ssParams.writebackWidth) {
+      robWbReqs(wb_idx) <> csrUnits(i).io.writeBack
     }
   }
 
@@ -438,10 +476,12 @@ class Backend(implicit p: Parameters) extends SSModule {
     rename.io.commit(i).bits.pdst := rob.io.commit(i).pdest
     rename.io.commit(i).bits.is_branch := rob.io.commit(i).is_br
     rename.io.commit(i).bits.rfWen := rob.io.commit(i).rfWen
+    rename.io.commit(i).bits.is_walk := rob.io.commit(i).is_walk
   }
   
   // ========== Task 9: ROB 提交信号连接到 LSU ==========
   lsuModule.io.commit <> rob.io.commit
+  lsuModule.io.commit.zip(rob.io.commit).map{case (a,b) => a.valid := b.valid && !b.is_walk}
 
   // ========== 11. 控制信号连接 ==========
   // flush 信号
@@ -468,21 +508,12 @@ class Backend(implicit p: Parameters) extends SSModule {
 
   io.toFrontend.redirect <> oldest_redirect
 
-  // io.toFrontend.redirect.bits.target := Mux(rob.io.flush,
-  //   rob.io.redirect.bits.target,
-  //   lsuModule.io.redirect.bits.target)  // TODO: 连接 LSU 重定向目标
-  // io.toFrontend.redirect.bits.mispredict := true.B
-  // io.toFrontend.redirect.bits.taken := true.B  // TODO: 从写回数据中获取实际跳转方向
-  // io.toFrontend.redirect.bits.cfi_type := CFI_BR
-  // io.toFrontend.redirect.bits.uop := DontCare
-  // io.toFrontend.redirect.bits.cfi_idx := Mux(rob.io.flush,
-  //   rob.io.redirect.bits.target,  // 从 ROB 输出中获取
-  //   0.U)
-
-
-  // BUG: 先不管
   // 一个ftq 块会包含多条指令，需要等那些指令都提交了之后才能够把ftq块清除
   io.toFrontend.commit <> rob.io.commit
+
+for (i <- 0 until ssParams.commitWidth) {
+  io.toFrontend.commit(i).valid := rob.io.commit(i).valid && !rob.io.commit(i).is_walk
+}
 
   dontTouch(lsuModule.io.dmem)
 

@@ -251,7 +251,7 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
 
     val entryRobIdx = entry.uop.rob_ptr
     dontTouch(entryRobIdx)
-    val isYounger = isAfter(entryRobIdx, io.redirect.bits.robPtr) // rob_idx 更大表示更年轻
+    val isYounger = entryRobIdx.needFlush(io.redirect) // rob_idx 更大表示更年轻
     when(io.redirect.valid && isYounger) {
       // 判断当前条目的 rob_idx 是否比分支指令年轻
         entry_next_enq(idx).valid := false.B

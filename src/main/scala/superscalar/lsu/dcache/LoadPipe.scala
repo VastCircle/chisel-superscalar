@@ -10,8 +10,8 @@ import superscalar.lsu._
  * LoadPipe - Load 访存流水线
  * 
  * 4 级流水线处理 Load 请求：
- * - Stage 0: 接收虚拟地址，读取 tag 和 meta
- * - Stage 1: 接收物理地址，进行 tag 比较，读取 data
+ * - Stage 0: 接收虚拟地址，发起 tag（SyncReadMem）与 meta（req）读，set = vaddr 索引
+ * - Stage 1: 接收物理地址，使用 tag/meta 的 S1 返回结果比较，命中则读 data
  * - Stage 2: 获得 data 结果，如果 miss 则向 MissQueue 发送请求，返回响应
  * - Stage 3: 更新替换算法状态
  * 
@@ -39,16 +39,13 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
       val resp = Input(UInt(params.wordBits.W))
     }
     
-    // Valid bit 数组查询
-    val validArray_check = new Bundle {
-      val set = Output(UInt(params.indexBits.W))
-      val resp = Input(Vec(params.nWays, Bool()))
-    }
-    
-    // Meta 数组读接口
+    // Meta 数组读：S0 req.valid + req.bits(set)，S1 用 resp（与 tag 一拍对齐）
     val metaArray_read = new Bundle {
-      val set = Output(UInt(params.indexBits.W))
-      val meta = Input(Vec(params.nWays, UInt(2.W)))
+      val req = Output(new Bundle {
+        val valid = Bool()
+        val bits = UInt(params.indexBits.W)
+      })
+      val resp = Input(Vec(params.nWays, UInt(2.W)))
     }
     
     // PLRU 更新接口
@@ -110,17 +107,20 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   dontTouch(s2_ready)
   
   // ========== Stage 0: Tag Access ==========
-  s0_valid := io.req.s0_valid
+  s0_valid := io.req.toDcache.s0_valid
   s0_fire := s0_valid && s1_ready  
   s0_ready := s1_ready 
 
   
-  val s0_vaddr = io.req.s0_vaddr
+  val s0_vaddr = io.req.toDcache.s0_vaddr
   val s0_idx = s0_vaddr(untagBits-1, offsetBits)
   
   // 读取 tag 数组
   io.tagArray_read.req.valid := s0_fire
   io.tagArray_read.req.bits := s0_idx
+
+  io.metaArray_read.req.valid := s0_fire
+  io.metaArray_read.req.bits := s0_idx
   
   // ========== Stage 1: Tag Compare and Data Access ==========
   // 这里不加flush 因为可以直接控制req.valid的
@@ -128,16 +128,16 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
     s1_valid := true.B
   } .elsewhen (s1_fire) {
     s1_valid := false.B
-  } .elsewhen (io.req.s1_kill) {
+  } .elsewhen (io.req.toDcache.s1_kill) {
     s1_valid := false.B
   }
   
-  s1_fire := s1_valid && s2_ready && !io.req.s1_kill
-  s1_ready := s1_fire || !s1_valid || io.req.s1_kill
+  s1_fire := s1_valid && s2_ready && !io.req.toDcache.s1_kill
+  s1_ready := s1_fire || !s1_valid || io.req.toDcache.s1_kill
   
   val s1_vaddr = RegEnable(s0_vaddr, 0.U.asTypeOf(s0_vaddr), s0_fire)
-  val s1_paddr = io.req.s1_paddr
-  val s1_kill = io.req.s1_kill
+  val s1_paddr = io.req.toDcache.s1_paddr
+  val s1_kill = io.req.toDcache.s1_kill
   
   val s1_idx = s1_paddr(untagBits-1, offsetBits)
   val s1_tag = s1_paddr(PAddrBits-1, untagBits)
@@ -147,9 +147,9 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s1_tag_rdata = io.tagArray_read.resp
   val s1_tag_hit = Wire(Vec(nWays, Bool()))
 
-  io.validArray_check.set := s1_idx
+  // 行有效由 meta 表示：2'b00 为 invalid；resp 对应 S0 对 s0_idx 的读，与 tag_rdata 同拍
   for (i <- 0 until nWays) {
-    s1_tag_hit(i) := io.validArray_check.resp(i) && s1_tag_rdata(i) === s1_tag && !s1_kill
+    s1_tag_hit(i) := (io.metaArray_read.resp(i) =/= 0.U(2.W)) && s1_tag_rdata(i) === s1_tag && !s1_kill
   }
   
   val s1_hit = s1_tag_hit.reduce(_||_)
@@ -166,12 +166,11 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
     s2_valid := true.B
   } .elsewhen (s2_fire) {
     s2_valid := false.B
-  } .elsewhen (io.req.s2_kill) {
+  } .elsewhen (io.req.toDcache.s2_kill) {
     s2_valid := false.B
   }
 
-  s2_fire := s2_valid && !io.req.s2_kill
-  s2_ready := true.B  // s2 总是 ready
+  s2_fire := s2_valid && !io.req.toDcache.s2_kill
   
   val s2_hit = RegEnable(s1_hit, false.B, s1_fire)
   val s2_paddr = RegEnable(s1_paddr, 0.U, s1_fire)
@@ -192,16 +191,19 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s2_data = Mux(s2_mshr_hit, io.mshr_forward.resp_data, s2_cache_data)
   
   // Load 响应
-  io.req.s2_hit := s2_final_hit
-  io.req.s2_miss := s2_valid && !s2_final_hit
-  io.req.s2_data := s2_data
-  io.req.s2_mshr_id := io.mshr_id
+  io.req.fromDcache.s2_hit := s2_final_hit
+  io.req.fromDcache.s2_miss := s2_valid && !s2_final_hit
+  io.req.fromDcache.s2_data := s2_data
+  io.req.fromDcache.s2_mshr_id := io.mshr_id
+  io.req.fromDcache.s2_replay := s2_fire && !s2_hit && !s2_mshr_hit && !io.mshr_alloc.ready
   
   // Miss 处理：向 MissQueue 分配 MSHR
   // 只有在 cache miss 且 MSHR 也 miss 时才分配新的 MSHR
   io.mshr_alloc.valid := s2_fire && !s2_hit && !s2_mshr_hit 
   io.mshr_alloc.bits.paddr := s2_paddr
   io.mshr_alloc.bits.vaddr := s2_vaddr
+
+  s2_ready := true.B  // s2 总是 ready
 
   
   // // ========== Stage 3: Update Replacement ==========
@@ -237,9 +239,6 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
     // printf(p"[LoadPipe] Miss: paddr=0x${Hexadecimal(s2_paddr)}\n")
   }
 
-  // 先不关注meta
-  io.metaArray_read <> DontCare
-  
   // ========== 断言 ==========
   // 确保最多只有一路命中
   assert(PopCount(s1_tag_hit) <= 1.U || !s1_valid, "Multiple ways hit in LoadPipe")

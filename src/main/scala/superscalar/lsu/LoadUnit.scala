@@ -9,6 +9,7 @@ import superscalar.backend.exu.{MemoryRequest}
 import superscalar.backend.BackendBundles.ExuOutBundle
 import superscalar.lsu.dcache._
 import superscalar._
+import utility._
 
 /**
  * LoadUnit - Load 指令执行单元
@@ -42,16 +43,16 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
     // LoadQueue 接口
     val lq = new Bundle {
       val update = Decoupled(new LoadQueueUpdateReq)
-      val raw_check = new Bundle {
-        val valid = Output(Bool())
-        val bits = Output(new Bundle {
-          val lqIdx = UInt(log2Ceil(ssParams.loadQueueSize).W)
-          val paddr = UInt(PAddrBits.W)
-        })
-        val resp = Input(new Bundle {
-          val violation = Bool()
-        })
-      }
+      // val raw_check = new Bundle {
+      //   val valid = Output(Bool())
+      //   val bits = Output(new Bundle {
+      //     val lqIdx = UInt(log2Ceil(ssParams.loadQueueSize).W)
+      //     val paddr = UInt(PAddrBits.W)
+      //   })
+      //   val resp = Input(new Bundle {
+      //     val violation = Bool()
+      //   })
+      // }
     }
     
     // 控制信号
@@ -108,7 +109,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   
   val s0_req = Mux(io.replay.valid, s0_replay_req, io.memReq.bits)
 
-  s0_flush := io.redirect.valid && s0_req.uop.rob_ptr > io.redirect.bits.robPtr
+  s0_flush := s0_req.uop.rob_ptr.needFlush(io.redirect)
   
   // 地址对齐检查
   val s0_misaligned = MuxLookup(s0_req.uop.mem_size, false.B)(Seq(
@@ -130,8 +131,8 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.replay.ready := s0_ready && !s0_flush
   
   // DCache tag 访问
-  io.dcache.s0_valid := s0_fire && !s0_misalign_exception
-  io.dcache.s0_vaddr := s0_req.addr
+  io.dcache.toDcache.s0_valid := s0_fire && !s0_misalign_exception
+  io.dcache.toDcache.s0_vaddr := s0_req.addr
 
   // BUG: 先不管 tlb
   io.tlb <> DontCare
@@ -147,11 +148,10 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s1_req = RegEnable(s0_req, s0_fire)
   val s1_misalign_exception = RegEnable(s0_misalign_exception, s0_fire)
 
-  s1_flush := io.redirect.valid && s1_req.uop.rob_ptr > io.redirect.bits.robPtr
+  s1_flush := s1_req.uop.rob_ptr.needFlush(io.redirect)
   
   // ========== Stage 1: DCache Data Access and Store Forwarding ==========
   
-  // 接收 TLB 响应（简化：直接使用物理地址）
   val s1_paddr = s1_req.addr
   val s1_tlb_miss = false.B
   val s1_tlb_exception = false.B
@@ -164,8 +164,8 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   )
   
   // DCache data 访问
-  io.dcache.s1_paddr := s1_paddr
-  io.dcache.s1_kill := s1_tlb_miss || s1_has_exception || s1_flush
+  io.dcache.toDcache.s1_paddr := s1_paddr
+  io.dcache.toDcache.s1_kill := s1_tlb_miss || s1_has_exception || s1_flush
   
   // Store 前递查询
 
@@ -173,7 +173,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.storeForward.req.bits.vaddr := s1_req.addr
   io.storeForward.req.bits.paddr := s1_paddr
   io.storeForward.req.bits.size := s1_req.uop.mem_size
-  io.storeForward.req.bits.lqIdx := s1_req.uop.ldq_ptr.value
+  io.storeForward.req.bits.stqIdx := s1_req.uop.stq_ptr
   // 本设计中前递响应为 1-cycle latency（StoreQueue / SBuffer 内部打拍），LoadUnit 总是 ready
   io.storeForward.resp.ready := true.B
 
@@ -192,29 +192,29 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s2_has_exception = RegEnable(s1_has_exception, s1_fire)
   val s2_exception_cause = RegEnable(s1_exception_cause, s1_fire)
 
-  val s2_forward_valid = io.storeForward.resp.valid
-  val s2_forward_data_ready = io.storeForward.resp.bits.data_ready
-  val s2_forward_data = io.storeForward.resp.bits.data
-  val s2_forward_mask = io.storeForward.resp.bits.mask
+  val s2_forward_valid = DataHoldBypass(io.storeForward.resp.valid,RegNext(s1_fire))
+  val s2_forward_data_ready = DataHoldBypass(io.storeForward.resp.bits.data_ready,RegNext(s1_fire))
+  val s2_forward_data = DataHoldBypass(io.storeForward.resp.bits.data,RegNext(s1_fire))
+  val s2_forward_mask = DataHoldBypass(io.storeForward.resp.bits.mask,RegNext(s1_fire))
   val s2_forward_hit = s2_forward_valid && io.storeForward.resp.bits.hit
 
-  s2_flush := io.redirect.valid && s2_req.uop.rob_ptr > io.redirect.bits.robPtr
+  s2_flush := s2_req.uop.rob_ptr.needFlush(io.redirect)
   
   // ========== Stage 2: RAW Check and Replay Decision ==========
   
   // 接收 DCache 响应
-  val s2_dcache_hit = io.dcache.s2_hit
-  val s2_dcache_miss = io.dcache.s2_miss
-  val s2_dcache_data = io.dcache.s2_data
-  val s2_mshr_id     = io.dcache.s2_mshr_id
+  val s2_dcache_hit = io.dcache.fromDcache.s2_hit
+  val s2_dcache_miss = io.dcache.fromDcache.s2_miss
+  val s2_dcache_data = io.dcache.fromDcache.s2_data
+  val s2_mshr_id     = io.dcache.fromDcache.s2_mshr_id
 
   dontTouch(s2_dcache_data)
   
   // RAW 违例检查
-  io.lq.raw_check.valid := s2_valid && !s2_tlb_miss && !s2_has_exception
-  io.lq.raw_check.bits.lqIdx := s2_req.uop.ldq_ptr.value
-  io.lq.raw_check.bits.paddr := s2_paddr
-  val s2_raw_violation = io.lq.raw_check.resp.violation
+  // io.lq.raw_check.valid := s2_valid && !s2_tlb_miss && !s2_has_exception
+  // io.lq.raw_check.bits.lqIdx := s2_req.uop.ldq_ptr.value
+  // io.lq.raw_check.bits.paddr := s2_paddr
+  // val s2_raw_violation = io.lq.raw_check.resp.violation
   
   // 决定是否需要重发
   // 如果 forward 成功，即使 dcache miss 也可以直接完成，不需要 replay
@@ -235,23 +235,30 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s2_forward_full_coverage = s2_forward_hit && (s2_forward_mask_u8 === s2_expected_mask)
   val s2_forward_partial_coverage = s2_forward_hit && !s2_forward_full_coverage
   
-  val s2_forward_success = s2_forward_hit && s2_forward_data_ready && s2_forward_full_coverage
+  val s2_forward_success = s2_forward_hit && s2_forward_data_ready.asUInt.andR && s2_forward_full_coverage
   val s2_need_replay = !s2_has_exception && (
                        s2_tlb_miss ||
                        (s2_dcache_miss && !s2_forward_success)   // forward 失败时，dcache miss 需要 replay
+                       || (s2_forward_hit && !s2_forward_data_ready.asUInt.andR)
+                       || io.dcache.fromDcache.s2_replay
                        )
 
+  val s2_replay_case = Mux((s2_forward_hit && !s2_forward_data_ready.asUInt.andR),3.U,
+                       Mux(io.dcache.fromDcache.s2_replay,2.U,1.U))
+
+  val s2_stq_idx =  io.storeForward.resp.bits.stq_idx
+
 // 如果 forward 有效且数据就绪，需要根据 mask 合并数据
-  // mask 为 1 的字节使用 forward_data，mask 为 0 的字节使用 dcache_data
-  // 按字节合并数据
   val s2_merged_data = VecInit(Seq.fill(8)(0.U(8.W)))
 
-  s2_merged_data := s2_dcache_data.asTypeOf(s2_merged_data)  // 默认使用 dcache 数据
+  // s2_dcache_data 是按照8字节进行对齐的
+  // forward 是从load 的地址开始计算的
+  val offset = s2_req.addr(2, 0)
+  s2_merged_data := (s2_dcache_data >> (offset << 3)).asTypeOf(s2_merged_data)  // 默认使用 dcache 数据
+
   
   // forward_Hit 代表地址是匹配的，但是有地址不一定有data
-  when (s2_forward_hit && s2_forward_data_ready) {
-    // 逐字节合并：mask 为 1 的字节用 forward_data，mask 为 0 的字节用 dcache_data
-    // 注意：s2_forward_mask_u8 已经根据 load size 限制了范围，所以只会在 load size 范围内有 1
+  when (s2_forward_hit && s2_forward_data_ready.asUInt.andR) {
     for (i <- 0 until 8) {
       when (s2_forward_mask_u8(i)) {
         s2_merged_data(i) := s2_forward_data(8*(i+1)-1, 8*i)
@@ -259,23 +266,20 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
     }
   }
 
-  val s2_data_raw = Mux(s2_forward_data_ready && s2_forward_full_coverage,
+  val s2_data_raw = Mux(s2_forward_data_ready.asUInt.andR && s2_forward_full_coverage,
     s2_forward_data,
     s2_merged_data.asUInt
   )
   
-  // 选择数据源：Store 前递 > DCache
-  // val s2_data_raw = Mux(s2_forward_success,
-  //   s2_forward_data,
-  //   s2_dcache_data
-  // )
 
   dontTouch(s2_need_replay)
   
   // RAW violation会导致flush，不传递到s3
-  val s2_can_proceed = !s2_raw_violation
+  // val s2_can_proceed = !s2_raw_violation
+  // dontTouch(s2_can_proceed)
 
-  io.dcache.s2_kill := s2_raw_violation || s2_flush
+  // io.dcache.toDcache.s2_kill := s2_raw_violation || s2_flush
+  io.dcache.toDcache.s2_kill := s2_flush
   
   // ========== Stage 2 -> Stage 3 流水线寄存器 ==========
 
@@ -285,16 +289,18 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   // 简化：假设writeBack总是ready，主要看LoadQueue
   s3_ready := io.lq.update.ready || !s3_valid || s3_flush
   
-  val s3_req = RegEnable(s2_req, s2_fire && s2_can_proceed)
-  val s3_paddr = RegEnable(s2_paddr, s2_fire && s2_can_proceed)
-  val s3_data_raw = RegEnable(s2_data_raw, s2_fire && s2_can_proceed)
-  val s3_need_replay = RegEnable(s2_need_replay, s2_fire && s2_can_proceed)
-  val s3_has_exception = RegEnable(s2_has_exception, s2_fire && s2_can_proceed)
-  val s3_exception_cause = RegEnable(s2_exception_cause, s2_fire && s2_can_proceed)
-  val s3_dcache_miss = RegEnable(s2_dcache_miss,false.B,s2_fire && s2_can_proceed)
-  val s3_mshr_id = RegEnable(s2_mshr_id,0.U,s2_fire && s2_can_proceed)
+  val s3_req = RegEnable(s2_req, s2_fire )
+  val s3_paddr = RegEnable(s2_paddr, s2_fire )
+  val s3_data_raw = RegEnable(s2_data_raw, s2_fire)
+  val s3_need_replay = RegEnable(s2_need_replay, s2_fire )
+  val s3_has_exception = RegEnable(s2_has_exception, s2_fire )
+  val s3_exception_cause = RegEnable(s2_exception_cause, s2_fire)
+  val s3_dcache_miss = RegEnable(s2_dcache_miss,false.B,s2_fire)
+  val s3_mshr_id = RegEnable(s2_mshr_id,0.U,s2_fire)
+  val s3_replay_case = RegEnable(s2_replay_case,0.U.asTypeOf(s2_replay_case),s2_fire)
+  val s3_stq_idx = RegEnable(s2_stq_idx,0.U.asTypeOf(s2_stq_idx),s2_fire)
 
-  s3_flush := io.redirect.valid && s3_req.uop.rob_ptr > io.redirect.bits.robPtr
+  s3_flush := s3_req.uop.rob_ptr.needFlush(io.redirect)
   
   // ========== Stage 3: Writeback ==========
 
@@ -320,10 +326,9 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.writeBack.bits.exceptionVec := 0.U
   io.writeBack.bits.memAddr := 0.U
 
-
   
   // 更新 LoadQueue（使用Decoupled握手）
-  io.lq.update.valid := s3_valid
+  io.lq.update.valid := s3_fire
   io.lq.update.bits.lqIdx := s3_req.uop.ldq_ptr.value
   io.lq.update.bits.paddr.bits := s3_paddr
   io.lq.update.bits.paddr.valid := true.B // TODO : 目前没有tlb
@@ -332,45 +337,9 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.lq.update.bits.success := !s3_need_replay && !s3_has_exception
   io.lq.update.bits.need_replay := s3_need_replay
   io.lq.update.bits.mshr_id := s3_mshr_id
-  
-  // ========== 调试信息 ==========
-  
-  // when (s0_fire) {
-  //   printf(p"[LoadUnit] s0_fire: vaddr=0x${Hexadecimal(s0_req.addr)}, " +
-  //          p"lqIdx=${s0_req.uop.lqIdx}, from_replay=${io.replay.valid}\n")
-  // }
-  
-  // when (s1_fire) {
-  //   printf(p"[LoadUnit] s1_fire: paddr=0x${Hexadecimal(s1_paddr)}, " +
-  //          p"tlb_miss=${s1_tlb_miss}, forward_valid=${s1_forward_valid}\n")
-  // }
-  
-  // when (s2_fire) {
-  //   printf(p"[LoadUnit] s2_fire: dcache_hit=${s2_dcache_hit}, " +
-  //          p"need_replay=${s2_need_replay}, raw_violation=${s2_raw_violation}\n")
-  // }
-  
-  // when (s3_fire) {
-  //   printf(p"[LoadUnit] s3_fire: lqIdx=${s3_req.uop.lqIdx}, " +
-  //          p"data=0x${Hexadecimal(s3_data)}, exception=${s3_has_exception}\n")
-  // }
-  
-  // // 背压调试
-  // when (s0_valid && !s0_ready) {
-  //   printf(p"[LoadUnit] s0 stalled: s1_ready=${s1_ready}\n")
-  // }
-  
-  // when (s1_valid && !s1_ready) {
-  //   printf(p"[LoadUnit] s1 stalled: s2_ready=${s2_ready}\n")
-  // }
-  
-  // when (s2_valid && !s2_ready) {
-  //   printf(p"[LoadUnit] s2 stalled: s3_ready=${s3_ready}\n")
-  // }
-  
-  // when (s3_valid && !s3_ready) {
-  //   printf(p"[LoadUnit] s3 stalled: lq.update.ready=${io.lq.update.ready}\n")
-  // }
+  io.lq.update.bits.replay_case := s3_replay_case
+  io.lq.update.bits.stq_idx := s3_stq_idx
+ 
 }
 
 /**
@@ -381,8 +350,9 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
  */
 object LoadDataGen {
   def apply(data: UInt, addr: UInt, size: UInt, signed: Bool)(implicit p: Parameters): UInt = {
-    val offset = addr(2, 0)  // 字节偏移
-    val shifted = data >> (offset << 3)  // 右移到最低位
+    // val offset = addr(2, 0)  // 字节偏移
+    // val shifted = data >> (offset << 3)  // 右移到最低位
+    val shifted = data
     
     val result = MuxLookup(size, 0.U)(Seq(
       0.U -> {  // Byte (LB/LBU)

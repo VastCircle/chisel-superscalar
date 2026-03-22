@@ -24,7 +24,9 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     val store = Flipped(Decoupled(new DCacheStoreReq))
     val storeResp = Output(Valid(new Bundle {
       val id = UInt(log2Ceil(backendParams.sbufferSize).W)
-      val miss = Bool()
+      val hit = Bool()
+      val refill_success = Bool()
+      val replay = Bool()
     }))
     
     // 内存侧接口：SimpleBus
@@ -63,19 +65,11 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   val lastWriteValid = RegInit(false.B)
   
   // Meta 数组（coherence state）
-  val metaArray = Reg(Vec(nSets, Vec(nWays, UInt(2.W))))
+  val metaArray = RegInit(VecInit.fill(nSets)(VecInit.fill(nWays)(0.U(2.W))))
   // 2'b00 Nothing (invalid)
   // 2'b01 Branch (shared)
   // 2'b10 Trunk (exclusive)
   // 2'b11 Dirty (modified)
-  
-  // Valid bit 数组
-  val validArray = RegInit(VecInit.fill(nSets)(VecInit.fill(nWays)(false.B)))
-
-  dontTouch(validArray)
-  
-  // Dirty bit 数组
-  val dirtyArray = RegInit(VecInit.fill(nSets)(0.U((nWays).W)))
   
   // ========== PLRU 替换器 ==========
   val replacer = PLRUReplacer(nSets, nWays)
@@ -127,12 +121,12 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     // 根据 bank 选择对应读结果
     loadPipes(i).io.dataArray_read.resp := Mux1H(UIntToOH(lp_bank_idx_reg),Mux(lp_bypass_valid,bypassDataArray  , lp_bank_rdata_all))
 
-    
-    // Valid bit 数组查询
-    loadPipes(i).io.validArray_check.resp := validArray(loadPipes(i).io.validArray_check.set)
-    
-    // Meta 数组读接口
-    loadPipes(i).io.metaArray_read.meta := metaArray(loadPipes(i).io.metaArray_read.set);
+    // Meta 读：S0 req 锁存 set，S1 resp = metaArray(锁存 set)（与 tag SyncReadMem 延迟对齐）
+    val lp_meta_read_set = Reg(UInt(indexBits.W))
+    when (loadPipes(i).io.metaArray_read.req.valid) {
+      lp_meta_read_set := loadPipes(i).io.metaArray_read.req.bits
+    }
+    loadPipes(i).io.metaArray_read.resp := metaArray(lp_meta_read_set)
     
     // PLRU 更新接口
     when (loadPipes(i).io.plru_update.valid) {
@@ -201,9 +195,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   io.store.ready := mainPipe.io.store_req.ready
   
   // Store 响应：向上层返回命中/未命中以及对应 SBuffer id
-  io.storeResp.valid := mainPipe.io.store_resp.valid
-  io.storeResp.bits.id := mainPipe.io.store_resp.bits.id
-  io.storeResp.bits.miss := !mainPipe.io.store_resp.bits.success
+  io.storeResp <> mainPipe.io.store_resp
   
   // Flush 信号
   mainPipe.io.flush := io.flush
@@ -213,6 +205,9 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   
   // 连接 MainPipe 到 WritebackQueue
   writebackQueue.io.req <> mainPipe.io.wb_req
+
+  // WBQ 满时：MainPipe 对 store-miss 走 replay（避免死锁/忙等）
+  mainPipe.io.wbq_block_miss_req := !writebackQueue.io.req.ready
   
   // 连接 WritebackQueue 地址冲突检查到 MissQueue
   missQueue.io.wbq_block_addr := writebackQueue.io.block_addr
@@ -289,20 +284,16 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   lastWriteValid := RegNext(mainPipe.io.dataArray_write.valid)
 
   
-  // Meta 数组读接口
-  mainPipe.io.metaArray_read.meta := metaArray(mainPipe.io.metaArray_read.set)
-  
+  val mp_meta_read_set = Reg(UInt(indexBits.W))
+  when (mainPipe.io.metaArray_read.req.valid) {
+    mp_meta_read_set := mainPipe.io.metaArray_read.req.bits
+  }
+  mainPipe.io.metaArray_read.resp := metaArray(mp_meta_read_set)
+
   // Meta 数组写接口
   when (mainPipe.io.metaArray_write.valid) {
     metaArray(mainPipe.io.metaArray_write.set)(mainPipe.io.metaArray_write.way) := 
       mainPipe.io.metaArray_write.meta
-  }
-  
-  // Valid bit 数组写接口
-  when (mainPipe.io.validArray_write.valid) {
-    val set_idx = mainPipe.io.validArray_write.set
-    val way_idx = mainPipe.io.validArray_write.way
-    validArray(set_idx)(way_idx) := mainPipe.io.validArray_write.data
   }
   
 
@@ -359,25 +350,25 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   val wbq_is_probeack = writebackQueue.io.mem_release.valid && !(writebackQueue.io.mem_release.bits.is_release)
   val wbq_is_release  = writebackQueue.io.mem_release.valid && (writebackQueue.io.mem_release.bits.is_release)
 
-  writebackQueue.io.mem_release.ready := (memState === s_idle) && (wbq_is_probeack || (!missQueue.io.mem_acquire.valid && wbq_is_release))
+  writebackQueue.io.mem_release.ready := (memState === s_idle) && (wbq_is_probeack || (!missQueue.io.mem_acquire.valid && wbq_is_release)) && io.mem.req.ready
 
   missQueue.io.mem_acquire.ready := io.mem.req.ready && (memState === s_idle)
 
   io.mem.resp.ready := Mux(memState === s_wb_wait_resp, writebackQueue.io.mem_grant.ready, 
                             Mux(memState === s_mq_wait_resp, missQueue.io.mem_grant.ready, false.B))
 
-  io.mem.req.valid := (memState === s_idle) && (missQueue.io.mem_acquire.valid || (wbq_is_release && writebackQueue.io.mem_release.valid))
+  io.mem.req.valid := ((memState === s_idle)) && ((missQueue.io.mem_acquire.valid) || ((wbq_is_release) && (writebackQueue.io.mem_release.valid)))
 
   switch (memState) {
     is (s_idle) {
-      when (wbq_is_probeack && writebackQueue.io.mem_release.fire) {
+      when (wbq_is_probeack && writebackQueue.io.mem_release.valid) {
 
       } .elsewhen (missQueue.io.mem_acquire.valid) {
         mem_req.addr := missQueue.io.mem_acquire.bits.paddr
         mem_req.cmd := SimpleBusCmd.readBurst
         mem_req.size := 3.U
         mem_req.id.foreach(_ := missQueue.io.mem_acquire.bits.id)
-        when(missQueue.io.mem_acquire.fire) {
+        when(io.mem.req.ready) {
           memState := s_mq_wait_resp
         }
       } .elsewhen (wbq_is_release && writebackQueue.io.mem_release.valid) {
@@ -389,7 +380,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
         mem_req.wdata := writebackQueue.io.mem_release.bits.data
         mem_req.id.foreach(_ := 0.U)
 
-        when(writebackQueue.io.mem_release.bits.last && writebackQueue.io.mem_release.fire) {
+        when(writebackQueue.io.mem_release.bits.last && io.mem.req.ready) {
           memState := s_wb_wait_resp
         }
       }
@@ -414,10 +405,13 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   // Store ready 信号已在上面连接
   
   // ========== 性能计数器 ==========
+  io.perf <> DontCare
   io.perf.load_hit := VecInit(loadPipes.map(_.io.perf.hit)).asUInt
   io.perf.load_miss := VecInit(loadPipes.map(_.io.perf.miss)).asUInt
-  io.perf.store_hit := mainPipe.io.store_resp.valid && mainPipe.io.store_resp.bits.success
-  io.perf.store_miss := mainPipe.io.store_resp.valid && !mainPipe.io.store_resp.bits.success
+
+  // io.perf.store_hit := mainPipe.io.store_resp.valid && mainPipe.io.store_resp.bits.success
+  // // replay 不计为真正 miss（未分配 MSHR）
+  // io.perf.store_miss := mainPipe.io.store_resp.valid && !mainPipe.io.store_resp.bits.success && !mainPipe.io.store_resp.bits.replay
   
   // ========== 调试信息 ==========
   for (i <- 0 until nLoadPipes) {

@@ -64,7 +64,7 @@ class AguUnit(implicit p: Parameters) extends SSModule
   // 生成访存请求到 LSU
   // - AGEN: send address request
   // - DGEN: send store data update request (LSU will route by fu_code)
-  io.memReq.valid := valid && !misaligned 
+  io.memReq.valid := valid 
   io.memReq.bits.uop := uop
   io.memReq.bits.addr := addr
   io.memReq.bits.is_paddr := true.B // TODO : 目前没有虚实转换

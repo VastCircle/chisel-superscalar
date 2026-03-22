@@ -8,6 +8,7 @@ import superscalar.backend.BackendParams
 import superscalar.backend.exu.{MemoryRequest}
 import superscalar.backend.BackendBundles.ExuOutBundle
 import superscalar._
+import freechips.rocketchip.regmapper.RRTest0Map.re
 
 
 
@@ -178,9 +179,13 @@ class LSU(implicit p: Parameters) extends SSModule {
   sbuffer.io.dcacheResp := dcache.io.storeResp
 
   // SBuffer flush信号
-  sbuffer.io.flush := io.redirect.valid
+  // sbuffer.io.flush := io.redirect.valid
+  sbuffer.io.flush := false.B
   
   // ========== LoadUnit 连接 ==========
+
+  storeQueue.io.toLoadQueue <> loadQueue.io.fromStoreQueue
+
   
   for (i <- 0 until backendParams.numLsuExu) {
     val loadUnit = loadUnits(i)
@@ -216,7 +221,8 @@ class LSU(implicit p: Parameters) extends SSModule {
 
     val merged_hit = sq_hit || sb_hit
     val merged_mask = Mux(merged_hit, sq_mask | sb_mask, 0.U)  // mask 取并集：任一源有数据就标记
-    val merged_data_ready = (sq_hit && sq_data_ready) || (sb_hit && sb_data_ready)
+    val merged_data_ready = sq_data_ready 
+
     
     // 合并数据：优先 StoreQueue（更年轻），如果 StoreQueue 的 mask 为 0，则用 SBuffer 的数据
     // 注意：由于 mask 已经限制了范围，合并时只会在 load size 范围内有数据
@@ -240,6 +246,7 @@ class LSU(implicit p: Parameters) extends SSModule {
     loadUnit.io.storeForward.resp.bits.data_ready := merged_data_ready
     loadUnit.io.storeForward.resp.bits.data := merged_data.asTypeOf(loadUnit.io.storeForward.resp.bits.data)
     loadUnit.io.storeForward.resp.bits.mask := merged_mask
+    loadUnit.io.storeForward.resp.bits.stq_idx := storeQueue.io.forward(i).resp.bits.stq_idx
     
     // 控制信号
     loadUnit.io.redirect := io.redirect
@@ -269,17 +276,15 @@ class LSU(implicit p: Parameters) extends SSModule {
   }
   
   // ========== 重定向信号仲裁 ==========
-  val hasRedirect = redirectReqs.map(_.valid).reduce(_ || _)
-  val redirectIdx = PriorityEncoder(redirectReqs.map(_.valid))
-  
-  io.lsu_redirect.valid := hasRedirect
-  io.lsu_redirect.bits := Mux1H(redirectReqs.map(_.valid), redirectReqs.map(_.bits))
+
+  io.lsu_redirect <> redirectReqs  
+
   
   // ========== 调试输出 ==========
   
-  when (io.lsu_redirect.valid) {
-    // printf(p"[LSURefactored] Redirect: robIdx=${io.lsu_redirect.bits.robIdx}\n")
-  }
+  // when (io.lsu_redirect.valid) {
+  //   // printf(p"[LSURefactored] Redirect: robIdx=${io.lsu_redirect.bits.robIdx}\n")
+  // }
   
   // 统计分配情况
   val numLdqAlloc = PopCount(io.allocate.map(a => a.valid && a.bits.uses_ldq))
@@ -320,11 +325,12 @@ class LSU(implicit p: Parameters) extends SSModule {
   val perfCycleCounter = RegInit(0.U(32.W))
   perfCycleCounter := perfCycleCounter + 1.U
   
-  when (perfCycleCounter === 10000.U) {
-    printf(p"[LSURefactored Performance] Loads: ${perfLoadCount}, Stores: ${perfStoreCount}, " +
-           p"RAW Violations: ${perfRawViolationCount}\n")
-    perfCycleCounter := 0.U
-  }
+  // when (perfCycleCounter === 10000.U) {
+  //   printf(p"[LSURefactored Performance] Loads: ${perfLoadCount}, Stores: ${perfStoreCount}, " +
+  //          p"RAW Violations: ${perfRawViolationCount}\n")
+  //   perfCycleCounter := 0.U
+  // }
+
 }
 
 object LSU {

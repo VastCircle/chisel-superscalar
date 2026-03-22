@@ -20,6 +20,7 @@ case class BackendParams(
   numLoadPipe: Int = 1,             // LSU 执行单元数量
   numStorePipe: Int = 1,             // LSU 执行单元数量
   numBruExu: Int = 1,             // BRU 执行单元数量
+  numCsrExu: Int = 1,             // CSR 执行单元数量
 
   // 寄存器文件参数
   numIntPhysRegs: Int = 64,       // 整数物理寄存器数量
@@ -43,7 +44,7 @@ case class BackendParams(
   sbufferSize: Int = 4,           // Store Buffer 大小
 )(implicit p: Parameters) {
 
-  def numExu = numAluExu + numBruExu + numLoadPipe
+  def numExu = numAluExu + numBruExu + numLoadPipe + numCsrExu
 
   def numWakeupPorts = numExu  // 唤醒端口数量等于执行单元数量
 
