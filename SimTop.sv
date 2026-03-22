@@ -10273,7 +10273,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[2],
      cs_decoder_decoded_invInputs[4],
      cs_decoder_decoded_invInputs[12]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [8:0]  _cs_decoder_decoded_andMatrixOutputs_T_4 =
+  wire [8:0]  _cs_decoder_decoded_andMatrixOutputs_T_5 =
     {io_enq_inst[0],
      io_enq_inst[1],
      io_enq_inst[2],
@@ -10283,7 +10283,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[4],
      cs_decoder_decoded_invInputs[11],
      cs_decoder_decoded_invInputs[12]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [7:0]  _cs_decoder_decoded_andMatrixOutputs_T_6 =
+  wire [7:0]  _cs_decoder_decoded_andMatrixOutputs_T_7 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10292,7 +10292,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[3],
      cs_decoder_decoded_invInputs[4],
      cs_decoder_decoded_invInputs[10]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [8:0]  _cs_decoder_decoded_andMatrixOutputs_T_7 =
+  wire [8:0]  _cs_decoder_decoded_andMatrixOutputs_T_8 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10302,14 +10302,14 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[10],
      cs_decoder_decoded_invInputs[11],
      cs_decoder_decoded_invInputs[12]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [5:0]  _cs_decoder_decoded_andMatrixOutputs_T_8 =
+  wire [5:0]  _cs_decoder_decoded_andMatrixOutputs_T_9 =
     {io_enq_inst[0],
      io_enq_inst[1],
      io_enq_inst[2],
      cs_decoder_decoded_invInputs[1],
      io_enq_inst[4],
      cs_decoder_decoded_invInputs[4]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [6:0]  _cs_decoder_decoded_andMatrixOutputs_T_9 =
+  wire [6:0]  _cs_decoder_decoded_andMatrixOutputs_T_10 =
     {io_enq_inst[0],
      io_enq_inst[1],
      io_enq_inst[2],
@@ -10317,7 +10317,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[4],
      cs_decoder_decoded_invInputs[3],
      cs_decoder_decoded_invInputs[4]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [7:0]  _cs_decoder_decoded_andMatrixOutputs_T_10 =
+  wire [7:0]  _cs_decoder_decoded_andMatrixOutputs_T_11 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10326,7 +10326,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[5],
      cs_decoder_decoded_invInputs[4],
      cs_decoder_decoded_invInputs[12]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_12 =
+  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_13 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10342,7 +10342,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[26],
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [12:0] _cs_decoder_decoded_andMatrixOutputs_T_13 =
+  wire [12:0] _cs_decoder_decoded_andMatrixOutputs_T_14 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10356,7 +10356,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [13:0] _cs_decoder_decoded_andMatrixOutputs_T_15 =
+  wire [13:0] _cs_decoder_decoded_andMatrixOutputs_T_16 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10371,7 +10371,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [6:0]  _cs_decoder_decoded_andMatrixOutputs_T_16 =
+  wire [6:0]  _cs_decoder_decoded_andMatrixOutputs_T_17 =
     {io_enq_inst[0],
      io_enq_inst[1],
      io_enq_inst[2],
@@ -10379,7 +10379,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[4],
      io_enq_inst[5],
      cs_decoder_decoded_invInputs[4]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [15:0] _cs_decoder_decoded_andMatrixOutputs_T_17 =
+  wire [15:0] _cs_decoder_decoded_andMatrixOutputs_T_18 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10396,20 +10396,20 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [4:0]  _cs_decoder_decoded_andMatrixOutputs_T_19 =
+  wire [4:0]  _cs_decoder_decoded_andMatrixOutputs_T_20 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[2],
      cs_decoder_decoded_invInputs[3],
      io_enq_inst[6]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [5:0]  _cs_decoder_decoded_andMatrixOutputs_T_20 =
+  wire [5:0]  _cs_decoder_decoded_andMatrixOutputs_T_21 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[2],
      cs_decoder_decoded_invInputs[3],
      io_enq_inst[6],
      cs_decoder_decoded_invInputs[24]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [10:0] _cs_decoder_decoded_andMatrixOutputs_T_23 =
+  wire [10:0] _cs_decoder_decoded_andMatrixOutputs_T_24 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10418,19 +10418,6 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[3],
      io_enq_inst[6],
      cs_decoder_decoded_invInputs[24],
-     cs_decoder_decoded_invInputs[27],
-     cs_decoder_decoded_invInputs[28],
-     cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [11:0] _cs_decoder_decoded_andMatrixOutputs_T_24 =
-    {io_enq_inst[0],
-     io_enq_inst[1],
-     cs_decoder_decoded_invInputs[0],
-     cs_decoder_decoded_invInputs[1],
-     io_enq_inst[4],
-     cs_decoder_decoded_invInputs[3],
-     io_enq_inst[6],
-     cs_decoder_decoded_invInputs[24],
-     cs_decoder_decoded_invInputs[25],
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
@@ -10443,11 +10430,24 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[3],
      io_enq_inst[6],
      cs_decoder_decoded_invInputs[24],
+     cs_decoder_decoded_invInputs[25],
+     cs_decoder_decoded_invInputs[27],
+     cs_decoder_decoded_invInputs[28],
+     cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
+  wire [11:0] _cs_decoder_decoded_andMatrixOutputs_T_26 =
+    {io_enq_inst[0],
+     io_enq_inst[1],
+     cs_decoder_decoded_invInputs[0],
+     cs_decoder_decoded_invInputs[1],
+     io_enq_inst[4],
+     cs_decoder_decoded_invInputs[3],
+     io_enq_inst[6],
+     cs_decoder_decoded_invInputs[24],
      cs_decoder_decoded_invInputs[26],
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [7:0]  _cs_decoder_decoded_andMatrixOutputs_T_26 =
+  wire [7:0]  _cs_decoder_decoded_andMatrixOutputs_T_27 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10456,7 +10456,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[5],
      io_enq_inst[6],
      cs_decoder_decoded_invInputs[11]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [8:0]  _cs_decoder_decoded_andMatrixOutputs_T_28 =
+  wire [8:0]  _cs_decoder_decoded_andMatrixOutputs_T_29 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[1],
@@ -10466,7 +10466,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[10],
      cs_decoder_decoded_invInputs[11],
      cs_decoder_decoded_invInputs[12]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [9:0]  _cs_decoder_decoded_andMatrixOutputs_T_29 =
+  wire [9:0]  _cs_decoder_decoded_andMatrixOutputs_T_30 =
     {io_enq_inst[0],
      io_enq_inst[1],
      io_enq_inst[2],
@@ -10477,7 +10477,35 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[10],
      cs_decoder_decoded_invInputs[11],
      cs_decoder_decoded_invInputs[12]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [6:0]  _cs_decoder_decoded_andMatrixOutputs_T_30 =
+  wire [26:0] _cs_decoder_decoded_andMatrixOutputs_T_31 =
+    {io_enq_inst[0],
+     io_enq_inst[1],
+     cs_decoder_decoded_invInputs[0],
+     io_enq_inst[3],
+     cs_decoder_decoded_invInputs[2],
+     io_enq_inst[5],
+     io_enq_inst[6],
+     cs_decoder_decoded_invInputs[5],
+     cs_decoder_decoded_invInputs[6],
+     cs_decoder_decoded_invInputs[7],
+     cs_decoder_decoded_invInputs[8],
+     cs_decoder_decoded_invInputs[9],
+     cs_decoder_decoded_invInputs[10],
+     cs_decoder_decoded_invInputs[11],
+     cs_decoder_decoded_invInputs[12],
+     cs_decoder_decoded_invInputs[18],
+     cs_decoder_decoded_invInputs[19],
+     cs_decoder_decoded_invInputs[20],
+     cs_decoder_decoded_invInputs[21],
+     cs_decoder_decoded_invInputs[22],
+     cs_decoder_decoded_invInputs[23],
+     cs_decoder_decoded_invInputs[24],
+     cs_decoder_decoded_invInputs[25],
+     cs_decoder_decoded_invInputs[26],
+     cs_decoder_decoded_invInputs[27],
+     cs_decoder_decoded_invInputs[28],
+     cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
+  wire [6:0]  _cs_decoder_decoded_andMatrixOutputs_T_32 =
     {io_enq_inst[0],
      io_enq_inst[1],
      io_enq_inst[2],
@@ -10485,7 +10513,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[2],
      io_enq_inst[5],
      io_enq_inst[6]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [27:0] _cs_decoder_decoded_andMatrixOutputs_T_31 =
+  wire [27:0] _cs_decoder_decoded_andMatrixOutputs_T_33 =
     {io_enq_inst[0],
      io_enq_inst[4],
      io_enq_inst[5],
@@ -10514,7 +10542,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [30:0] _cs_decoder_decoded_andMatrixOutputs_T_32 =
+  wire [30:0] _cs_decoder_decoded_andMatrixOutputs_T_34 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10546,7 +10574,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [13:0] _cs_decoder_decoded_andMatrixOutputs_T_33 =
+  wire [13:0] _cs_decoder_decoded_andMatrixOutputs_T_35 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10561,7 +10589,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_34 =
+  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_36 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10577,7 +10605,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_35 =
+  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_37 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10593,7 +10621,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [15:0] _cs_decoder_decoded_andMatrixOutputs_T_36 =
+  wire [15:0] _cs_decoder_decoded_andMatrixOutputs_T_38 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10610,7 +10638,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [7:0]  _cs_decoder_decoded_andMatrixOutputs_T_37 =
+  wire [7:0]  _cs_decoder_decoded_andMatrixOutputs_T_39 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10619,7 +10647,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[6],
      io_enq_inst[12],
      cs_decoder_decoded_invInputs[11]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [7:0]  _cs_decoder_decoded_andMatrixOutputs_T_38 =
+  wire [7:0]  _cs_decoder_decoded_andMatrixOutputs_T_40 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10628,7 +10656,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[5],
      io_enq_inst[6],
      io_enq_inst[12]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [6:0]  _cs_decoder_decoded_andMatrixOutputs_T_39 =
+  wire [6:0]  _cs_decoder_decoded_andMatrixOutputs_T_41 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[1],
@@ -10636,7 +10664,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[4],
      io_enq_inst[13],
      cs_decoder_decoded_invInputs[12]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [7:0]  _cs_decoder_decoded_andMatrixOutputs_T_40 =
+  wire [7:0]  _cs_decoder_decoded_andMatrixOutputs_T_42 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[1],
@@ -10645,7 +10673,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[4],
      io_enq_inst[13],
      cs_decoder_decoded_invInputs[12]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [7:0]  _cs_decoder_decoded_andMatrixOutputs_T_43 =
+  wire [7:0]  _cs_decoder_decoded_andMatrixOutputs_T_45 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10654,7 +10682,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[3],
      cs_decoder_decoded_invInputs[4],
      io_enq_inst[13]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [7:0]  _cs_decoder_decoded_andMatrixOutputs_T_45 =
+  wire [7:0]  _cs_decoder_decoded_andMatrixOutputs_T_47 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[1],
@@ -10663,7 +10691,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[4],
      io_enq_inst[13],
      cs_decoder_decoded_invInputs[12]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [8:0]  _cs_decoder_decoded_andMatrixOutputs_T_46 =
+  wire [8:0]  _cs_decoder_decoded_andMatrixOutputs_T_48 =
     {io_enq_inst[0],
      io_enq_inst[1],
      io_enq_inst[2],
@@ -10673,7 +10701,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[4],
      io_enq_inst[13],
      cs_decoder_decoded_invInputs[12]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [10:0] _cs_decoder_decoded_andMatrixOutputs_T_47 =
+  wire [10:0] _cs_decoder_decoded_andMatrixOutputs_T_49 =
     {io_enq_inst[0],
      io_enq_inst[1],
      io_enq_inst[2],
@@ -10685,7 +10713,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[12],
      cs_decoder_decoded_invInputs[25],
      cs_decoder_decoded_invInputs[26]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [7:0]  _cs_decoder_decoded_andMatrixOutputs_T_51 =
+  wire [7:0]  _cs_decoder_decoded_andMatrixOutputs_T_53 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10694,7 +10722,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[5],
      io_enq_inst[6],
      io_enq_inst[13]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [13:0] _cs_decoder_decoded_andMatrixOutputs_T_55 =
+  wire [13:0] _cs_decoder_decoded_andMatrixOutputs_T_57 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10709,7 +10737,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[26],
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [7:0]  _cs_decoder_decoded_andMatrixOutputs_T_58 =
+  wire [7:0]  _cs_decoder_decoded_andMatrixOutputs_T_60 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10718,7 +10746,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[5],
      io_enq_inst[6],
      io_enq_inst[14]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [13:0] _cs_decoder_decoded_andMatrixOutputs_T_75 =
+  wire [13:0] _cs_decoder_decoded_andMatrixOutputs_T_77 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10733,7 +10761,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [13:0] _cs_decoder_decoded_andMatrixOutputs_T_76 =
+  wire [13:0] _cs_decoder_decoded_andMatrixOutputs_T_78 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10748,7 +10776,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [15:0] _cs_decoder_decoded_andMatrixOutputs_T_81 =
+  wire [15:0] _cs_decoder_decoded_andMatrixOutputs_T_83 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10765,7 +10793,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [12:0] _cs_decoder_decoded_andMatrixOutputs_T_82 =
+  wire [12:0] _cs_decoder_decoded_andMatrixOutputs_T_84 =
     {io_enq_inst[0],
      io_enq_inst[1],
      io_enq_inst[2],
@@ -10779,7 +10807,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [21:0] _cs_decoder_decoded_andMatrixOutputs_T_83 =
+  wire [21:0] _cs_decoder_decoded_andMatrixOutputs_T_85 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10802,7 +10830,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_84 =
+  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_86 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10818,7 +10846,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [16:0] _cs_decoder_decoded_andMatrixOutputs_T_87 =
+  wire [16:0] _cs_decoder_decoded_andMatrixOutputs_T_89 =
     {io_enq_inst[0],
      io_enq_inst[1],
      io_enq_inst[2],
@@ -10836,7 +10864,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [27:0] _cs_decoder_decoded_andMatrixOutputs_T_90 =
+  wire [27:0] _cs_decoder_decoded_andMatrixOutputs_T_92 =
     {io_enq_inst[0],
      io_enq_inst[4],
      io_enq_inst[5],
@@ -10865,7 +10893,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[28],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [30:0] _cs_decoder_decoded_andMatrixOutputs_T_91 =
+  wire [30:0] _cs_decoder_decoded_andMatrixOutputs_T_93 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10897,7 +10925,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[28],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [27:0] _cs_decoder_decoded_andMatrixOutputs_T_93 =
+  wire [27:0] _cs_decoder_decoded_andMatrixOutputs_T_95 =
     {io_enq_inst[4],
      io_enq_inst[5],
      io_enq_inst[6],
@@ -10926,7 +10954,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [31:0] _cs_decoder_decoded_andMatrixOutputs_T_94 =
+  wire [31:0] _cs_decoder_decoded_andMatrixOutputs_T_96 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10959,7 +10987,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [16:0] _cs_decoder_decoded_andMatrixOutputs_T_95 =
+  wire [16:0] _cs_decoder_decoded_andMatrixOutputs_T_97 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10977,7 +11005,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [12:0] _cs_decoder_decoded_andMatrixOutputs_T_98 =
+  wire [12:0] _cs_decoder_decoded_andMatrixOutputs_T_100 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -10991,7 +11019,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [13:0] _cs_decoder_decoded_andMatrixOutputs_T_99 =
+  wire [13:0] _cs_decoder_decoded_andMatrixOutputs_T_101 =
     {io_enq_inst[0],
      io_enq_inst[1],
      io_enq_inst[2],
@@ -11006,36 +11034,6 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [13:0] _cs_decoder_decoded_andMatrixOutputs_T_100 =
-    {io_enq_inst[0],
-     io_enq_inst[1],
-     cs_decoder_decoded_invInputs[0],
-     cs_decoder_decoded_invInputs[1],
-     io_enq_inst[4],
-     cs_decoder_decoded_invInputs[3],
-     io_enq_inst[6],
-     cs_decoder_decoded_invInputs[10],
-     cs_decoder_decoded_invInputs[12],
-     cs_decoder_decoded_invInputs[24],
-     cs_decoder_decoded_invInputs[25],
-     cs_decoder_decoded_invInputs[26],
-     io_enq_inst[29],
-     cs_decoder_decoded_invInputs[28]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [13:0] _cs_decoder_decoded_andMatrixOutputs_T_101 =
-    {io_enq_inst[0],
-     io_enq_inst[1],
-     cs_decoder_decoded_invInputs[0],
-     cs_decoder_decoded_invInputs[1],
-     io_enq_inst[4],
-     cs_decoder_decoded_invInputs[3],
-     io_enq_inst[6],
-     cs_decoder_decoded_invInputs[11],
-     cs_decoder_decoded_invInputs[12],
-     cs_decoder_decoded_invInputs[24],
-     cs_decoder_decoded_invInputs[25],
-     cs_decoder_decoded_invInputs[26],
-     io_enq_inst[29],
-     cs_decoder_decoded_invInputs[28]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
   wire [13:0] _cs_decoder_decoded_andMatrixOutputs_T_102 =
     {io_enq_inst[0],
      io_enq_inst[1],
@@ -11044,6 +11042,36 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[4],
      cs_decoder_decoded_invInputs[3],
      io_enq_inst[6],
+     cs_decoder_decoded_invInputs[10],
+     cs_decoder_decoded_invInputs[12],
+     cs_decoder_decoded_invInputs[24],
+     cs_decoder_decoded_invInputs[25],
+     cs_decoder_decoded_invInputs[26],
+     io_enq_inst[29],
+     cs_decoder_decoded_invInputs[28]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
+  wire [13:0] _cs_decoder_decoded_andMatrixOutputs_T_103 =
+    {io_enq_inst[0],
+     io_enq_inst[1],
+     cs_decoder_decoded_invInputs[0],
+     cs_decoder_decoded_invInputs[1],
+     io_enq_inst[4],
+     cs_decoder_decoded_invInputs[3],
+     io_enq_inst[6],
+     cs_decoder_decoded_invInputs[11],
+     cs_decoder_decoded_invInputs[12],
+     cs_decoder_decoded_invInputs[24],
+     cs_decoder_decoded_invInputs[25],
+     cs_decoder_decoded_invInputs[26],
+     io_enq_inst[29],
+     cs_decoder_decoded_invInputs[28]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
+  wire [13:0] _cs_decoder_decoded_andMatrixOutputs_T_104 =
+    {io_enq_inst[0],
+     io_enq_inst[1],
+     cs_decoder_decoded_invInputs[0],
+     cs_decoder_decoded_invInputs[1],
+     io_enq_inst[4],
+     cs_decoder_decoded_invInputs[3],
+     io_enq_inst[6],
      cs_decoder_decoded_invInputs[11],
      cs_decoder_decoded_invInputs[12],
      cs_decoder_decoded_invInputs[24],
@@ -11051,7 +11079,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[29],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_103 =
+  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_105 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -11067,7 +11095,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[29],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_105 =
+  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_107 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -11083,7 +11111,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[29],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_106 =
+  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_108 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -11099,7 +11127,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[29],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_111 =
+  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_113 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -11115,7 +11143,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[26],
      io_enq_inst[29],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [15:0] _cs_decoder_decoded_andMatrixOutputs_T_113 =
+  wire [15:0] _cs_decoder_decoded_andMatrixOutputs_T_115 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -11132,7 +11160,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[26],
      io_enq_inst[29],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [21:0] _cs_decoder_decoded_andMatrixOutputs_T_115 =
+  wire [21:0] _cs_decoder_decoded_andMatrixOutputs_T_117 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -11155,7 +11183,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[29],
      cs_decoder_decoded_invInputs[28],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [15:0] _cs_decoder_decoded_andMatrixOutputs_T_117 =
+  wire [15:0] _cs_decoder_decoded_andMatrixOutputs_T_119 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -11172,7 +11200,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      io_enq_inst[30],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_121 =
+  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_123 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -11188,7 +11216,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[26],
      io_enq_inst[30],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_122 =
+  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_124 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -11204,7 +11232,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      io_enq_inst[30],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_124 =
+  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_126 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -11220,7 +11248,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[26],
      io_enq_inst[30],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [15:0] _cs_decoder_decoded_andMatrixOutputs_T_125 =
+  wire [15:0] _cs_decoder_decoded_andMatrixOutputs_T_127 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -11237,7 +11265,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[26],
      io_enq_inst[30],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [15:0] _cs_decoder_decoded_andMatrixOutputs_T_128 =
+  wire [15:0] _cs_decoder_decoded_andMatrixOutputs_T_130 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -11254,45 +11282,6 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      io_enq_inst[30],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [17:0] _cs_decoder_decoded_andMatrixOutputs_T_131 =
-    {io_enq_inst[0],
-     io_enq_inst[1],
-     cs_decoder_decoded_invInputs[0],
-     cs_decoder_decoded_invInputs[1],
-     io_enq_inst[4],
-     cs_decoder_decoded_invInputs[3],
-     io_enq_inst[6],
-     io_enq_inst[20],
-     cs_decoder_decoded_invInputs[19],
-     cs_decoder_decoded_invInputs[20],
-     cs_decoder_decoded_invInputs[21],
-     cs_decoder_decoded_invInputs[22],
-     cs_decoder_decoded_invInputs[23],
-     cs_decoder_decoded_invInputs[24],
-     cs_decoder_decoded_invInputs[25],
-     cs_decoder_decoded_invInputs[26],
-     cs_decoder_decoded_invInputs[27],
-     io_enq_inst[30]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [18:0] _cs_decoder_decoded_andMatrixOutputs_T_132 =
-    {io_enq_inst[0],
-     io_enq_inst[1],
-     cs_decoder_decoded_invInputs[0],
-     cs_decoder_decoded_invInputs[1],
-     io_enq_inst[4],
-     cs_decoder_decoded_invInputs[3],
-     io_enq_inst[6],
-     io_enq_inst[20],
-     cs_decoder_decoded_invInputs[19],
-     cs_decoder_decoded_invInputs[20],
-     cs_decoder_decoded_invInputs[21],
-     cs_decoder_decoded_invInputs[22],
-     cs_decoder_decoded_invInputs[23],
-     cs_decoder_decoded_invInputs[24],
-     cs_decoder_decoded_invInputs[25],
-     cs_decoder_decoded_invInputs[26],
-     cs_decoder_decoded_invInputs[27],
-     io_enq_inst[30],
-     cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
   wire [17:0] _cs_decoder_decoded_andMatrixOutputs_T_133 =
     {io_enq_inst[0],
      io_enq_inst[1],
@@ -11301,12 +11290,12 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[4],
      cs_decoder_decoded_invInputs[3],
      io_enq_inst[6],
-     cs_decoder_decoded_invInputs[18],
+     io_enq_inst[20],
      cs_decoder_decoded_invInputs[19],
      cs_decoder_decoded_invInputs[20],
      cs_decoder_decoded_invInputs[21],
      cs_decoder_decoded_invInputs[22],
-     io_enq_inst[25],
+     cs_decoder_decoded_invInputs[23],
      cs_decoder_decoded_invInputs[24],
      cs_decoder_decoded_invInputs[25],
      cs_decoder_decoded_invInputs[26],
@@ -11320,6 +11309,45 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[4],
      cs_decoder_decoded_invInputs[3],
      io_enq_inst[6],
+     io_enq_inst[20],
+     cs_decoder_decoded_invInputs[19],
+     cs_decoder_decoded_invInputs[20],
+     cs_decoder_decoded_invInputs[21],
+     cs_decoder_decoded_invInputs[22],
+     cs_decoder_decoded_invInputs[23],
+     cs_decoder_decoded_invInputs[24],
+     cs_decoder_decoded_invInputs[25],
+     cs_decoder_decoded_invInputs[26],
+     cs_decoder_decoded_invInputs[27],
+     io_enq_inst[30],
+     cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
+  wire [17:0] _cs_decoder_decoded_andMatrixOutputs_T_135 =
+    {io_enq_inst[0],
+     io_enq_inst[1],
+     cs_decoder_decoded_invInputs[0],
+     cs_decoder_decoded_invInputs[1],
+     io_enq_inst[4],
+     cs_decoder_decoded_invInputs[3],
+     io_enq_inst[6],
+     cs_decoder_decoded_invInputs[18],
+     cs_decoder_decoded_invInputs[19],
+     cs_decoder_decoded_invInputs[20],
+     cs_decoder_decoded_invInputs[21],
+     cs_decoder_decoded_invInputs[22],
+     io_enq_inst[25],
+     cs_decoder_decoded_invInputs[24],
+     cs_decoder_decoded_invInputs[25],
+     cs_decoder_decoded_invInputs[26],
+     cs_decoder_decoded_invInputs[27],
+     io_enq_inst[30]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
+  wire [18:0] _cs_decoder_decoded_andMatrixOutputs_T_136 =
+    {io_enq_inst[0],
+     io_enq_inst[1],
+     cs_decoder_decoded_invInputs[0],
+     cs_decoder_decoded_invInputs[1],
+     io_enq_inst[4],
+     cs_decoder_decoded_invInputs[3],
+     io_enq_inst[6],
      cs_decoder_decoded_invInputs[18],
      cs_decoder_decoded_invInputs[19],
      cs_decoder_decoded_invInputs[20],
@@ -11332,7 +11360,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      io_enq_inst[30],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_135 =
+  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_137 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -11348,7 +11376,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      io_enq_inst[30],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [15:0] _cs_decoder_decoded_andMatrixOutputs_T_137 =
+  wire [15:0] _cs_decoder_decoded_andMatrixOutputs_T_139 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -11365,7 +11393,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      io_enq_inst[30],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [17:0] _cs_decoder_decoded_andMatrixOutputs_T_139 =
+  wire [17:0] _cs_decoder_decoded_andMatrixOutputs_T_141 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -11384,46 +11412,46 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[27],
      io_enq_inst[30],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [16:0] _cs_decoder_decoded_andMatrixOutputs_T_141 =
-    {io_enq_inst[0],
-     io_enq_inst[1],
-     cs_decoder_decoded_invInputs[0],
-     cs_decoder_decoded_invInputs[1],
-     io_enq_inst[4],
-     cs_decoder_decoded_invInputs[3],
-     cs_decoder_decoded_invInputs[4],
-     cs_decoder_decoded_invInputs[19],
-     cs_decoder_decoded_invInputs[21],
-     cs_decoder_decoded_invInputs[22],
-     cs_decoder_decoded_invInputs[23],
-     cs_decoder_decoded_invInputs[24],
-     cs_decoder_decoded_invInputs[25],
-     cs_decoder_decoded_invInputs[26],
-     io_enq_inst[29],
-     io_enq_inst[30],
-     cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [16:0] _cs_decoder_decoded_andMatrixOutputs_T_142 =
-    {io_enq_inst[0],
-     io_enq_inst[1],
-     cs_decoder_decoded_invInputs[0],
-     io_enq_inst[4],
-     cs_decoder_decoded_invInputs[3],
-     cs_decoder_decoded_invInputs[4],
-     cs_decoder_decoded_invInputs[18],
-     cs_decoder_decoded_invInputs[20],
-     cs_decoder_decoded_invInputs[21],
-     cs_decoder_decoded_invInputs[22],
-     cs_decoder_decoded_invInputs[23],
-     cs_decoder_decoded_invInputs[24],
-     cs_decoder_decoded_invInputs[25],
-     cs_decoder_decoded_invInputs[26],
-     io_enq_inst[29],
-     io_enq_inst[30],
-     cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
   wire [16:0] _cs_decoder_decoded_andMatrixOutputs_T_143 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
+     cs_decoder_decoded_invInputs[1],
+     io_enq_inst[4],
+     cs_decoder_decoded_invInputs[3],
+     cs_decoder_decoded_invInputs[4],
+     cs_decoder_decoded_invInputs[19],
+     cs_decoder_decoded_invInputs[21],
+     cs_decoder_decoded_invInputs[22],
+     cs_decoder_decoded_invInputs[23],
+     cs_decoder_decoded_invInputs[24],
+     cs_decoder_decoded_invInputs[25],
+     cs_decoder_decoded_invInputs[26],
+     io_enq_inst[29],
+     io_enq_inst[30],
+     cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
+  wire [16:0] _cs_decoder_decoded_andMatrixOutputs_T_144 =
+    {io_enq_inst[0],
+     io_enq_inst[1],
+     cs_decoder_decoded_invInputs[0],
+     io_enq_inst[4],
+     cs_decoder_decoded_invInputs[3],
+     cs_decoder_decoded_invInputs[4],
+     cs_decoder_decoded_invInputs[18],
+     cs_decoder_decoded_invInputs[20],
+     cs_decoder_decoded_invInputs[21],
+     cs_decoder_decoded_invInputs[22],
+     cs_decoder_decoded_invInputs[23],
+     cs_decoder_decoded_invInputs[24],
+     cs_decoder_decoded_invInputs[25],
+     cs_decoder_decoded_invInputs[26],
+     io_enq_inst[29],
+     io_enq_inst[30],
+     cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
+  wire [16:0] _cs_decoder_decoded_andMatrixOutputs_T_145 =
+    {io_enq_inst[0],
+     io_enq_inst[1],
+     cs_decoder_decoded_invInputs[0],
      io_enq_inst[4],
      cs_decoder_decoded_invInputs[3],
      cs_decoder_decoded_invInputs[4],
@@ -11438,7 +11466,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[29],
      io_enq_inst[30],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [19:0] _cs_decoder_decoded_andMatrixOutputs_T_144 =
+  wire [19:0] _cs_decoder_decoded_andMatrixOutputs_T_146 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -11450,27 +11478,6 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[11],
      cs_decoder_decoded_invInputs[12],
      cs_decoder_decoded_invInputs[19],
-     cs_decoder_decoded_invInputs[21],
-     cs_decoder_decoded_invInputs[22],
-     cs_decoder_decoded_invInputs[23],
-     cs_decoder_decoded_invInputs[24],
-     cs_decoder_decoded_invInputs[25],
-     cs_decoder_decoded_invInputs[26],
-     io_enq_inst[29],
-     io_enq_inst[30],
-     cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [19:0] _cs_decoder_decoded_andMatrixOutputs_T_145 =
-    {io_enq_inst[0],
-     io_enq_inst[1],
-     cs_decoder_decoded_invInputs[0],
-     io_enq_inst[4],
-     cs_decoder_decoded_invInputs[3],
-     cs_decoder_decoded_invInputs[4],
-     io_enq_inst[12],
-     cs_decoder_decoded_invInputs[11],
-     cs_decoder_decoded_invInputs[12],
-     cs_decoder_decoded_invInputs[18],
-     cs_decoder_decoded_invInputs[20],
      cs_decoder_decoded_invInputs[21],
      cs_decoder_decoded_invInputs[22],
      cs_decoder_decoded_invInputs[23],
@@ -11490,6 +11497,27 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[12],
      cs_decoder_decoded_invInputs[11],
      cs_decoder_decoded_invInputs[12],
+     cs_decoder_decoded_invInputs[18],
+     cs_decoder_decoded_invInputs[20],
+     cs_decoder_decoded_invInputs[21],
+     cs_decoder_decoded_invInputs[22],
+     cs_decoder_decoded_invInputs[23],
+     cs_decoder_decoded_invInputs[24],
+     cs_decoder_decoded_invInputs[25],
+     cs_decoder_decoded_invInputs[26],
+     io_enq_inst[29],
+     io_enq_inst[30],
+     cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
+  wire [19:0] _cs_decoder_decoded_andMatrixOutputs_T_149 =
+    {io_enq_inst[0],
+     io_enq_inst[1],
+     cs_decoder_decoded_invInputs[0],
+     io_enq_inst[4],
+     cs_decoder_decoded_invInputs[3],
+     cs_decoder_decoded_invInputs[4],
+     io_enq_inst[12],
+     cs_decoder_decoded_invInputs[11],
+     cs_decoder_decoded_invInputs[12],
      cs_decoder_decoded_invInputs[19],
      cs_decoder_decoded_invInputs[20],
      cs_decoder_decoded_invInputs[21],
@@ -11501,7 +11529,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[29],
      io_enq_inst[30],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_148 =
+  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_150 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -11517,7 +11545,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[29],
      io_enq_inst[30],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [21:0] _cs_decoder_decoded_andMatrixOutputs_T_153 =
+  wire [21:0] _cs_decoder_decoded_andMatrixOutputs_T_155 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -11540,7 +11568,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[29],
      io_enq_inst[30],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [27:0] _cs_decoder_decoded_andMatrixOutputs_T_155 =
+  wire [27:0] _cs_decoder_decoded_andMatrixOutputs_T_157 =
     {io_enq_inst[4],
      io_enq_inst[5],
      io_enq_inst[6],
@@ -11569,7 +11597,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[29],
      io_enq_inst[30],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [31:0] _cs_decoder_decoded_andMatrixOutputs_T_156 =
+  wire [31:0] _cs_decoder_decoded_andMatrixOutputs_T_158 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -11602,7 +11630,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[29],
      io_enq_inst[30],
      cs_decoder_decoded_invInputs[29]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_158 =
+  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_160 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -11618,7 +11646,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[29],
      cs_decoder_decoded_invInputs[28],
      io_enq_inst[31]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_159 =
+  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_161 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -11634,7 +11662,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[29],
      cs_decoder_decoded_invInputs[28],
      io_enq_inst[31]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_161 =
+  wire [14:0] _cs_decoder_decoded_andMatrixOutputs_T_163 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -11647,23 +11675,6 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[22],
      cs_decoder_decoded_invInputs[24],
      cs_decoder_decoded_invInputs[25],
-     cs_decoder_decoded_invInputs[27],
-     io_enq_inst[30],
-     io_enq_inst[31]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [15:0] _cs_decoder_decoded_andMatrixOutputs_T_162 =
-    {io_enq_inst[0],
-     io_enq_inst[1],
-     cs_decoder_decoded_invInputs[0],
-     cs_decoder_decoded_invInputs[1],
-     io_enq_inst[4],
-     cs_decoder_decoded_invInputs[3],
-     io_enq_inst[6],
-     cs_decoder_decoded_invInputs[20],
-     cs_decoder_decoded_invInputs[21],
-     cs_decoder_decoded_invInputs[22],
-     cs_decoder_decoded_invInputs[24],
-     cs_decoder_decoded_invInputs[25],
-     cs_decoder_decoded_invInputs[26],
      cs_decoder_decoded_invInputs[27],
      io_enq_inst[30],
      io_enq_inst[31]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
@@ -11680,11 +11691,28 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      cs_decoder_decoded_invInputs[22],
      cs_decoder_decoded_invInputs[24],
      cs_decoder_decoded_invInputs[25],
+     cs_decoder_decoded_invInputs[26],
+     cs_decoder_decoded_invInputs[27],
+     io_enq_inst[30],
+     io_enq_inst[31]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
+  wire [15:0] _cs_decoder_decoded_andMatrixOutputs_T_166 =
+    {io_enq_inst[0],
+     io_enq_inst[1],
+     cs_decoder_decoded_invInputs[0],
+     cs_decoder_decoded_invInputs[1],
+     io_enq_inst[4],
+     cs_decoder_decoded_invInputs[3],
+     io_enq_inst[6],
+     cs_decoder_decoded_invInputs[20],
+     cs_decoder_decoded_invInputs[21],
+     cs_decoder_decoded_invInputs[22],
+     cs_decoder_decoded_invInputs[24],
+     cs_decoder_decoded_invInputs[25],
      io_enq_inst[28],
      cs_decoder_decoded_invInputs[27],
      io_enq_inst[30],
      io_enq_inst[31]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [19:0] _cs_decoder_decoded_andMatrixOutputs_T_166 =
+  wire [19:0] _cs_decoder_decoded_andMatrixOutputs_T_168 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -11705,7 +11733,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[29],
      io_enq_inst[30],
      io_enq_inst[31]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
-  wire [20:0] _cs_decoder_decoded_andMatrixOutputs_T_170 =
+  wire [20:0] _cs_decoder_decoded_andMatrixOutputs_T_172 =
     {io_enq_inst[0],
      io_enq_inst[1],
      cs_decoder_decoded_invInputs[0],
@@ -11727,6 +11755,233 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
      io_enq_inst[29],
      io_enq_inst[30],
      io_enq_inst[31]};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:53
+  wire [32:0] _cs_decoder_decoded_orMatrixOutputs_T_32 =
+    {&{io_enq_inst[0],
+       io_enq_inst[1],
+       cs_decoder_decoded_invInputs[0],
+       io_enq_inst[3],
+       cs_decoder_decoded_invInputs[2],
+       cs_decoder_decoded_invInputs[18],
+       cs_decoder_decoded_invInputs[19],
+       cs_decoder_decoded_invInputs[20],
+       cs_decoder_decoded_invInputs[21],
+       cs_decoder_decoded_invInputs[22],
+       cs_decoder_decoded_invInputs[23],
+       cs_decoder_decoded_invInputs[24],
+       cs_decoder_decoded_invInputs[25],
+       cs_decoder_decoded_invInputs[26],
+       cs_decoder_decoded_invInputs[27],
+       cs_decoder_decoded_invInputs[28],
+       cs_decoder_decoded_invInputs[29]},
+     &_cs_decoder_decoded_andMatrixOutputs_T_5,
+     &_cs_decoder_decoded_andMatrixOutputs_T_7,
+     &_cs_decoder_decoded_andMatrixOutputs_T_9,
+     &{io_enq_inst[0],
+       io_enq_inst[1],
+       cs_decoder_decoded_invInputs[0],
+       cs_decoder_decoded_invInputs[1],
+       io_enq_inst[4],
+       io_enq_inst[5],
+       cs_decoder_decoded_invInputs[4],
+       cs_decoder_decoded_invInputs[10],
+       cs_decoder_decoded_invInputs[11],
+       cs_decoder_decoded_invInputs[23],
+       cs_decoder_decoded_invInputs[24],
+       cs_decoder_decoded_invInputs[25],
+       cs_decoder_decoded_invInputs[26],
+       cs_decoder_decoded_invInputs[27],
+       cs_decoder_decoded_invInputs[29]},
+     &_cs_decoder_decoded_andMatrixOutputs_T_14,
+     &{io_enq_inst[0],
+       io_enq_inst[6],
+       cs_decoder_decoded_invInputs[5],
+       cs_decoder_decoded_invInputs[6],
+       cs_decoder_decoded_invInputs[7],
+       cs_decoder_decoded_invInputs[8],
+       cs_decoder_decoded_invInputs[9],
+       cs_decoder_decoded_invInputs[10],
+       cs_decoder_decoded_invInputs[11],
+       cs_decoder_decoded_invInputs[12],
+       cs_decoder_decoded_invInputs[13],
+       cs_decoder_decoded_invInputs[14],
+       cs_decoder_decoded_invInputs[15],
+       cs_decoder_decoded_invInputs[16],
+       cs_decoder_decoded_invInputs[17],
+       cs_decoder_decoded_invInputs[19],
+       cs_decoder_decoded_invInputs[20],
+       cs_decoder_decoded_invInputs[21],
+       cs_decoder_decoded_invInputs[22],
+       cs_decoder_decoded_invInputs[23],
+       cs_decoder_decoded_invInputs[24],
+       cs_decoder_decoded_invInputs[25],
+       cs_decoder_decoded_invInputs[26],
+       cs_decoder_decoded_invInputs[27],
+       cs_decoder_decoded_invInputs[28],
+       cs_decoder_decoded_invInputs[29]},
+     &_cs_decoder_decoded_andMatrixOutputs_T_29,
+     &_cs_decoder_decoded_andMatrixOutputs_T_32,
+     &_cs_decoder_decoded_andMatrixOutputs_T_35,
+     &_cs_decoder_decoded_andMatrixOutputs_T_39,
+     &_cs_decoder_decoded_andMatrixOutputs_T_45,
+     &{io_enq_inst[0],
+       io_enq_inst[1],
+       cs_decoder_decoded_invInputs[0],
+       cs_decoder_decoded_invInputs[1],
+       io_enq_inst[4],
+       io_enq_inst[5],
+       cs_decoder_decoded_invInputs[4],
+       cs_decoder_decoded_invInputs[10],
+       io_enq_inst[13],
+       cs_decoder_decoded_invInputs[23],
+       cs_decoder_decoded_invInputs[24],
+       cs_decoder_decoded_invInputs[25],
+       cs_decoder_decoded_invInputs[26],
+       cs_decoder_decoded_invInputs[28],
+       cs_decoder_decoded_invInputs[29]},
+     &_cs_decoder_decoded_andMatrixOutputs_T_53,
+     &_cs_decoder_decoded_andMatrixOutputs_T_57,
+     &{io_enq_inst[0],
+       io_enq_inst[1],
+       cs_decoder_decoded_invInputs[0],
+       cs_decoder_decoded_invInputs[1],
+       io_enq_inst[4],
+       io_enq_inst[5],
+       cs_decoder_decoded_invInputs[4],
+       cs_decoder_decoded_invInputs[10],
+       io_enq_inst[14],
+       cs_decoder_decoded_invInputs[23],
+       cs_decoder_decoded_invInputs[24],
+       cs_decoder_decoded_invInputs[25],
+       cs_decoder_decoded_invInputs[26],
+       cs_decoder_decoded_invInputs[28],
+       cs_decoder_decoded_invInputs[29]},
+     &_cs_decoder_decoded_andMatrixOutputs_T_60,
+     &_cs_decoder_decoded_andMatrixOutputs_T_77,
+     &_cs_decoder_decoded_andMatrixOutputs_T_85,
+     &{io_enq_inst[0],
+       io_enq_inst[6],
+       cs_decoder_decoded_invInputs[5],
+       cs_decoder_decoded_invInputs[6],
+       cs_decoder_decoded_invInputs[7],
+       cs_decoder_decoded_invInputs[8],
+       cs_decoder_decoded_invInputs[9],
+       cs_decoder_decoded_invInputs[10],
+       cs_decoder_decoded_invInputs[11],
+       cs_decoder_decoded_invInputs[12],
+       cs_decoder_decoded_invInputs[13],
+       cs_decoder_decoded_invInputs[14],
+       cs_decoder_decoded_invInputs[15],
+       cs_decoder_decoded_invInputs[16],
+       cs_decoder_decoded_invInputs[17],
+       cs_decoder_decoded_invInputs[18],
+       io_enq_inst[21],
+       cs_decoder_decoded_invInputs[20],
+       cs_decoder_decoded_invInputs[21],
+       cs_decoder_decoded_invInputs[22],
+       cs_decoder_decoded_invInputs[23],
+       cs_decoder_decoded_invInputs[24],
+       cs_decoder_decoded_invInputs[25],
+       io_enq_inst[28],
+       cs_decoder_decoded_invInputs[28],
+       cs_decoder_decoded_invInputs[29]},
+     &{io_enq_inst[6],
+       cs_decoder_decoded_invInputs[5],
+       cs_decoder_decoded_invInputs[6],
+       cs_decoder_decoded_invInputs[7],
+       cs_decoder_decoded_invInputs[8],
+       cs_decoder_decoded_invInputs[9],
+       cs_decoder_decoded_invInputs[10],
+       cs_decoder_decoded_invInputs[11],
+       cs_decoder_decoded_invInputs[12],
+       cs_decoder_decoded_invInputs[13],
+       cs_decoder_decoded_invInputs[14],
+       cs_decoder_decoded_invInputs[15],
+       cs_decoder_decoded_invInputs[16],
+       cs_decoder_decoded_invInputs[17],
+       io_enq_inst[20],
+       cs_decoder_decoded_invInputs[19],
+       io_enq_inst[22],
+       cs_decoder_decoded_invInputs[21],
+       cs_decoder_decoded_invInputs[22],
+       cs_decoder_decoded_invInputs[23],
+       cs_decoder_decoded_invInputs[24],
+       cs_decoder_decoded_invInputs[25],
+       io_enq_inst[28],
+       cs_decoder_decoded_invInputs[27],
+       cs_decoder_decoded_invInputs[28],
+       cs_decoder_decoded_invInputs[29]},
+     &_cs_decoder_decoded_andMatrixOutputs_T_97,
+     &_cs_decoder_decoded_andMatrixOutputs_T_113,
+     &_cs_decoder_decoded_andMatrixOutputs_T_115,
+     &_cs_decoder_decoded_andMatrixOutputs_T_117,
+     &_cs_decoder_decoded_andMatrixOutputs_T_123,
+     &_cs_decoder_decoded_andMatrixOutputs_T_137,
+     &_cs_decoder_decoded_andMatrixOutputs_T_139,
+     &_cs_decoder_decoded_andMatrixOutputs_T_143,
+     &{io_enq_inst[0],
+       io_enq_inst[1],
+       cs_decoder_decoded_invInputs[0],
+       cs_decoder_decoded_invInputs[1],
+       io_enq_inst[4],
+       cs_decoder_decoded_invInputs[3],
+       cs_decoder_decoded_invInputs[4],
+       io_enq_inst[12],
+       cs_decoder_decoded_invInputs[11],
+       cs_decoder_decoded_invInputs[12],
+       cs_decoder_decoded_invInputs[18],
+       cs_decoder_decoded_invInputs[20],
+       cs_decoder_decoded_invInputs[21],
+       cs_decoder_decoded_invInputs[22],
+       cs_decoder_decoded_invInputs[23],
+       cs_decoder_decoded_invInputs[24],
+       cs_decoder_decoded_invInputs[25],
+       cs_decoder_decoded_invInputs[26],
+       io_enq_inst[29],
+       io_enq_inst[30],
+       cs_decoder_decoded_invInputs[29]},
+     &{io_enq_inst[0],
+       io_enq_inst[1],
+       cs_decoder_decoded_invInputs[0],
+       cs_decoder_decoded_invInputs[1],
+       io_enq_inst[4],
+       io_enq_inst[5],
+       cs_decoder_decoded_invInputs[4],
+       io_enq_inst[12],
+       cs_decoder_decoded_invInputs[11],
+       cs_decoder_decoded_invInputs[23],
+       cs_decoder_decoded_invInputs[24],
+       cs_decoder_decoded_invInputs[25],
+       cs_decoder_decoded_invInputs[26],
+       io_enq_inst[29],
+       io_enq_inst[30],
+       cs_decoder_decoded_invInputs[29]},
+     &_cs_decoder_decoded_andMatrixOutputs_T_155,
+     &{io_enq_inst[6],
+       cs_decoder_decoded_invInputs[5],
+       cs_decoder_decoded_invInputs[6],
+       cs_decoder_decoded_invInputs[7],
+       cs_decoder_decoded_invInputs[8],
+       cs_decoder_decoded_invInputs[9],
+       cs_decoder_decoded_invInputs[10],
+       cs_decoder_decoded_invInputs[11],
+       cs_decoder_decoded_invInputs[12],
+       cs_decoder_decoded_invInputs[13],
+       cs_decoder_decoded_invInputs[14],
+       cs_decoder_decoded_invInputs[15],
+       cs_decoder_decoded_invInputs[16],
+       cs_decoder_decoded_invInputs[17],
+       cs_decoder_decoded_invInputs[18],
+       io_enq_inst[21],
+       cs_decoder_decoded_invInputs[20],
+       cs_decoder_decoded_invInputs[21],
+       io_enq_inst[24],
+       io_enq_inst[25],
+       cs_decoder_decoded_invInputs[24],
+       io_enq_inst[27],
+       io_enq_inst[28],
+       io_enq_inst[29],
+       io_enq_inst[30],
+       cs_decoder_decoded_invInputs[29]}};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:{53,70}, :113:19
   wire [1:0]  _cs_decoder_decoded_orMatrixOutputs_T_82 =
     {&{io_enq_inst[0],
        io_enq_inst[1],
@@ -11760,10 +12015,10 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
        cs_decoder_decoded_invInputs[28],
        cs_decoder_decoded_invInputs[29]}};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:{53,70}, :113:19
   wire [1:0]  cs_rs1_type =
-    {|{&_cs_decoder_decoded_andMatrixOutputs_T_4,
-       &_cs_decoder_decoded_andMatrixOutputs_T_8,
-       &_cs_decoder_decoded_andMatrixOutputs_T_30,
-       &_cs_decoder_decoded_andMatrixOutputs_T_31,
+    {|{&_cs_decoder_decoded_andMatrixOutputs_T_5,
+       &_cs_decoder_decoded_andMatrixOutputs_T_9,
+       &_cs_decoder_decoded_andMatrixOutputs_T_32,
+       &_cs_decoder_decoded_andMatrixOutputs_T_33,
        &{io_enq_inst[0],
          io_enq_inst[1],
          cs_decoder_decoded_invInputs[0],
@@ -11782,51 +12037,52 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
          io_enq_inst[6],
          io_enq_inst[13],
          io_enq_inst[14]},
-       &_cs_decoder_decoded_andMatrixOutputs_T_90,
-       &_cs_decoder_decoded_andMatrixOutputs_T_93,
-       &_cs_decoder_decoded_andMatrixOutputs_T_155},
-     |{&_cs_decoder_decoded_andMatrixOutputs_T_19,
-       &_cs_decoder_decoded_andMatrixOutputs_T_23,
-       &_cs_decoder_decoded_andMatrixOutputs_T_100,
-       &_cs_decoder_decoded_andMatrixOutputs_T_101,
+       &_cs_decoder_decoded_andMatrixOutputs_T_92,
+       &_cs_decoder_decoded_andMatrixOutputs_T_95,
+       &_cs_decoder_decoded_andMatrixOutputs_T_157},
+     |{&_cs_decoder_decoded_andMatrixOutputs_T_20,
+       &_cs_decoder_decoded_andMatrixOutputs_T_24,
        &_cs_decoder_decoded_andMatrixOutputs_T_102,
-       &_cs_decoder_decoded_andMatrixOutputs_T_131,
+       &_cs_decoder_decoded_andMatrixOutputs_T_103,
+       &_cs_decoder_decoded_andMatrixOutputs_T_104,
        &_cs_decoder_decoded_andMatrixOutputs_T_133,
-       &_cs_decoder_decoded_andMatrixOutputs_T_139,
-       &_cs_decoder_decoded_andMatrixOutputs_T_162,
-       &_cs_decoder_decoded_andMatrixOutputs_T_166}};	// generators/rocket-chip/src/main/scala/rocket/Decode.scala:50:77, src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:{53,70}, :113:{19,36}
+       &_cs_decoder_decoded_andMatrixOutputs_T_135,
+       &_cs_decoder_decoded_andMatrixOutputs_T_141,
+       &_cs_decoder_decoded_andMatrixOutputs_T_164,
+       &_cs_decoder_decoded_andMatrixOutputs_T_168}};	// generators/rocket-chip/src/main/scala/rocket/Decode.scala:50:77, src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:{53,70}, :113:{19,36}
   wire [1:0]  cs_rs2_type =
     {|{&_cs_decoder_decoded_andMatrixOutputs_T,
        &_cs_decoder_decoded_andMatrixOutputs_T_2,
-       &_cs_decoder_decoded_andMatrixOutputs_T_4,
-       &_cs_decoder_decoded_andMatrixOutputs_T_7,
+       &_cs_decoder_decoded_andMatrixOutputs_T_5,
        &_cs_decoder_decoded_andMatrixOutputs_T_8,
-       &_cs_decoder_decoded_andMatrixOutputs_T_29,
+       &_cs_decoder_decoded_andMatrixOutputs_T_9,
        &_cs_decoder_decoded_andMatrixOutputs_T_30,
        &_cs_decoder_decoded_andMatrixOutputs_T_31,
-       &_cs_decoder_decoded_andMatrixOutputs_T_34,
+       &_cs_decoder_decoded_andMatrixOutputs_T_32,
+       &_cs_decoder_decoded_andMatrixOutputs_T_33,
        &_cs_decoder_decoded_andMatrixOutputs_T_36,
        &_cs_decoder_decoded_andMatrixOutputs_T_38,
        &_cs_decoder_decoded_andMatrixOutputs_T_40,
-       &_cs_decoder_decoded_andMatrixOutputs_T_43,
-       &_cs_decoder_decoded_andMatrixOutputs_T_51,
-       &_cs_decoder_decoded_andMatrixOutputs_T_83,
-       &_cs_decoder_decoded_andMatrixOutputs_T_87,
-       &_cs_decoder_decoded_andMatrixOutputs_T_90,
-       &_cs_decoder_decoded_andMatrixOutputs_T_93,
-       &_cs_decoder_decoded_andMatrixOutputs_T_111,
-       &_cs_decoder_decoded_andMatrixOutputs_T_115,
-       &_cs_decoder_decoded_andMatrixOutputs_T_121,
-       &_cs_decoder_decoded_andMatrixOutputs_T_125,
-       &_cs_decoder_decoded_andMatrixOutputs_T_131,
+       &_cs_decoder_decoded_andMatrixOutputs_T_42,
+       &_cs_decoder_decoded_andMatrixOutputs_T_45,
+       &_cs_decoder_decoded_andMatrixOutputs_T_53,
+       &_cs_decoder_decoded_andMatrixOutputs_T_85,
+       &_cs_decoder_decoded_andMatrixOutputs_T_89,
+       &_cs_decoder_decoded_andMatrixOutputs_T_92,
+       &_cs_decoder_decoded_andMatrixOutputs_T_95,
+       &_cs_decoder_decoded_andMatrixOutputs_T_113,
+       &_cs_decoder_decoded_andMatrixOutputs_T_117,
+       &_cs_decoder_decoded_andMatrixOutputs_T_123,
+       &_cs_decoder_decoded_andMatrixOutputs_T_127,
        &_cs_decoder_decoded_andMatrixOutputs_T_133,
        &_cs_decoder_decoded_andMatrixOutputs_T_135,
-       &_cs_decoder_decoded_andMatrixOutputs_T_139,
+       &_cs_decoder_decoded_andMatrixOutputs_T_137,
        &_cs_decoder_decoded_andMatrixOutputs_T_141,
-       &_cs_decoder_decoded_andMatrixOutputs_T_142,
        &_cs_decoder_decoded_andMatrixOutputs_T_143,
-       &_cs_decoder_decoded_andMatrixOutputs_T_153,
+       &_cs_decoder_decoded_andMatrixOutputs_T_144,
+       &_cs_decoder_decoded_andMatrixOutputs_T_145,
        &_cs_decoder_decoded_andMatrixOutputs_T_155,
+       &_cs_decoder_decoded_andMatrixOutputs_T_157,
        &{io_enq_inst[0],
          io_enq_inst[1],
          cs_decoder_decoded_invInputs[0],
@@ -11843,74 +12099,76 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
          cs_decoder_decoded_invInputs[25],
          io_enq_inst[30],
          io_enq_inst[31]},
-       &_cs_decoder_decoded_andMatrixOutputs_T_161},
-     |{&_cs_decoder_decoded_andMatrixOutputs_T_19,
-       &_cs_decoder_decoded_andMatrixOutputs_T_23,
-       &_cs_decoder_decoded_andMatrixOutputs_T_46,
-       &_cs_decoder_decoded_andMatrixOutputs_T_100,
-       &_cs_decoder_decoded_andMatrixOutputs_T_101,
-       &_cs_decoder_decoded_andMatrixOutputs_T_102}};	// generators/rocket-chip/src/main/scala/rocket/Decode.scala:50:77, src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:{53,70}, :113:{19,36}
+       &_cs_decoder_decoded_andMatrixOutputs_T_163},
+     |{&_cs_decoder_decoded_andMatrixOutputs_T_20,
+       &_cs_decoder_decoded_andMatrixOutputs_T_24,
+       &_cs_decoder_decoded_andMatrixOutputs_T_48,
+       &_cs_decoder_decoded_andMatrixOutputs_T_102,
+       &_cs_decoder_decoded_andMatrixOutputs_T_103,
+       &_cs_decoder_decoded_andMatrixOutputs_T_104}};	// generators/rocket-chip/src/main/scala/rocket/Decode.scala:50:77, src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:{53,70}, :113:{19,36}
   wire [2:0]  cs_imm_sel =
     {{&_cs_decoder_decoded_andMatrixOutputs_T,
       &_cs_decoder_decoded_andMatrixOutputs_T_2,
       &_cs_decoder_decoded_andMatrixOutputs_T_3,
-      &_cs_decoder_decoded_andMatrixOutputs_T_7,
       &_cs_decoder_decoded_andMatrixOutputs_T_8,
-      &_cs_decoder_decoded_andMatrixOutputs_T_28,
-      &_cs_decoder_decoded_andMatrixOutputs_T_32,
-      &_cs_decoder_decoded_andMatrixOutputs_T_34,
-      &_cs_decoder_decoded_andMatrixOutputs_T_36,
-      &_cs_decoder_decoded_andMatrixOutputs_T_37,
-      &_cs_decoder_decoded_andMatrixOutputs_T_39,
-      &_cs_decoder_decoded_andMatrixOutputs_T_43,
-      &_cs_decoder_decoded_andMatrixOutputs_T_51,
-      &_cs_decoder_decoded_andMatrixOutputs_T_58,
-      &_cs_decoder_decoded_andMatrixOutputs_T_81,
-      &_cs_decoder_decoded_andMatrixOutputs_T_83,
-      &_cs_decoder_decoded_andMatrixOutputs_T_91,
-      &_cs_decoder_decoded_andMatrixOutputs_T_94,
-      &_cs_decoder_decoded_andMatrixOutputs_T_111,
-      &_cs_decoder_decoded_andMatrixOutputs_T_115,
-      &_cs_decoder_decoded_andMatrixOutputs_T_121,
-      &_cs_decoder_decoded_andMatrixOutputs_T_125,
-      &_cs_decoder_decoded_andMatrixOutputs_T_135,
-      &_cs_decoder_decoded_andMatrixOutputs_T_144,
-      &_cs_decoder_decoded_andMatrixOutputs_T_145,
-      &_cs_decoder_decoded_andMatrixOutputs_T_147,
-      &_cs_decoder_decoded_andMatrixOutputs_T_153,
-      &_cs_decoder_decoded_andMatrixOutputs_T_156,
-      &_cs_decoder_decoded_andMatrixOutputs_T_164} == 29'h0,
-     {&_cs_decoder_decoded_andMatrixOutputs_T,
-      &_cs_decoder_decoded_andMatrixOutputs_T_2,
-      &_cs_decoder_decoded_andMatrixOutputs_T_3,
-      &_cs_decoder_decoded_andMatrixOutputs_T_7,
+      &_cs_decoder_decoded_andMatrixOutputs_T_9,
       &_cs_decoder_decoded_andMatrixOutputs_T_29,
-      &_cs_decoder_decoded_andMatrixOutputs_T_30,
-      &_cs_decoder_decoded_andMatrixOutputs_T_32,
+      &_cs_decoder_decoded_andMatrixOutputs_T_31,
       &_cs_decoder_decoded_andMatrixOutputs_T_34,
       &_cs_decoder_decoded_andMatrixOutputs_T_36,
       &_cs_decoder_decoded_andMatrixOutputs_T_38,
       &_cs_decoder_decoded_andMatrixOutputs_T_39,
-      &_cs_decoder_decoded_andMatrixOutputs_T_43,
-      &_cs_decoder_decoded_andMatrixOutputs_T_51,
-      &_cs_decoder_decoded_andMatrixOutputs_T_81,
+      &_cs_decoder_decoded_andMatrixOutputs_T_41,
+      &_cs_decoder_decoded_andMatrixOutputs_T_45,
+      &_cs_decoder_decoded_andMatrixOutputs_T_53,
+      &_cs_decoder_decoded_andMatrixOutputs_T_60,
       &_cs_decoder_decoded_andMatrixOutputs_T_83,
-      &_cs_decoder_decoded_andMatrixOutputs_T_91,
-      &_cs_decoder_decoded_andMatrixOutputs_T_94,
-      &_cs_decoder_decoded_andMatrixOutputs_T_111,
-      &_cs_decoder_decoded_andMatrixOutputs_T_115,
-      &_cs_decoder_decoded_andMatrixOutputs_T_121,
-      &_cs_decoder_decoded_andMatrixOutputs_T_125,
-      &_cs_decoder_decoded_andMatrixOutputs_T_135,
-      &_cs_decoder_decoded_andMatrixOutputs_T_144,
-      &_cs_decoder_decoded_andMatrixOutputs_T_145,
+      &_cs_decoder_decoded_andMatrixOutputs_T_85,
+      &_cs_decoder_decoded_andMatrixOutputs_T_93,
+      &_cs_decoder_decoded_andMatrixOutputs_T_96,
+      &_cs_decoder_decoded_andMatrixOutputs_T_113,
+      &_cs_decoder_decoded_andMatrixOutputs_T_117,
+      &_cs_decoder_decoded_andMatrixOutputs_T_123,
+      &_cs_decoder_decoded_andMatrixOutputs_T_127,
+      &_cs_decoder_decoded_andMatrixOutputs_T_137,
+      &_cs_decoder_decoded_andMatrixOutputs_T_146,
       &_cs_decoder_decoded_andMatrixOutputs_T_147,
-      &_cs_decoder_decoded_andMatrixOutputs_T_153,
-      &_cs_decoder_decoded_andMatrixOutputs_T_156,
-      &_cs_decoder_decoded_andMatrixOutputs_T_164} == 28'h0,
-     |{&_cs_decoder_decoded_andMatrixOutputs_T_8,
-       &_cs_decoder_decoded_andMatrixOutputs_T_10,
-       &_cs_decoder_decoded_andMatrixOutputs_T_45,
+      &_cs_decoder_decoded_andMatrixOutputs_T_149,
+      &_cs_decoder_decoded_andMatrixOutputs_T_155,
+      &_cs_decoder_decoded_andMatrixOutputs_T_158,
+      &_cs_decoder_decoded_andMatrixOutputs_T_166} == 30'h0,
+     {&_cs_decoder_decoded_andMatrixOutputs_T,
+      &_cs_decoder_decoded_andMatrixOutputs_T_2,
+      &_cs_decoder_decoded_andMatrixOutputs_T_3,
+      &_cs_decoder_decoded_andMatrixOutputs_T_8,
+      &_cs_decoder_decoded_andMatrixOutputs_T_30,
+      &_cs_decoder_decoded_andMatrixOutputs_T_31,
+      &_cs_decoder_decoded_andMatrixOutputs_T_32,
+      &_cs_decoder_decoded_andMatrixOutputs_T_34,
+      &_cs_decoder_decoded_andMatrixOutputs_T_36,
+      &_cs_decoder_decoded_andMatrixOutputs_T_38,
+      &_cs_decoder_decoded_andMatrixOutputs_T_40,
+      &_cs_decoder_decoded_andMatrixOutputs_T_41,
+      &_cs_decoder_decoded_andMatrixOutputs_T_45,
+      &_cs_decoder_decoded_andMatrixOutputs_T_53,
+      &_cs_decoder_decoded_andMatrixOutputs_T_83,
+      &_cs_decoder_decoded_andMatrixOutputs_T_85,
+      &_cs_decoder_decoded_andMatrixOutputs_T_93,
+      &_cs_decoder_decoded_andMatrixOutputs_T_96,
+      &_cs_decoder_decoded_andMatrixOutputs_T_113,
+      &_cs_decoder_decoded_andMatrixOutputs_T_117,
+      &_cs_decoder_decoded_andMatrixOutputs_T_123,
+      &_cs_decoder_decoded_andMatrixOutputs_T_127,
+      &_cs_decoder_decoded_andMatrixOutputs_T_137,
+      &_cs_decoder_decoded_andMatrixOutputs_T_146,
+      &_cs_decoder_decoded_andMatrixOutputs_T_147,
+      &_cs_decoder_decoded_andMatrixOutputs_T_149,
+      &_cs_decoder_decoded_andMatrixOutputs_T_155,
+      &_cs_decoder_decoded_andMatrixOutputs_T_158,
+      &_cs_decoder_decoded_andMatrixOutputs_T_166} == 29'h0,
+     |{&_cs_decoder_decoded_andMatrixOutputs_T_9,
+       &_cs_decoder_decoded_andMatrixOutputs_T_11,
+       &_cs_decoder_decoded_andMatrixOutputs_T_47,
        &{io_enq_inst[0],
          io_enq_inst[1],
          cs_decoder_decoded_invInputs[0],
@@ -11928,14 +12186,14 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
          cs_decoder_decoded_invInputs[27],
          cs_decoder_decoded_invInputs[28],
          cs_decoder_decoded_invInputs[29]},
-       &_cs_decoder_decoded_andMatrixOutputs_T_105,
-       &_cs_decoder_decoded_andMatrixOutputs_T_106}};	// generators/rocket-chip/src/main/scala/rocket/Decode.scala:50:77, src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:{53,70}, :113:{19,36}
+       &_cs_decoder_decoded_andMatrixOutputs_T_107,
+       &_cs_decoder_decoded_andMatrixOutputs_T_108}};	// generators/rocket-chip/src/main/scala/rocket/Decode.scala:50:77, src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:{53,70}, :113:{19,36}
   wire [4:0]  cs_mem_cmd =
-    {&_cs_decoder_decoded_andMatrixOutputs_T_95,
-     &_cs_decoder_decoded_andMatrixOutputs_T_47,
-     |{&_cs_decoder_decoded_andMatrixOutputs_T_82,
-       &_cs_decoder_decoded_andMatrixOutputs_T_87,
-       &_cs_decoder_decoded_andMatrixOutputs_T_95,
+    {&_cs_decoder_decoded_andMatrixOutputs_T_97,
+     &_cs_decoder_decoded_andMatrixOutputs_T_49,
+     |{&_cs_decoder_decoded_andMatrixOutputs_T_84,
+       &_cs_decoder_decoded_andMatrixOutputs_T_89,
+       &_cs_decoder_decoded_andMatrixOutputs_T_97,
        &{io_enq_inst[0],
          io_enq_inst[1],
          io_enq_inst[2],
@@ -11948,8 +12206,8 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
          cs_decoder_decoded_invInputs[25],
          cs_decoder_decoded_invInputs[26],
          io_enq_inst[31]}},
-     |{&_cs_decoder_decoded_andMatrixOutputs_T_87,
-       &_cs_decoder_decoded_andMatrixOutputs_T_99,
+     |{&_cs_decoder_decoded_andMatrixOutputs_T_89,
+       &_cs_decoder_decoded_andMatrixOutputs_T_101,
        &{io_enq_inst[0],
          io_enq_inst[1],
          io_enq_inst[2],
@@ -11962,9 +12220,9 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
          cs_decoder_decoded_invInputs[25],
          cs_decoder_decoded_invInputs[26],
          io_enq_inst[30]}},
-     |{&_cs_decoder_decoded_andMatrixOutputs_T_10,
-       &_cs_decoder_decoded_andMatrixOutputs_T_45,
-       &_cs_decoder_decoded_andMatrixOutputs_T_99,
+     |{&_cs_decoder_decoded_andMatrixOutputs_T_11,
+       &_cs_decoder_decoded_andMatrixOutputs_T_47,
+       &_cs_decoder_decoded_andMatrixOutputs_T_101,
        &{io_enq_inst[0],
          io_enq_inst[1],
          io_enq_inst[2],
@@ -11978,13 +12236,13 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
          cs_decoder_decoded_invInputs[26],
          io_enq_inst[29]}}};	// generators/rocket-chip/src/main/scala/rocket/Decode.scala:50:77, src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:{53,70}, :113:{19,36}
   wire [2:0]  cs_csr_cmd =
-    {|{&_cs_decoder_decoded_andMatrixOutputs_T_31,
-       &_cs_decoder_decoded_andMatrixOutputs_T_38,
-       &_cs_decoder_decoded_andMatrixOutputs_T_51,
-       &_cs_decoder_decoded_andMatrixOutputs_T_90,
-       &_cs_decoder_decoded_andMatrixOutputs_T_93,
-       &_cs_decoder_decoded_andMatrixOutputs_T_155},
-     |{&_cs_decoder_decoded_andMatrixOutputs_T_51,
+    {|{&_cs_decoder_decoded_andMatrixOutputs_T_33,
+       &_cs_decoder_decoded_andMatrixOutputs_T_40,
+       &_cs_decoder_decoded_andMatrixOutputs_T_53,
+       &_cs_decoder_decoded_andMatrixOutputs_T_92,
+       &_cs_decoder_decoded_andMatrixOutputs_T_95,
+       &_cs_decoder_decoded_andMatrixOutputs_T_157},
+     |{&_cs_decoder_decoded_andMatrixOutputs_T_53,
        &{io_enq_inst[0],
          io_enq_inst[1],
          cs_decoder_decoded_invInputs[0],
@@ -12005,7 +12263,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
          cs_decoder_decoded_invInputs[27],
          cs_decoder_decoded_invInputs[28],
          cs_decoder_decoded_invInputs[29]}},
-     &_cs_decoder_decoded_andMatrixOutputs_T_38};	// generators/rocket-chip/src/main/scala/rocket/Decode.scala:50:77, src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:{53,70}, :113:{19,36}
+     &_cs_decoder_decoded_andMatrixOutputs_T_40};	// generators/rocket-chip/src/main/scala/rocket/Decode.scala:50:77, src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:{53,70}, :113:{19,36}
   wire        _uop_lrs1_rtype_T_1 = io_enq_inst[19:15] == 5'h0;	// src/main/scala/chisel3/util/pla.scala:113:36, src/main/scala/superscalar/backend/decode/Decode.scala:176:18, :236:56
   wire [1:0]  uop_lrs2_rtype =
     cs_rs2_type == 2'h0 & io_enq_inst[24:20] == 5'h0 ? 2'h3 : cs_rs2_type;	// generators/rocket-chip/src/main/scala/rocket/Decode.scala:50:77, src/main/scala/chisel3/util/pla.scala:113:36, src/main/scala/superscalar/backend/decode/Decode.scala:177:18, :237:{24,37,48,56}
@@ -12031,149 +12289,151 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
     |{&_cs_decoder_decoded_andMatrixOutputs_T_1,
       &_cs_decoder_decoded_andMatrixOutputs_T_2,
       &_cs_decoder_decoded_andMatrixOutputs_T_3,
-      &_cs_decoder_decoded_andMatrixOutputs_T_39,
-      &_cs_decoder_decoded_andMatrixOutputs_T_47,
-      &_cs_decoder_decoded_andMatrixOutputs_T_82,
-      &_cs_decoder_decoded_andMatrixOutputs_T_87,
-      &_cs_decoder_decoded_andMatrixOutputs_T_10,
-      &_cs_decoder_decoded_andMatrixOutputs_T_47,
-      &_cs_decoder_decoded_andMatrixOutputs_T_82};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:36, src/main/scala/superscalar/backend/decode/Decode.scala:147:7, :224:98
+      &_cs_decoder_decoded_andMatrixOutputs_T_41,
+      &_cs_decoder_decoded_andMatrixOutputs_T_49,
+      &_cs_decoder_decoded_andMatrixOutputs_T_84,
+      &_cs_decoder_decoded_andMatrixOutputs_T_89,
+      &_cs_decoder_decoded_andMatrixOutputs_T_11,
+      &_cs_decoder_decoded_andMatrixOutputs_T_49,
+      &_cs_decoder_decoded_andMatrixOutputs_T_84};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:36, src/main/scala/superscalar/backend/decode/Decode.scala:147:7, :224:98
   assign io_deq_iq_type_1 =
     |{(|_cs_decoder_decoded_orMatrixOutputs_T_82)
-        | (&_cs_decoder_decoded_andMatrixOutputs_T_76),
-      &_cs_decoder_decoded_andMatrixOutputs_T_164,
-      &_cs_decoder_decoded_andMatrixOutputs_T_170};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7, :222:99
+        | (&_cs_decoder_decoded_andMatrixOutputs_T_78),
+      &_cs_decoder_decoded_andMatrixOutputs_T_166,
+      &_cs_decoder_decoded_andMatrixOutputs_T_172};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7, :222:99
   assign io_deq_iq_type_2 =
-    |{&_cs_decoder_decoded_andMatrixOutputs_T_6,
-      &_cs_decoder_decoded_andMatrixOutputs_T_7,
-      &_cs_decoder_decoded_andMatrixOutputs_T_12,
-      &_cs_decoder_decoded_andMatrixOutputs_T_15,
+    |{&_cs_decoder_decoded_andMatrixOutputs_T_7,
+      &_cs_decoder_decoded_andMatrixOutputs_T_8,
+      &_cs_decoder_decoded_andMatrixOutputs_T_13,
       &_cs_decoder_decoded_andMatrixOutputs_T_16,
       &_cs_decoder_decoded_andMatrixOutputs_T_17,
-      &_cs_decoder_decoded_andMatrixOutputs_T_34,
-      &_cs_decoder_decoded_andMatrixOutputs_T_35,
-      &_cs_decoder_decoded_andMatrixOutputs_T_43,
-      &_cs_decoder_decoded_andMatrixOutputs_T_55,
-      &_cs_decoder_decoded_andMatrixOutputs_T_81,
-      &_cs_decoder_decoded_andMatrixOutputs_T_83,
-      &_cs_decoder_decoded_andMatrixOutputs_T_84,
-      &_cs_decoder_decoded_andMatrixOutputs_T_105,
-      &_cs_decoder_decoded_andMatrixOutputs_T_106,
-      &_cs_decoder_decoded_andMatrixOutputs_T_111,
-      &_cs_decoder_decoded_andMatrixOutputs_T_113,
-      &_cs_decoder_decoded_andMatrixOutputs_T_115,
-      &_cs_decoder_decoded_andMatrixOutputs_T_121,
-      &_cs_decoder_decoded_andMatrixOutputs_T_124,
-      &_cs_decoder_decoded_andMatrixOutputs_T_135,
-      &_cs_decoder_decoded_andMatrixOutputs_T_137,
-      &_cs_decoder_decoded_andMatrixOutputs_T_141,
-      &_cs_decoder_decoded_andMatrixOutputs_T_142,
-      &_cs_decoder_decoded_andMatrixOutputs_T_143,
-      &_cs_decoder_decoded_andMatrixOutputs_T_148,
-      &_cs_decoder_decoded_andMatrixOutputs_T_153,
-      &_cs_decoder_decoded_andMatrixOutputs_T_9,
-      &_cs_decoder_decoded_andMatrixOutputs_T_26,
-      &_cs_decoder_decoded_andMatrixOutputs_T_28,
-      &_cs_decoder_decoded_andMatrixOutputs_T_30,
-      &_cs_decoder_decoded_andMatrixOutputs_T_58,
+      &_cs_decoder_decoded_andMatrixOutputs_T_18,
       &_cs_decoder_decoded_andMatrixOutputs_T_31,
-      &_cs_decoder_decoded_andMatrixOutputs_T_38,
-      &_cs_decoder_decoded_andMatrixOutputs_T_51,
-      &_cs_decoder_decoded_andMatrixOutputs_T_90,
-      &_cs_decoder_decoded_andMatrixOutputs_T_93,
-      &_cs_decoder_decoded_andMatrixOutputs_T_95,
-      &_cs_decoder_decoded_andMatrixOutputs_T_155};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:36, src/main/scala/superscalar/backend/decode/Decode.scala:147:7, :223:99
-  assign io_deq_iq_type_3 =
-    |{&_cs_decoder_decoded_andMatrixOutputs_T_19,
-      &_cs_decoder_decoded_andMatrixOutputs_T_24,
-      &_cs_decoder_decoded_andMatrixOutputs_T_25,
-      &_cs_decoder_decoded_andMatrixOutputs_T_102,
-      &_cs_decoder_decoded_andMatrixOutputs_T_103,
-      &_cs_decoder_decoded_andMatrixOutputs_T_132,
-      &_cs_decoder_decoded_andMatrixOutputs_T_134,
-      &_cs_decoder_decoded_andMatrixOutputs_T_98,
-      &_cs_decoder_decoded_andMatrixOutputs_T_139,
-      &_cs_decoder_decoded_andMatrixOutputs_T_46,
-      &_cs_decoder_decoded_andMatrixOutputs_T_158,
-      &_cs_decoder_decoded_andMatrixOutputs_T_159,
-      &_cs_decoder_decoded_andMatrixOutputs_T_162,
-      &_cs_decoder_decoded_andMatrixOutputs_T_166};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:36, src/main/scala/superscalar/backend/decode/Decode.scala:147:7, :225:98
-  assign io_deq_fu_code_0 =
-    |{&_cs_decoder_decoded_andMatrixOutputs_T_6,
-      &_cs_decoder_decoded_andMatrixOutputs_T_7,
-      &_cs_decoder_decoded_andMatrixOutputs_T_12,
-      &_cs_decoder_decoded_andMatrixOutputs_T_15,
-      &_cs_decoder_decoded_andMatrixOutputs_T_16,
-      &_cs_decoder_decoded_andMatrixOutputs_T_17,
-      &_cs_decoder_decoded_andMatrixOutputs_T_34,
-      &_cs_decoder_decoded_andMatrixOutputs_T_35,
-      &_cs_decoder_decoded_andMatrixOutputs_T_43,
-      &_cs_decoder_decoded_andMatrixOutputs_T_55,
-      &_cs_decoder_decoded_andMatrixOutputs_T_81,
+      &_cs_decoder_decoded_andMatrixOutputs_T_36,
+      &_cs_decoder_decoded_andMatrixOutputs_T_37,
+      &_cs_decoder_decoded_andMatrixOutputs_T_45,
+      &_cs_decoder_decoded_andMatrixOutputs_T_57,
       &_cs_decoder_decoded_andMatrixOutputs_T_83,
-      &_cs_decoder_decoded_andMatrixOutputs_T_84,
-      &_cs_decoder_decoded_andMatrixOutputs_T_105,
-      &_cs_decoder_decoded_andMatrixOutputs_T_106,
-      &_cs_decoder_decoded_andMatrixOutputs_T_111,
+      &_cs_decoder_decoded_andMatrixOutputs_T_85,
+      &_cs_decoder_decoded_andMatrixOutputs_T_86,
+      &_cs_decoder_decoded_andMatrixOutputs_T_107,
+      &_cs_decoder_decoded_andMatrixOutputs_T_108,
       &_cs_decoder_decoded_andMatrixOutputs_T_113,
       &_cs_decoder_decoded_andMatrixOutputs_T_115,
-      &_cs_decoder_decoded_andMatrixOutputs_T_121,
-      &_cs_decoder_decoded_andMatrixOutputs_T_124,
-      &_cs_decoder_decoded_andMatrixOutputs_T_135,
+      &_cs_decoder_decoded_andMatrixOutputs_T_117,
+      &_cs_decoder_decoded_andMatrixOutputs_T_123,
+      &_cs_decoder_decoded_andMatrixOutputs_T_126,
       &_cs_decoder_decoded_andMatrixOutputs_T_137,
-      &_cs_decoder_decoded_andMatrixOutputs_T_141,
-      &_cs_decoder_decoded_andMatrixOutputs_T_142,
+      &_cs_decoder_decoded_andMatrixOutputs_T_139,
       &_cs_decoder_decoded_andMatrixOutputs_T_143,
-      &_cs_decoder_decoded_andMatrixOutputs_T_148,
-      &_cs_decoder_decoded_andMatrixOutputs_T_153};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
+      &_cs_decoder_decoded_andMatrixOutputs_T_144,
+      &_cs_decoder_decoded_andMatrixOutputs_T_145,
+      &_cs_decoder_decoded_andMatrixOutputs_T_150,
+      &_cs_decoder_decoded_andMatrixOutputs_T_155,
+      &_cs_decoder_decoded_andMatrixOutputs_T_10,
+      &_cs_decoder_decoded_andMatrixOutputs_T_27,
+      &_cs_decoder_decoded_andMatrixOutputs_T_29,
+      &_cs_decoder_decoded_andMatrixOutputs_T_32,
+      &_cs_decoder_decoded_andMatrixOutputs_T_60,
+      &_cs_decoder_decoded_andMatrixOutputs_T_33,
+      &_cs_decoder_decoded_andMatrixOutputs_T_40,
+      &_cs_decoder_decoded_andMatrixOutputs_T_53,
+      &_cs_decoder_decoded_andMatrixOutputs_T_92,
+      &_cs_decoder_decoded_andMatrixOutputs_T_95,
+      &_cs_decoder_decoded_andMatrixOutputs_T_97,
+      &_cs_decoder_decoded_andMatrixOutputs_T_157};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:36, src/main/scala/superscalar/backend/decode/Decode.scala:147:7, :223:99
+  assign io_deq_iq_type_3 =
+    |{&_cs_decoder_decoded_andMatrixOutputs_T_20,
+      &_cs_decoder_decoded_andMatrixOutputs_T_25,
+      &_cs_decoder_decoded_andMatrixOutputs_T_26,
+      &_cs_decoder_decoded_andMatrixOutputs_T_104,
+      &_cs_decoder_decoded_andMatrixOutputs_T_105,
+      &_cs_decoder_decoded_andMatrixOutputs_T_134,
+      &_cs_decoder_decoded_andMatrixOutputs_T_136,
+      &_cs_decoder_decoded_andMatrixOutputs_T_100,
+      &_cs_decoder_decoded_andMatrixOutputs_T_141,
+      &_cs_decoder_decoded_andMatrixOutputs_T_48,
+      &_cs_decoder_decoded_andMatrixOutputs_T_160,
+      &_cs_decoder_decoded_andMatrixOutputs_T_161,
+      &_cs_decoder_decoded_andMatrixOutputs_T_164,
+      &_cs_decoder_decoded_andMatrixOutputs_T_168};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:36, src/main/scala/superscalar/backend/decode/Decode.scala:147:7, :225:98
+  assign io_deq_fu_code_0 =
+    |{&_cs_decoder_decoded_andMatrixOutputs_T_7,
+      &_cs_decoder_decoded_andMatrixOutputs_T_8,
+      &_cs_decoder_decoded_andMatrixOutputs_T_13,
+      &_cs_decoder_decoded_andMatrixOutputs_T_16,
+      &_cs_decoder_decoded_andMatrixOutputs_T_17,
+      &_cs_decoder_decoded_andMatrixOutputs_T_18,
+      &_cs_decoder_decoded_andMatrixOutputs_T_31,
+      &_cs_decoder_decoded_andMatrixOutputs_T_36,
+      &_cs_decoder_decoded_andMatrixOutputs_T_37,
+      &_cs_decoder_decoded_andMatrixOutputs_T_45,
+      &_cs_decoder_decoded_andMatrixOutputs_T_57,
+      &_cs_decoder_decoded_andMatrixOutputs_T_83,
+      &_cs_decoder_decoded_andMatrixOutputs_T_85,
+      &_cs_decoder_decoded_andMatrixOutputs_T_86,
+      &_cs_decoder_decoded_andMatrixOutputs_T_107,
+      &_cs_decoder_decoded_andMatrixOutputs_T_108,
+      &_cs_decoder_decoded_andMatrixOutputs_T_113,
+      &_cs_decoder_decoded_andMatrixOutputs_T_115,
+      &_cs_decoder_decoded_andMatrixOutputs_T_117,
+      &_cs_decoder_decoded_andMatrixOutputs_T_123,
+      &_cs_decoder_decoded_andMatrixOutputs_T_126,
+      &_cs_decoder_decoded_andMatrixOutputs_T_137,
+      &_cs_decoder_decoded_andMatrixOutputs_T_139,
+      &_cs_decoder_decoded_andMatrixOutputs_T_143,
+      &_cs_decoder_decoded_andMatrixOutputs_T_144,
+      &_cs_decoder_decoded_andMatrixOutputs_T_145,
+      &_cs_decoder_decoded_andMatrixOutputs_T_150,
+      &_cs_decoder_decoded_andMatrixOutputs_T_155};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
   assign io_deq_fu_code_1 =
     |{&_cs_decoder_decoded_andMatrixOutputs_T_1,
       &_cs_decoder_decoded_andMatrixOutputs_T_2,
       &_cs_decoder_decoded_andMatrixOutputs_T_3,
-      &_cs_decoder_decoded_andMatrixOutputs_T_39,
-      &_cs_decoder_decoded_andMatrixOutputs_T_47,
-      &_cs_decoder_decoded_andMatrixOutputs_T_82,
-      &_cs_decoder_decoded_andMatrixOutputs_T_87};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
+      &_cs_decoder_decoded_andMatrixOutputs_T_41,
+      &_cs_decoder_decoded_andMatrixOutputs_T_49,
+      &_cs_decoder_decoded_andMatrixOutputs_T_84,
+      &_cs_decoder_decoded_andMatrixOutputs_T_89};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
   assign io_deq_fu_code_2 =
-    |{&_cs_decoder_decoded_andMatrixOutputs_T_10,
-      &_cs_decoder_decoded_andMatrixOutputs_T_47,
-      &_cs_decoder_decoded_andMatrixOutputs_T_82};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
+    |{&_cs_decoder_decoded_andMatrixOutputs_T_11,
+      &_cs_decoder_decoded_andMatrixOutputs_T_49,
+      &_cs_decoder_decoded_andMatrixOutputs_T_84};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
   assign io_deq_fu_code_3 = |_cs_decoder_decoded_orMatrixOutputs_T_82;	// src/main/scala/chisel3/util/pla.scala:113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
-  assign io_deq_fu_code_4 = &_cs_decoder_decoded_andMatrixOutputs_T_76;	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
+  assign io_deq_fu_code_4 = &_cs_decoder_decoded_andMatrixOutputs_T_78;	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
   assign io_deq_fu_code_5 =
-    |{&_cs_decoder_decoded_andMatrixOutputs_T_31,
-      &_cs_decoder_decoded_andMatrixOutputs_T_38,
-      &_cs_decoder_decoded_andMatrixOutputs_T_51,
-      &_cs_decoder_decoded_andMatrixOutputs_T_90,
-      &_cs_decoder_decoded_andMatrixOutputs_T_93,
+    |{&_cs_decoder_decoded_andMatrixOutputs_T_33,
+      &_cs_decoder_decoded_andMatrixOutputs_T_40,
+      &_cs_decoder_decoded_andMatrixOutputs_T_53,
+      &_cs_decoder_decoded_andMatrixOutputs_T_92,
       &_cs_decoder_decoded_andMatrixOutputs_T_95,
-      &_cs_decoder_decoded_andMatrixOutputs_T_155};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
+      &_cs_decoder_decoded_andMatrixOutputs_T_97,
+      &_cs_decoder_decoded_andMatrixOutputs_T_157};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
   assign io_deq_fu_code_6 =
-    |{&_cs_decoder_decoded_andMatrixOutputs_T_19,
-      &_cs_decoder_decoded_andMatrixOutputs_T_24,
+    |{&_cs_decoder_decoded_andMatrixOutputs_T_20,
       &_cs_decoder_decoded_andMatrixOutputs_T_25,
-      &_cs_decoder_decoded_andMatrixOutputs_T_102,
-      &_cs_decoder_decoded_andMatrixOutputs_T_103,
-      &_cs_decoder_decoded_andMatrixOutputs_T_132,
-      &_cs_decoder_decoded_andMatrixOutputs_T_134};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
-  assign io_deq_fu_code_7 =
-    |{&_cs_decoder_decoded_andMatrixOutputs_T_98,
-      &_cs_decoder_decoded_andMatrixOutputs_T_139};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
-  assign io_deq_fu_code_8 =
-    |{&_cs_decoder_decoded_andMatrixOutputs_T_164,
-      &_cs_decoder_decoded_andMatrixOutputs_T_170};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
-  assign io_deq_fu_code_9 =
-    |{&_cs_decoder_decoded_andMatrixOutputs_T_46,
-      &_cs_decoder_decoded_andMatrixOutputs_T_158,
-      &_cs_decoder_decoded_andMatrixOutputs_T_159,
-      &_cs_decoder_decoded_andMatrixOutputs_T_162,
-      &_cs_decoder_decoded_andMatrixOutputs_T_166};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
-  assign io_deq_fu_code_10 =
-    |{&_cs_decoder_decoded_andMatrixOutputs_T_9,
       &_cs_decoder_decoded_andMatrixOutputs_T_26,
-      &_cs_decoder_decoded_andMatrixOutputs_T_28,
-      &_cs_decoder_decoded_andMatrixOutputs_T_30,
-      &_cs_decoder_decoded_andMatrixOutputs_T_58};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
+      &_cs_decoder_decoded_andMatrixOutputs_T_104,
+      &_cs_decoder_decoded_andMatrixOutputs_T_105,
+      &_cs_decoder_decoded_andMatrixOutputs_T_134,
+      &_cs_decoder_decoded_andMatrixOutputs_T_136};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
+  assign io_deq_fu_code_7 =
+    |{&_cs_decoder_decoded_andMatrixOutputs_T_100,
+      &_cs_decoder_decoded_andMatrixOutputs_T_141};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
+  assign io_deq_fu_code_8 =
+    |{&_cs_decoder_decoded_andMatrixOutputs_T_166,
+      &_cs_decoder_decoded_andMatrixOutputs_T_172};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
+  assign io_deq_fu_code_9 =
+    |{&_cs_decoder_decoded_andMatrixOutputs_T_48,
+      &_cs_decoder_decoded_andMatrixOutputs_T_160,
+      &_cs_decoder_decoded_andMatrixOutputs_T_161,
+      &_cs_decoder_decoded_andMatrixOutputs_T_164,
+      &_cs_decoder_decoded_andMatrixOutputs_T_168};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
+  assign io_deq_fu_code_10 =
+    |{&_cs_decoder_decoded_andMatrixOutputs_T_10,
+      &_cs_decoder_decoded_andMatrixOutputs_T_27,
+      &_cs_decoder_decoded_andMatrixOutputs_T_29,
+      &_cs_decoder_decoded_andMatrixOutputs_T_32,
+      &_cs_decoder_decoded_andMatrixOutputs_T_60};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
   assign io_deq_br_type =
     {2'h0, _GEN == 10'h63, 1'h0} | {3'h0, _GEN == 10'hE3}
     | (_GEN == 10'h2E3 ? 4'h3 : 4'h0) | {1'h0, _GEN == 10'h3E3, 2'h0}
@@ -12194,8 +12454,8 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
                  | _GEN_8 == 17'h413B | _GEN_8 == 17'h423B | _GEN_8 == 17'h433B
                  | _GEN_8 == 17'h103B | _GEN_9 == 16'h89B}};	// generators/rocket-chip/src/main/scala/util/package.scala:81:59, src/main/scala/superscalar/backend/decode/Decode.scala:147:7, :310:15, :311:{14,22,30,41,49,60,68,79}, :312:{10,18,26,35,43,52,60,70}, :313:17, :314:{29,46,54,65}, :315:17, :316:{100,115}, :317:17
   assign io_deq_op2_sel =
-    (|{&_cs_decoder_decoded_andMatrixOutputs_T_47,
-       &_cs_decoder_decoded_andMatrixOutputs_T_82}) | _GEN == 10'hF3 | _GEN == 10'h173
+    (|{&_cs_decoder_decoded_andMatrixOutputs_T_49,
+       &_cs_decoder_decoded_andMatrixOutputs_T_84}) | _GEN == 10'hF3 | _GEN == 10'h173
     | _GEN == 10'h1F3
       ? 3'h2
       : _GEN_0 | _GEN_1 | _GEN_2 | _GEN_3 | _GEN_4 | _GEN_6 | _GEN_5
@@ -12205,7 +12465,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
               : _GEN_8 == 17'h90B3 | _GEN_9 == 16'h4893 | _GEN_8 == 17'hD0B3
                 | _GEN_9 == 16'h6893 | _GEN_8 == 17'h50B3 | _GEN_9 == 16'h2893
                   ? (uop_lrs2_rtype == 2'h0 ? 3'h5 : 3'h6)
-                  : {2'h0, cs_imm_sel == 3'h3 | cs_imm_sel == 3'h0 | _imm_i0_T};	// generators/rocket-chip/src/main/scala/rocket/Decode.scala:50:77, generators/rocket-chip/src/main/scala/util/package.scala:81:59, src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7, :237:24, :277:55, :311:{30,49,68}, :312:{10,26,43,60}, :314:29, :316:100, :320:15, :321:{19,27,37,45,55,63,74}, :322:17, :323:{32,51,70}, :324:{18,35,52,70}, :325:17, :326:47, :327:17, :328:{65,80}, :329:{17,23,39}, :330:{36,59,83}, :331:17, src/main/scala/superscalar/backend/decode/DecodeTable.scala:353:27, :359:44
+                  : {2'h0, cs_imm_sel == 3'h3 | cs_imm_sel == 3'h0 | _imm_i0_T};	// generators/rocket-chip/src/main/scala/rocket/Decode.scala:50:77, generators/rocket-chip/src/main/scala/util/package.scala:81:59, src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7, :237:24, :277:55, :311:{30,49,68}, :312:{10,26,43,60}, :314:29, :316:100, :320:15, :321:{19,27,37,45,55,63,74}, :322:17, :323:{32,51,70}, :324:{18,35,52,70}, :325:17, :326:47, :327:17, :328:{65,80}, :329:{17,23,39}, :330:{36,59,83}, :331:17, src/main/scala/superscalar/backend/decode/DecodeTable.scala:354:27, :360:44
   assign io_deq_mem_cmd = cs_mem_cmd;	// generators/rocket-chip/src/main/scala/rocket/Decode.scala:50:77, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
   assign io_deq_mem_size =
     cs_mem_cmd == 5'h14 | cs_mem_cmd == 5'h5
@@ -12215,8 +12475,8 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
   assign io_deq_uses_ldq =
     |{&_cs_decoder_decoded_andMatrixOutputs_T_1,
       &_cs_decoder_decoded_andMatrixOutputs_T_2,
-      &_cs_decoder_decoded_andMatrixOutputs_T_40,
-      &_cs_decoder_decoded_andMatrixOutputs_T_87};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
+      &_cs_decoder_decoded_andMatrixOutputs_T_42,
+      &_cs_decoder_decoded_andMatrixOutputs_T_89};	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
   assign io_deq_uses_stq =
     |{&{io_enq_inst[0],
         io_enq_inst[1],
@@ -12228,10 +12488,10 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
         cs_decoder_decoded_invInputs[10],
         cs_decoder_decoded_invInputs[11],
         cs_decoder_decoded_invInputs[12]},
-      &_cs_decoder_decoded_andMatrixOutputs_T_10,
-      &_cs_decoder_decoded_andMatrixOutputs_T_45,
+      &_cs_decoder_decoded_andMatrixOutputs_T_11,
       &_cs_decoder_decoded_andMatrixOutputs_T_47,
-      &_cs_decoder_decoded_andMatrixOutputs_T_82};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
+      &_cs_decoder_decoded_andMatrixOutputs_T_49,
+      &_cs_decoder_decoded_andMatrixOutputs_T_84};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
   assign io_deq_csr_cmd =
     (cs_csr_cmd == 3'h6 | (&cs_csr_cmd)) & _uop_lrs1_rtype_T_1 ? 3'h2 : cs_csr_cmd;	// generators/rocket-chip/src/main/scala/rocket/Decode.scala:50:77, src/main/scala/superscalar/backend/decode/Decode.scala:147:7, :236:56, :301:15, :302:{21,31,45,56,73}, :303:17
   assign io_deq_ldst = io_enq_inst[11:7];	// src/main/scala/superscalar/backend/decode/Decode.scala:147:7, :175:18
@@ -12241,10 +12501,10 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
   assign io_deq_dst_rtype =
     {{&_cs_decoder_decoded_andMatrixOutputs_T,
       &_cs_decoder_decoded_andMatrixOutputs_T_2,
-      &_cs_decoder_decoded_andMatrixOutputs_T_7,
       &_cs_decoder_decoded_andMatrixOutputs_T_8,
-      &_cs_decoder_decoded_andMatrixOutputs_T_12,
+      &_cs_decoder_decoded_andMatrixOutputs_T_9,
       &_cs_decoder_decoded_andMatrixOutputs_T_13,
+      &_cs_decoder_decoded_andMatrixOutputs_T_14,
       &{io_enq_inst[0],
         io_enq_inst[1],
         cs_decoder_decoded_invInputs[0],
@@ -12260,24 +12520,25 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
         cs_decoder_decoded_invInputs[27],
         cs_decoder_decoded_invInputs[28],
         cs_decoder_decoded_invInputs[29]},
-      &_cs_decoder_decoded_andMatrixOutputs_T_17,
-      &_cs_decoder_decoded_andMatrixOutputs_T_20,
-      &_cs_decoder_decoded_andMatrixOutputs_T_23,
-      &_cs_decoder_decoded_andMatrixOutputs_T_29,
+      &_cs_decoder_decoded_andMatrixOutputs_T_18,
+      &_cs_decoder_decoded_andMatrixOutputs_T_21,
+      &_cs_decoder_decoded_andMatrixOutputs_T_24,
       &_cs_decoder_decoded_andMatrixOutputs_T_30,
-      &_cs_decoder_decoded_andMatrixOutputs_T_33,
+      &_cs_decoder_decoded_andMatrixOutputs_T_31,
+      &_cs_decoder_decoded_andMatrixOutputs_T_32,
       &_cs_decoder_decoded_andMatrixOutputs_T_35,
-      &_cs_decoder_decoded_andMatrixOutputs_T_38,
+      &_cs_decoder_decoded_andMatrixOutputs_T_37,
       &_cs_decoder_decoded_andMatrixOutputs_T_40,
-      &_cs_decoder_decoded_andMatrixOutputs_T_43,
-      &_cs_decoder_decoded_andMatrixOutputs_T_47,
-      &_cs_decoder_decoded_andMatrixOutputs_T_51,
-      &_cs_decoder_decoded_andMatrixOutputs_T_55,
-      &_cs_decoder_decoded_andMatrixOutputs_T_75,
-      &_cs_decoder_decoded_andMatrixOutputs_T_76,
-      &_cs_decoder_decoded_andMatrixOutputs_T_81,
-      &_cs_decoder_decoded_andMatrixOutputs_T_82,
+      &_cs_decoder_decoded_andMatrixOutputs_T_42,
+      &_cs_decoder_decoded_andMatrixOutputs_T_45,
+      &_cs_decoder_decoded_andMatrixOutputs_T_49,
+      &_cs_decoder_decoded_andMatrixOutputs_T_53,
+      &_cs_decoder_decoded_andMatrixOutputs_T_57,
+      &_cs_decoder_decoded_andMatrixOutputs_T_77,
+      &_cs_decoder_decoded_andMatrixOutputs_T_78,
       &_cs_decoder_decoded_andMatrixOutputs_T_83,
+      &_cs_decoder_decoded_andMatrixOutputs_T_84,
+      &_cs_decoder_decoded_andMatrixOutputs_T_85,
       &{io_enq_inst[0],
         io_enq_inst[1],
         io_enq_inst[2],
@@ -12297,27 +12558,27 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
         cs_decoder_decoded_invInputs[27],
         cs_decoder_decoded_invInputs[28],
         cs_decoder_decoded_invInputs[29]},
-      &_cs_decoder_decoded_andMatrixOutputs_T_100,
-      &_cs_decoder_decoded_andMatrixOutputs_T_101,
       &_cs_decoder_decoded_andMatrixOutputs_T_102,
-      &_cs_decoder_decoded_andMatrixOutputs_T_105,
-      &_cs_decoder_decoded_andMatrixOutputs_T_106,
-      &_cs_decoder_decoded_andMatrixOutputs_T_111,
+      &_cs_decoder_decoded_andMatrixOutputs_T_103,
+      &_cs_decoder_decoded_andMatrixOutputs_T_104,
+      &_cs_decoder_decoded_andMatrixOutputs_T_107,
+      &_cs_decoder_decoded_andMatrixOutputs_T_108,
       &_cs_decoder_decoded_andMatrixOutputs_T_113,
       &_cs_decoder_decoded_andMatrixOutputs_T_115,
-      &_cs_decoder_decoded_andMatrixOutputs_T_121,
-      &_cs_decoder_decoded_andMatrixOutputs_T_124,
-      &_cs_decoder_decoded_andMatrixOutputs_T_131,
+      &_cs_decoder_decoded_andMatrixOutputs_T_117,
+      &_cs_decoder_decoded_andMatrixOutputs_T_123,
+      &_cs_decoder_decoded_andMatrixOutputs_T_126,
       &_cs_decoder_decoded_andMatrixOutputs_T_133,
       &_cs_decoder_decoded_andMatrixOutputs_T_135,
       &_cs_decoder_decoded_andMatrixOutputs_T_137,
       &_cs_decoder_decoded_andMatrixOutputs_T_139,
-      &_cs_decoder_decoded_andMatrixOutputs_T_144,
-      &_cs_decoder_decoded_andMatrixOutputs_T_145,
+      &_cs_decoder_decoded_andMatrixOutputs_T_141,
+      &_cs_decoder_decoded_andMatrixOutputs_T_146,
       &_cs_decoder_decoded_andMatrixOutputs_T_147,
-      &_cs_decoder_decoded_andMatrixOutputs_T_148,
-      &_cs_decoder_decoded_andMatrixOutputs_T_153,
-      &_cs_decoder_decoded_andMatrixOutputs_T_161,
+      &_cs_decoder_decoded_andMatrixOutputs_T_149,
+      &_cs_decoder_decoded_andMatrixOutputs_T_150,
+      &_cs_decoder_decoded_andMatrixOutputs_T_155,
+      &_cs_decoder_decoded_andMatrixOutputs_T_163,
       &{io_enq_inst[0],
         io_enq_inst[1],
         cs_decoder_decoded_invInputs[0],
@@ -12338,9 +12599,9 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
         io_enq_inst[29],
         io_enq_inst[30],
         io_enq_inst[31]},
-      &_cs_decoder_decoded_andMatrixOutputs_T_166} == 49'h0,
-     |{&_cs_decoder_decoded_andMatrixOutputs_T_20,
-       &_cs_decoder_decoded_andMatrixOutputs_T_23,
+      &_cs_decoder_decoded_andMatrixOutputs_T_168} == 50'h0,
+     |{&_cs_decoder_decoded_andMatrixOutputs_T_21,
+       &_cs_decoder_decoded_andMatrixOutputs_T_24,
        &{io_enq_inst[0],
          io_enq_inst[1],
          io_enq_inst[2],
@@ -12350,231 +12611,22 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
          cs_decoder_decoded_invInputs[4],
          io_enq_inst[13],
          cs_decoder_decoded_invInputs[12]},
-       &_cs_decoder_decoded_andMatrixOutputs_T_102,
-       &_cs_decoder_decoded_andMatrixOutputs_T_103,
-       &_cs_decoder_decoded_andMatrixOutputs_T_132,
+       &_cs_decoder_decoded_andMatrixOutputs_T_104,
+       &_cs_decoder_decoded_andMatrixOutputs_T_105,
        &_cs_decoder_decoded_andMatrixOutputs_T_134,
-       &_cs_decoder_decoded_andMatrixOutputs_T_139,
-       &_cs_decoder_decoded_andMatrixOutputs_T_164,
-       &_cs_decoder_decoded_andMatrixOutputs_T_170}};	// generators/rocket-chip/src/main/scala/rocket/Decode.scala:50:77, src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
+       &_cs_decoder_decoded_andMatrixOutputs_T_136,
+       &_cs_decoder_decoded_andMatrixOutputs_T_141,
+       &_cs_decoder_decoded_andMatrixOutputs_T_166,
+       &_cs_decoder_decoded_andMatrixOutputs_T_172}};	// generators/rocket-chip/src/main/scala/rocket/Decode.scala:50:77, src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
   assign io_deq_lrs1_rtype =
     cs_rs1_type == 2'h0 & _uop_lrs1_rtype_T_1 ? 2'h3 : cs_rs1_type;	// generators/rocket-chip/src/main/scala/rocket/Decode.scala:50:77, src/main/scala/superscalar/backend/decode/Decode.scala:147:7, :236:{24,37,48,56}
   assign io_deq_lrs2_rtype = uop_lrs2_rtype;	// src/main/scala/superscalar/backend/decode/Decode.scala:147:7, :237:24
-  assign io_deq_frs3_en = &_cs_decoder_decoded_andMatrixOutputs_T_19;	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
-  assign io_deq_fcn_dw =
-    |{&_cs_decoder_decoded_andMatrixOutputs_T_4,
-      &_cs_decoder_decoded_andMatrixOutputs_T_6,
-      &_cs_decoder_decoded_andMatrixOutputs_T_8,
-      &{io_enq_inst[0],
-        io_enq_inst[1],
-        cs_decoder_decoded_invInputs[0],
-        cs_decoder_decoded_invInputs[1],
-        io_enq_inst[4],
-        io_enq_inst[5],
-        cs_decoder_decoded_invInputs[4],
-        cs_decoder_decoded_invInputs[10],
-        cs_decoder_decoded_invInputs[11],
-        cs_decoder_decoded_invInputs[23],
-        cs_decoder_decoded_invInputs[24],
-        cs_decoder_decoded_invInputs[25],
-        cs_decoder_decoded_invInputs[26],
-        cs_decoder_decoded_invInputs[27],
-        cs_decoder_decoded_invInputs[29]},
-      &_cs_decoder_decoded_andMatrixOutputs_T_13,
-      &{io_enq_inst[0],
-        io_enq_inst[6],
-        cs_decoder_decoded_invInputs[5],
-        cs_decoder_decoded_invInputs[6],
-        cs_decoder_decoded_invInputs[7],
-        cs_decoder_decoded_invInputs[8],
-        cs_decoder_decoded_invInputs[9],
-        cs_decoder_decoded_invInputs[10],
-        cs_decoder_decoded_invInputs[11],
-        cs_decoder_decoded_invInputs[12],
-        cs_decoder_decoded_invInputs[13],
-        cs_decoder_decoded_invInputs[14],
-        cs_decoder_decoded_invInputs[15],
-        cs_decoder_decoded_invInputs[16],
-        cs_decoder_decoded_invInputs[17],
-        cs_decoder_decoded_invInputs[19],
-        cs_decoder_decoded_invInputs[20],
-        cs_decoder_decoded_invInputs[21],
-        cs_decoder_decoded_invInputs[22],
-        cs_decoder_decoded_invInputs[23],
-        cs_decoder_decoded_invInputs[24],
-        cs_decoder_decoded_invInputs[25],
-        cs_decoder_decoded_invInputs[26],
-        cs_decoder_decoded_invInputs[27],
-        cs_decoder_decoded_invInputs[28],
-        cs_decoder_decoded_invInputs[29]},
-      &_cs_decoder_decoded_andMatrixOutputs_T_28,
-      &_cs_decoder_decoded_andMatrixOutputs_T_30,
-      &_cs_decoder_decoded_andMatrixOutputs_T_33,
-      &_cs_decoder_decoded_andMatrixOutputs_T_37,
-      &_cs_decoder_decoded_andMatrixOutputs_T_43,
-      &{io_enq_inst[0],
-        io_enq_inst[1],
-        cs_decoder_decoded_invInputs[0],
-        cs_decoder_decoded_invInputs[1],
-        io_enq_inst[4],
-        io_enq_inst[5],
-        cs_decoder_decoded_invInputs[4],
-        cs_decoder_decoded_invInputs[10],
-        io_enq_inst[13],
-        cs_decoder_decoded_invInputs[23],
-        cs_decoder_decoded_invInputs[24],
-        cs_decoder_decoded_invInputs[25],
-        cs_decoder_decoded_invInputs[26],
-        cs_decoder_decoded_invInputs[28],
-        cs_decoder_decoded_invInputs[29]},
-      &_cs_decoder_decoded_andMatrixOutputs_T_51,
-      &_cs_decoder_decoded_andMatrixOutputs_T_55,
-      &{io_enq_inst[0],
-        io_enq_inst[1],
-        cs_decoder_decoded_invInputs[0],
-        cs_decoder_decoded_invInputs[1],
-        io_enq_inst[4],
-        io_enq_inst[5],
-        cs_decoder_decoded_invInputs[4],
-        cs_decoder_decoded_invInputs[10],
-        io_enq_inst[14],
-        cs_decoder_decoded_invInputs[23],
-        cs_decoder_decoded_invInputs[24],
-        cs_decoder_decoded_invInputs[25],
-        cs_decoder_decoded_invInputs[26],
-        cs_decoder_decoded_invInputs[28],
-        cs_decoder_decoded_invInputs[29]},
-      &_cs_decoder_decoded_andMatrixOutputs_T_58,
-      &_cs_decoder_decoded_andMatrixOutputs_T_75,
-      &_cs_decoder_decoded_andMatrixOutputs_T_83,
-      &{io_enq_inst[0],
-        io_enq_inst[6],
-        cs_decoder_decoded_invInputs[5],
-        cs_decoder_decoded_invInputs[6],
-        cs_decoder_decoded_invInputs[7],
-        cs_decoder_decoded_invInputs[8],
-        cs_decoder_decoded_invInputs[9],
-        cs_decoder_decoded_invInputs[10],
-        cs_decoder_decoded_invInputs[11],
-        cs_decoder_decoded_invInputs[12],
-        cs_decoder_decoded_invInputs[13],
-        cs_decoder_decoded_invInputs[14],
-        cs_decoder_decoded_invInputs[15],
-        cs_decoder_decoded_invInputs[16],
-        cs_decoder_decoded_invInputs[17],
-        cs_decoder_decoded_invInputs[18],
-        io_enq_inst[21],
-        cs_decoder_decoded_invInputs[20],
-        cs_decoder_decoded_invInputs[21],
-        cs_decoder_decoded_invInputs[22],
-        cs_decoder_decoded_invInputs[23],
-        cs_decoder_decoded_invInputs[24],
-        cs_decoder_decoded_invInputs[25],
-        io_enq_inst[28],
-        cs_decoder_decoded_invInputs[28],
-        cs_decoder_decoded_invInputs[29]},
-      &{io_enq_inst[6],
-        cs_decoder_decoded_invInputs[5],
-        cs_decoder_decoded_invInputs[6],
-        cs_decoder_decoded_invInputs[7],
-        cs_decoder_decoded_invInputs[8],
-        cs_decoder_decoded_invInputs[9],
-        cs_decoder_decoded_invInputs[10],
-        cs_decoder_decoded_invInputs[11],
-        cs_decoder_decoded_invInputs[12],
-        cs_decoder_decoded_invInputs[13],
-        cs_decoder_decoded_invInputs[14],
-        cs_decoder_decoded_invInputs[15],
-        cs_decoder_decoded_invInputs[16],
-        cs_decoder_decoded_invInputs[17],
-        io_enq_inst[20],
-        cs_decoder_decoded_invInputs[19],
-        io_enq_inst[22],
-        cs_decoder_decoded_invInputs[21],
-        cs_decoder_decoded_invInputs[22],
-        cs_decoder_decoded_invInputs[23],
-        cs_decoder_decoded_invInputs[24],
-        cs_decoder_decoded_invInputs[25],
-        io_enq_inst[28],
-        cs_decoder_decoded_invInputs[27],
-        cs_decoder_decoded_invInputs[28],
-        cs_decoder_decoded_invInputs[29]},
-      &_cs_decoder_decoded_andMatrixOutputs_T_95,
-      &_cs_decoder_decoded_andMatrixOutputs_T_111,
-      &_cs_decoder_decoded_andMatrixOutputs_T_113,
-      &_cs_decoder_decoded_andMatrixOutputs_T_115,
-      &_cs_decoder_decoded_andMatrixOutputs_T_121,
-      &_cs_decoder_decoded_andMatrixOutputs_T_135,
-      &_cs_decoder_decoded_andMatrixOutputs_T_137,
-      &_cs_decoder_decoded_andMatrixOutputs_T_141,
-      &{io_enq_inst[0],
-        io_enq_inst[1],
-        cs_decoder_decoded_invInputs[0],
-        cs_decoder_decoded_invInputs[1],
-        io_enq_inst[4],
-        cs_decoder_decoded_invInputs[3],
-        cs_decoder_decoded_invInputs[4],
-        io_enq_inst[12],
-        cs_decoder_decoded_invInputs[11],
-        cs_decoder_decoded_invInputs[12],
-        cs_decoder_decoded_invInputs[18],
-        cs_decoder_decoded_invInputs[20],
-        cs_decoder_decoded_invInputs[21],
-        cs_decoder_decoded_invInputs[22],
-        cs_decoder_decoded_invInputs[23],
-        cs_decoder_decoded_invInputs[24],
-        cs_decoder_decoded_invInputs[25],
-        cs_decoder_decoded_invInputs[26],
-        io_enq_inst[29],
-        io_enq_inst[30],
-        cs_decoder_decoded_invInputs[29]},
-      &{io_enq_inst[0],
-        io_enq_inst[1],
-        cs_decoder_decoded_invInputs[0],
-        cs_decoder_decoded_invInputs[1],
-        io_enq_inst[4],
-        io_enq_inst[5],
-        cs_decoder_decoded_invInputs[4],
-        io_enq_inst[12],
-        cs_decoder_decoded_invInputs[11],
-        cs_decoder_decoded_invInputs[23],
-        cs_decoder_decoded_invInputs[24],
-        cs_decoder_decoded_invInputs[25],
-        cs_decoder_decoded_invInputs[26],
-        io_enq_inst[29],
-        io_enq_inst[30],
-        cs_decoder_decoded_invInputs[29]},
-      &_cs_decoder_decoded_andMatrixOutputs_T_153,
-      &{io_enq_inst[6],
-        cs_decoder_decoded_invInputs[5],
-        cs_decoder_decoded_invInputs[6],
-        cs_decoder_decoded_invInputs[7],
-        cs_decoder_decoded_invInputs[8],
-        cs_decoder_decoded_invInputs[9],
-        cs_decoder_decoded_invInputs[10],
-        cs_decoder_decoded_invInputs[11],
-        cs_decoder_decoded_invInputs[12],
-        cs_decoder_decoded_invInputs[13],
-        cs_decoder_decoded_invInputs[14],
-        cs_decoder_decoded_invInputs[15],
-        cs_decoder_decoded_invInputs[16],
-        cs_decoder_decoded_invInputs[17],
-        cs_decoder_decoded_invInputs[18],
-        io_enq_inst[21],
-        cs_decoder_decoded_invInputs[20],
-        cs_decoder_decoded_invInputs[21],
-        io_enq_inst[24],
-        io_enq_inst[25],
-        cs_decoder_decoded_invInputs[24],
-        io_enq_inst[27],
-        io_enq_inst[28],
-        io_enq_inst[29],
-        io_enq_inst[30],
-        cs_decoder_decoded_invInputs[29]}};	// src/main/scala/chisel3/util/pla.scala:78:21, :90:45, :91:29, :98:{53,70}, :113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
+  assign io_deq_frs3_en = &_cs_decoder_decoded_andMatrixOutputs_T_20;	// src/main/scala/chisel3/util/pla.scala:98:{53,70}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
+  assign io_deq_fcn_dw = |_cs_decoder_decoded_orMatrixOutputs_T_32;	// src/main/scala/chisel3/util/pla.scala:113:{19,36}, src/main/scala/superscalar/backend/decode/Decode.scala:147:7
   assign io_deq_fcn_op =
-    {|{&_cs_decoder_decoded_andMatrixOutputs_T_83,
-       &_cs_decoder_decoded_andMatrixOutputs_T_84,
-       &_cs_decoder_decoded_andMatrixOutputs_T_115,
+    {|{&_cs_decoder_decoded_andMatrixOutputs_T_85,
+       &_cs_decoder_decoded_andMatrixOutputs_T_86,
+       &_cs_decoder_decoded_andMatrixOutputs_T_117,
        &{io_enq_inst[0],
          io_enq_inst[1],
          cs_decoder_decoded_invInputs[0],
@@ -12607,12 +12659,12 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
          cs_decoder_decoded_invInputs[27],
          io_enq_inst[30],
          cs_decoder_decoded_invInputs[29]},
-       &_cs_decoder_decoded_andMatrixOutputs_T_135,
        &_cs_decoder_decoded_andMatrixOutputs_T_137,
-       &_cs_decoder_decoded_andMatrixOutputs_T_144,
-       &_cs_decoder_decoded_andMatrixOutputs_T_145,
+       &_cs_decoder_decoded_andMatrixOutputs_T_139,
+       &_cs_decoder_decoded_andMatrixOutputs_T_146,
        &_cs_decoder_decoded_andMatrixOutputs_T_147,
-       &_cs_decoder_decoded_andMatrixOutputs_T_148,
+       &_cs_decoder_decoded_andMatrixOutputs_T_149,
+       &_cs_decoder_decoded_andMatrixOutputs_T_150,
        &{io_enq_inst[0],
          io_enq_inst[1],
          cs_decoder_decoded_invInputs[0],
@@ -12645,8 +12697,8 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
          io_enq_inst[29],
          io_enq_inst[30],
          cs_decoder_decoded_invInputs[29]},
-       &_cs_decoder_decoded_andMatrixOutputs_T_153},
-     |{&_cs_decoder_decoded_andMatrixOutputs_T_26,
+       &_cs_decoder_decoded_andMatrixOutputs_T_155},
+     |{&_cs_decoder_decoded_andMatrixOutputs_T_27,
        &{io_enq_inst[0],
          io_enq_inst[1],
          cs_decoder_decoded_invInputs[0],
@@ -12672,9 +12724,9 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
          cs_decoder_decoded_invInputs[27],
          cs_decoder_decoded_invInputs[28],
          cs_decoder_decoded_invInputs[29]},
-       &_cs_decoder_decoded_andMatrixOutputs_T_58,
-       &_cs_decoder_decoded_andMatrixOutputs_T_84,
-       &_cs_decoder_decoded_andMatrixOutputs_T_117,
+       &_cs_decoder_decoded_andMatrixOutputs_T_60,
+       &_cs_decoder_decoded_andMatrixOutputs_T_86,
+       &_cs_decoder_decoded_andMatrixOutputs_T_119,
        &{io_enq_inst[0],
          io_enq_inst[1],
          cs_decoder_decoded_invInputs[0],
@@ -12755,7 +12807,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
          cs_decoder_decoded_invInputs[27],
          io_enq_inst[30],
          cs_decoder_decoded_invInputs[29]}},
-     |{&_cs_decoder_decoded_andMatrixOutputs_T_43,
+     |{&_cs_decoder_decoded_andMatrixOutputs_T_45,
        &{io_enq_inst[0],
          io_enq_inst[1],
          cs_decoder_decoded_invInputs[0],
@@ -12794,7 +12846,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
          cs_decoder_decoded_invInputs[27],
          cs_decoder_decoded_invInputs[28],
          cs_decoder_decoded_invInputs[29]},
-       &_cs_decoder_decoded_andMatrixOutputs_T_58,
+       &_cs_decoder_decoded_andMatrixOutputs_T_60,
        &{io_enq_inst[0],
          io_enq_inst[1],
          cs_decoder_decoded_invInputs[0],
@@ -12826,10 +12878,10 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
          cs_decoder_decoded_invInputs[27],
          cs_decoder_decoded_invInputs[28],
          cs_decoder_decoded_invInputs[29]},
-       &_cs_decoder_decoded_andMatrixOutputs_T_75,
-       &_cs_decoder_decoded_andMatrixOutputs_T_76,
-       &_cs_decoder_decoded_andMatrixOutputs_T_111,
-       &_cs_decoder_decoded_andMatrixOutputs_T_113},
+       &_cs_decoder_decoded_andMatrixOutputs_T_77,
+       &_cs_decoder_decoded_andMatrixOutputs_T_78,
+       &_cs_decoder_decoded_andMatrixOutputs_T_113,
+       &_cs_decoder_decoded_andMatrixOutputs_T_115},
      |{&{io_enq_inst[0],
          io_enq_inst[1],
          io_enq_inst[3],
@@ -12998,10 +13050,10 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
          cs_decoder_decoded_invInputs[27],
          io_enq_inst[30],
          cs_decoder_decoded_invInputs[29]},
-       &_cs_decoder_decoded_andMatrixOutputs_T_117,
-       &_cs_decoder_decoded_andMatrixOutputs_T_121,
-       &_cs_decoder_decoded_andMatrixOutputs_T_122,
+       &_cs_decoder_decoded_andMatrixOutputs_T_119,
+       &_cs_decoder_decoded_andMatrixOutputs_T_123,
        &_cs_decoder_decoded_andMatrixOutputs_T_124,
+       &_cs_decoder_decoded_andMatrixOutputs_T_126,
        &{io_enq_inst[0],
          io_enq_inst[1],
          cs_decoder_decoded_invInputs[0],
@@ -13017,7 +13069,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
          cs_decoder_decoded_invInputs[26],
          io_enq_inst[30],
          cs_decoder_decoded_invInputs[29]},
-       &_cs_decoder_decoded_andMatrixOutputs_T_128},
+       &_cs_decoder_decoded_andMatrixOutputs_T_130},
      |{&{io_enq_inst[0],
          io_enq_inst[1],
          io_enq_inst[2],
@@ -13025,8 +13077,8 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
          cs_decoder_decoded_invInputs[3],
          io_enq_inst[6],
          cs_decoder_decoded_invInputs[24]},
-       &_cs_decoder_decoded_andMatrixOutputs_T_33,
        &_cs_decoder_decoded_andMatrixOutputs_T_35,
+       &_cs_decoder_decoded_andMatrixOutputs_T_37,
        &{io_enq_inst[0],
          io_enq_inst[1],
          cs_decoder_decoded_invInputs[0],
@@ -13110,7 +13162,7 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
          cs_decoder_decoded_invInputs[27],
          cs_decoder_decoded_invInputs[28],
          cs_decoder_decoded_invInputs[29]},
-       &_cs_decoder_decoded_andMatrixOutputs_T_81,
+       &_cs_decoder_decoded_andMatrixOutputs_T_83,
        &{io_enq_inst[0],
          io_enq_inst[1],
          cs_decoder_decoded_invInputs[0],
@@ -13127,8 +13179,8 @@ module DecodeUnit(	// src/main/scala/superscalar/backend/decode/Decode.scala:147
          cs_decoder_decoded_invInputs[27],
          cs_decoder_decoded_invInputs[28],
          cs_decoder_decoded_invInputs[29]},
-       &_cs_decoder_decoded_andMatrixOutputs_T_122,
-       &_cs_decoder_decoded_andMatrixOutputs_T_128,
+       &_cs_decoder_decoded_andMatrixOutputs_T_124,
+       &_cs_decoder_decoded_andMatrixOutputs_T_130,
        &{io_enq_inst[0],
          io_enq_inst[1],
          cs_decoder_decoded_invInputs[0],
@@ -16812,7 +16864,7 @@ module Rename(	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7
   reg  [4:0]  t1_reqs_1_fcn_op;	// src/main/scala/superscalar/backend/rename/Rename.scala:230:16
   assign t1_fires_0 = ~io_redirect_valid & t1_valids_0 & io_toDispatch_0_ready;	// src/main/scala/superscalar/backend/rename/Rename.scala:171:28, :207:57, :238:{41,57}
   assign t1_fires_1 = ~io_redirect_valid & t1_valids_1 & io_toDispatch_1_ready & ~_GEN_0;	// src/main/scala/superscalar/backend/rename/Rename.scala:171:28, :192:22, :207:57, :238:{41,57,83,86}
-  wire        _mapTable_io_write_req_0_valid_T = t1_reqs_0_dst_rtype != 2'h2;	// src/main/scala/superscalar/backend/rename/Rename.scala:230:16, :242:71
+  wire        _old_dest_bypass_T_1 = t1_reqs_0_dst_rtype != 2'h2;	// src/main/scala/superscalar/backend/rename/Rename.scala:230:16, :242:71
   wire        _mapTable_io_write_req_1_valid_T = t1_reqs_1_dst_rtype != 2'h2;	// src/main/scala/superscalar/backend/rename/Rename.scala:230:16, :242:71
   reg  [6:0]  t1_mapReadResp_0_r_prs1;	// src/main/scala/superscalar/backend/rename/Rename.scala:261:25
   reg  [6:0]  t1_mapReadResp_0_r_prs2;	// src/main/scala/superscalar/backend/rename/Rename.scala:261:25
@@ -16828,17 +16880,17 @@ module Rename(	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7
   wire [6:0]  t1_freeListResp_reg_0_pdst =
     t1_fires_0 ? _freeList_io_resp_0_pdst : t1_freeListResp_reg_r_pdst;	// Utility/src/main/scala/utility/Hold.scala:67:{8,31}, src/main/scala/superscalar/backend/rename/Rename.scala:131:26, :238:{41,57}
   wire [6:0]  prs1_bypass =
-    t1_reqs_1_lrs1 == t1_reqs_0_ldst
+    t1_reqs_1_lrs1 == t1_reqs_0_ldst & _old_dest_bypass_T_1
       ? t1_freeListResp_reg_0_pdst
-      : t1_mapReadResp_1_r_prs1;	// Utility/src/main/scala/utility/Hold.scala:67:8, src/main/scala/superscalar/backend/rename/Rename.scala:230:16, :261:25, :339:{12,22}
+      : t1_mapReadResp_1_r_prs1;	// Utility/src/main/scala/utility/Hold.scala:67:8, src/main/scala/superscalar/backend/rename/Rename.scala:230:16, :242:71, :261:25, :339:{12,22,42}
   wire [6:0]  prs2_bypass =
-    t1_reqs_1_lrs2 == t1_reqs_0_ldst
+    t1_reqs_1_lrs2 == t1_reqs_0_ldst & _old_dest_bypass_T_1
       ? t1_freeListResp_reg_0_pdst
-      : t1_mapReadResp_1_r_prs2;	// Utility/src/main/scala/utility/Hold.scala:67:8, src/main/scala/superscalar/backend/rename/Rename.scala:230:16, :261:25, :343:{12,22}
+      : t1_mapReadResp_1_r_prs2;	// Utility/src/main/scala/utility/Hold.scala:67:8, src/main/scala/superscalar/backend/rename/Rename.scala:230:16, :242:71, :261:25, :343:{12,22,42}
   wire [6:0]  prs3_bypass =
-    t1_reqs_1_lrs3 == t1_reqs_0_ldst
+    t1_reqs_1_lrs3 == t1_reqs_0_ldst & _old_dest_bypass_T_1
       ? t1_freeListResp_reg_0_pdst
-      : t1_mapReadResp_1_r_prs3;	// Utility/src/main/scala/utility/Hold.scala:67:8, src/main/scala/superscalar/backend/rename/Rename.scala:230:16, :261:25, :346:{12,22}
+      : t1_mapReadResp_1_r_prs3;	// Utility/src/main/scala/utility/Hold.scala:67:8, src/main/scala/superscalar/backend/rename/Rename.scala:230:16, :242:71, :261:25, :346:{12,22,42}
   always @(posedge clock) begin	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7
     if (reset) begin	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7
       t1_valids_0 <= 1'h0;	// src/main/scala/superscalar/backend/rename/Rename.scala:171:28
@@ -17081,7 +17133,7 @@ module Rename(	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7
     .io_read_resp_1_prs3                 (_mapTable_io_read_resp_1_prs3),
     .io_read_resp_1_old_pdst             (_mapTable_io_read_resp_1_old_pdst),
     .io_write_req_0_valid
-      (t1_fires_0 & _mapTable_io_write_req_0_valid_T & (|t1_reqs_0_ldst)),	// src/main/scala/superscalar/backend/rename/Rename.scala:230:16, :238:{41,57}, :242:{45,71}, :298:{37,74}
+      (t1_fires_0 & _old_dest_bypass_T_1 & (|t1_reqs_0_ldst)),	// src/main/scala/superscalar/backend/rename/Rename.scala:230:16, :238:{41,57}, :242:{45,71}, :298:{37,74}
     .io_write_req_0_bits_ldst            (t1_reqs_0_ldst),	// src/main/scala/superscalar/backend/rename/Rename.scala:230:16
     .io_write_req_0_bits_pdst            (_freeList_io_resp_0_pdst),	// src/main/scala/superscalar/backend/rename/Rename.scala:131:26
     .io_write_req_1_valid
@@ -17155,7 +17207,7 @@ module Rename(	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7
     .clock                          (clock),
     .reset                          (reset),
     .io_req_0_valid
-      (t1_fires_0 & (|t1_reqs_0_ldst) & _mapTable_io_write_req_0_valid_T),	// src/main/scala/superscalar/backend/rename/Rename.scala:230:16, :238:{41,57}, :242:{32,45,54,71}
+      (t1_fires_0 & (|t1_reqs_0_ldst) & _old_dest_bypass_T_1),	// src/main/scala/superscalar/backend/rename/Rename.scala:230:16, :238:{41,57}, :242:{32,45,54,71}
     .io_req_1_valid
       (t1_fires_1 & (|t1_reqs_1_ldst) & _mapTable_io_write_req_1_valid_T),	// src/main/scala/superscalar/backend/rename/Rename.scala:230:16, :238:{41,57,83}, :242:{32,45,54,71}
     .io_resp_0_pdst                 (_freeList_io_resp_0_pdst),
@@ -17295,9 +17347,9 @@ module Rename(	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7
   assign io_toDispatch_1_bits_prs2 = prs2_bypass;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :343:12
   assign io_toDispatch_1_bits_prs3 = prs3_bypass;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :346:12
   assign io_toDispatch_1_bits_old_pdst =
-    t1_reqs_1_ldst == t1_reqs_0_ldst
+    t1_reqs_1_ldst == t1_reqs_0_ldst & _old_dest_bypass_T_1
       ? t1_freeListResp_reg_0_pdst
-      : t1_mapReadResp_1_r_old_pdst;	// Utility/src/main/scala/utility/Hold.scala:67:8, src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :230:16, :261:25, :350:{12,22}
+      : t1_mapReadResp_1_r_old_pdst;	// Utility/src/main/scala/utility/Hold.scala:67:8, src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :230:16, :242:71, :261:25, :350:{12,22,42}
   assign io_toDispatch_1_bits_prs1_ready =
     |{_busyTable_io_ready_resps_1_prs1_ready, t1_reqs_1_lrs1_rtype};	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :132:27, :230:16, :363:{77,95}
   assign io_toDispatch_1_bits_prs2_ready =
@@ -50568,9 +50620,9 @@ module AluUnit(	// src/main/scala/superscalar/backend/exu/AluUnit.scala:22:7
 );
 
   wire [19:0] imm_ip =
-    io_req_bits_uop_imm_sel == 3'h6 ? 20'h0 : io_req_bits_uop_imm_packed;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:350:{17,23}
-  wire        _imm_i4_1_T = io_req_bits_uop_imm_sel == 3'h3;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:353:27
-  wire        _imm_i11_T_1 = io_req_bits_uop_imm_sel == 3'h4;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:354:44
+    io_req_bits_uop_imm_sel == 3'h6 ? 20'h0 : io_req_bits_uop_imm_packed;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:351:{17,23}
+  wire        _imm_i4_1_T = io_req_bits_uop_imm_sel == 3'h3;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:354:27
+  wire        _imm_i11_T_1 = io_req_bits_uop_imm_sel == 3'h4;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:355:44
   RocketALU alu (	// src/main/scala/superscalar/backend/exu/AluUnit.scala:63:19
     .io_dw  (io_req_bits_uop_fcn_dw),
     .io_fn  (io_req_bits_uop_fcn_op),
@@ -50589,7 +50641,7 @@ module AluUnit(	// src/main/scala/superscalar/backend/exu/AluUnit.scala:22:7
                 _imm_i4_1_T ? 5'h0 : imm_ip[13:9],
                 (io_req_bits_uop_imm_sel == 3'h1 | io_req_bits_uop_imm_sel == 3'h0)
                   & imm_ip[8]}
-             : 64'h0),	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:350:17, :352:18, :353:{21,27,39}, :354:{21,36,44,56}, :355:21, :356:{21,36,44,56}, :357:{21,44}, :358:{21,44}, :359:{21,27,36,44}, src/main/scala/superscalar/backend/exu/AluUnit.scala:38:20, :56:45
+             : 64'h0),	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:351:17, :353:18, :354:{21,27,39}, :355:{21,36,44,56}, :356:21, :357:{21,36,44,56}, :358:{21,44}, :359:{21,44}, :360:{21,27,36,44}, src/main/scala/superscalar/backend/exu/AluUnit.scala:38:20, :56:45
     .io_in1 (io_req_bits_uop_op1_sel == 2'h0 ? io_req_bits_prs1_data : 64'h0),	// src/main/scala/superscalar/backend/exu/AluUnit.scala:51:45
     .io_out (io_writeBack_bits_data)
   );	// src/main/scala/superscalar/backend/exu/AluUnit.scala:63:19
@@ -50875,19 +50927,19 @@ module BruUnit(	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
 );
 
   wire [19:0]      imm_ip =
-    io_req_bits_uop_imm_sel == 3'h6 ? 20'h0 : io_req_bits_uop_imm_packed;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:350:{17,23}
-  wire             _imm_i4_1_T = io_req_bits_uop_imm_sel == 3'h3;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:353:27
-  wire [10:0]      imm_i30_20 = _imm_i4_1_T ? imm_ip[18:8] : {11{imm_ip[19]}};	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:350:17, :352:18, :353:{21,27,39}
-  wire             _imm_i11_T_1 = io_req_bits_uop_imm_sel == 3'h4;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:354:44
+    io_req_bits_uop_imm_sel == 3'h6 ? 20'h0 : io_req_bits_uop_imm_packed;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:351:{17,23}
+  wire             _imm_i4_1_T = io_req_bits_uop_imm_sel == 3'h3;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:354:27
+  wire [10:0]      imm_i30_20 = _imm_i4_1_T ? imm_ip[18:8] : {11{imm_ip[19]}};	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:351:17, :353:18, :354:{21,27,39}
+  wire             _imm_i11_T_1 = io_req_bits_uop_imm_sel == 3'h4;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:355:44
   wire [7:0]       imm_i19_12 =
-    _imm_i4_1_T | _imm_i11_T_1 ? imm_ip[7:0] : {8{imm_ip[19]}};	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:350:17, :352:18, :353:27, :354:{21,36,44,56}
+    _imm_i4_1_T | _imm_i11_T_1 ? imm_ip[7:0] : {8{imm_ip[19]}};	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:351:17, :353:18, :354:27, :355:{21,36,44,56}
   wire             imm_i11 =
     ~_imm_i4_1_T
-    & (_imm_i11_T_1 | io_req_bits_uop_imm_sel == 3'h2 ? imm_ip[8] : imm_ip[19]);	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:350:17, :352:18, :353:27, :354:44, :355:21, :356:{21,36,44,56}
-  wire [4:0]       imm_i10_5 = _imm_i4_1_T ? 5'h0 : imm_ip[18:14];	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:350:17, :353:27, :357:{21,44}
-  wire [4:0]       imm_i4_1 = _imm_i4_1_T ? 5'h0 : imm_ip[13:9];	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:350:17, :353:27, :358:{21,44}
+    & (_imm_i11_T_1 | io_req_bits_uop_imm_sel == 3'h2 ? imm_ip[8] : imm_ip[19]);	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:351:17, :353:18, :354:27, :355:44, :356:21, :357:{21,36,44,56}
+  wire [4:0]       imm_i10_5 = _imm_i4_1_T ? 5'h0 : imm_ip[18:14];	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:351:17, :354:27, :358:{21,44}
+  wire [4:0]       imm_i4_1 = _imm_i4_1_T ? 5'h0 : imm_ip[13:9];	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:351:17, :354:27, :359:{21,44}
   wire             imm_i0 =
-    (io_req_bits_uop_imm_sel == 3'h1 | io_req_bits_uop_imm_sel == 3'h0) & imm_ip[8];	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:350:17, :356:56, :359:{21,27,36,44}
+    (io_req_bits_uop_imm_sel == 3'h1 | io_req_bits_uop_imm_sel == 3'h0) & imm_ip[8];	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:351:17, :357:56, :360:{21,27,36,44}
   wire [3:0][63:0] _GEN =
     {{64'h0}, {{24'h0, io_req_bits_uop_pc}}, {64'h0}, {io_req_bits_prs1_data}};	// src/main/scala/superscalar/backend/exu/BruUnit.scala:42:45
   wire             _io_writeBack_bits_redirect_bits_cfi_type_T_1 =
@@ -50910,7 +50962,7 @@ module BruUnit(	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
                          : io_req_bits_uop_br_type == 4'h2
                            & io_req_bits_prs1_data == io_req_bits_prs2_data);	// src/main/scala/superscalar/backend/exu/BruUnit.scala:63:53, :65:24, :66:24, :67:31, :68:31, :69:24, :70:24
   wire [20:0]      target_offset =
-    {imm_i30_20[0], imm_i19_12, imm_i11, imm_i10_5, imm_i4_1, imm_i0};	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:353:21, :354:21, :355:21, :357:21, :358:21, :359:21, src/main/scala/superscalar/backend/exu/BruUnit.scala:76:{26,33}
+    {imm_i30_20[0], imm_i19_12, imm_i11, imm_i10_5, imm_i4_1, imm_i0};	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:354:21, :355:21, :356:21, :358:21, :359:21, :360:21, src/main/scala/superscalar/backend/exu/BruUnit.scala:76:{26,33}
   wire [39:0]      target_pc =
     _io_writeBack_bits_redirect_bits_cfi_type_T
       ? io_req_bits_prs1_data[39:0] + {{19{target_offset[20]}}, target_offset}
@@ -50924,7 +50976,7 @@ module BruUnit(	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
                imm_i10_5,
                imm_i4_1,
                imm_i0}
-          : io_req_bits_uop_pc + 40'h4;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:350:17, :352:18, :353:21, :354:21, :355:21, :357:21, :358:21, :359:21, src/main/scala/superscalar/backend/exu/BruUnit.scala:63:53, :76:33, :78:23, :83:31, :84:{15,31,55}, :85:{36,60}, :87:{15,33}, :90:{15,25}
+          : io_req_bits_uop_pc + 40'h4;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:351:17, :353:18, :354:21, :355:21, :356:21, :358:21, :359:21, :360:21, src/main/scala/superscalar/backend/exu/BruUnit.scala:63:53, :76:33, :78:23, :83:31, :84:{15,31,55}, :85:{36,60}, :87:{15,33}, :90:{15,25}
   wire             mispredicted =
     branch_taken != io_req_bits_uop_pred_taken | branch_taken
     & target_pc != io_req_bits_uop_pred_target;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:63:53, :78:23, :96:{36,56}, :97:{43,57}
@@ -50945,7 +50997,7 @@ module BruUnit(	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
                     imm_i10_5,
                     imm_i4_1,
                     imm_i0}
-                 : io_req_bits_uop_op2_sel == 3'h0 ? io_req_bits_prs2_data : 64'h0),	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:350:17, :352:18, :353:21, :354:21, :355:21, :357:21, :358:21, :359:{21,44}, src/main/scala/superscalar/backend/exu/BruUnit.scala:48:45
+                 : io_req_bits_uop_op2_sel == 3'h0 ? io_req_bits_prs2_data : 64'h0),	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:351:17, :353:18, :354:21, :355:21, :356:21, :358:21, :359:21, :360:{21,44}, src/main/scala/superscalar/backend/exu/BruUnit.scala:48:45
     .io_in1 (_GEN[io_req_bits_uop_op1_sel]),	// src/main/scala/superscalar/backend/exu/BruUnit.scala:42:45
     .io_out (io_writeBack_bits_data)
   );	// src/main/scala/superscalar/backend/exu/BruUnit.scala:39:19
@@ -51238,9 +51290,9 @@ module AguUnit(	// src/main/scala/superscalar/backend/exu/AguUnit.scala:22:7
 );
 
   wire [19:0] offset_ip =
-    io_req_bits_uop_imm_sel == 3'h6 ? 20'h0 : io_req_bits_uop_imm_packed;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:350:{17,23}
-  wire        _offset_i4_1_T = io_req_bits_uop_imm_sel == 3'h3;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:353:27
-  wire        _offset_i11_T_1 = io_req_bits_uop_imm_sel == 3'h4;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:354:44
+    io_req_bits_uop_imm_sel == 3'h6 ? 20'h0 : io_req_bits_uop_imm_packed;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:351:{17,23}
+  wire        _offset_i4_1_T = io_req_bits_uop_imm_sel == 3'h3;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:354:27
+  wire        _offset_i11_T_1 = io_req_bits_uop_imm_sel == 3'h4;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:355:44
   assign io_req_ready = io_memReq_ready | ~io_req_valid;	// src/main/scala/superscalar/backend/exu/AguUnit.scala:22:7, :87:{35,38}
   assign io_memReq_valid = io_req_valid;	// src/main/scala/superscalar/backend/exu/AguUnit.scala:22:7
   assign io_memReq_bits_uop_valid = io_req_bits_uop_valid;	// src/main/scala/superscalar/backend/exu/AguUnit.scala:22:7
@@ -51319,7 +51371,7 @@ module AguUnit(	// src/main/scala/superscalar/backend/exu/AguUnit.scala:22:7
        _offset_i4_1_T ? 5'h0 : offset_ip[18:14],
        _offset_i4_1_T ? 5'h0 : offset_ip[13:9],
        (io_req_bits_uop_imm_sel == 3'h1 | io_req_bits_uop_imm_sel == 3'h0)
-         & offset_ip[8]};	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:350:17, :352:18, :353:{21,27,39}, :354:{21,36,44,56}, :355:21, :356:{21,36,44,56}, :357:{21,44}, :358:{21,44}, :359:{21,27,36,44}, src/main/scala/superscalar/backend/exu/AguUnit.scala:22:7, :49:19
+         & offset_ip[8]};	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:351:17, :353:18, :354:{21,27,39}, :355:{21,36,44,56}, :356:21, :357:{21,36,44,56}, :358:{21,44}, :359:{21,44}, :360:{21,27,36,44}, src/main/scala/superscalar/backend/exu/AguUnit.scala:22:7, :49:19
   assign io_memReq_bits_data = io_req_bits_prs2_data;	// src/main/scala/superscalar/backend/exu/AguUnit.scala:22:7
 endmodule
 
@@ -51463,8 +51515,8 @@ module CsrUnit(	// src/main/scala/superscalar/backend/exu/csrUnit.scala:49:7
 );
 
   wire [11:0] csrAddr_ip =
-    io_req_bits_uop_imm_sel == 3'h6 ? 12'h0 : io_req_bits_uop_imm_packed[19:8];	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:350:{17,23}, src/main/scala/superscalar/backend/exu/csrUnit.scala:50:14
-  wire        _csrAddr_i4_1_T = io_req_bits_uop_imm_sel == 3'h3;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:353:27
+    io_req_bits_uop_imm_sel == 3'h6 ? 12'h0 : io_req_bits_uop_imm_packed[19:8];	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:351:{17,23}, src/main/scala/superscalar/backend/exu/csrUnit.scala:50:14
+  wire        _csrAddr_i4_1_T = io_req_bits_uop_imm_sel == 3'h3;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:354:27
   wire [63:0] src =
     io_req_bits_uop_op2_sel == 3'h4
       ? {59'h0, io_req_bits_uop_lrs1}
@@ -51476,7 +51528,7 @@ module CsrUnit(	// src/main/scala/superscalar/backend/exu/csrUnit.scala:49:7
             : csrAddr_ip[11]),
      _csrAddr_i4_1_T ? 5'h0 : csrAddr_ip[10:6],
      _csrAddr_i4_1_T ? 5'h0 : csrAddr_ip[5:1],
-     (io_req_bits_uop_imm_sel == 3'h1 | io_req_bits_uop_imm_sel == 3'h0) & csrAddr_ip[0]};	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:350:17, :352:18, :353:27, :354:44, :355:21, :356:{21,36,44,56}, :357:{21,44}, :358:{21,44}, :359:{21,27,36,44}, src/main/scala/superscalar/backend/exu/csrUnit.scala:76:19
+     (io_req_bits_uop_imm_sel == 3'h1 | io_req_bits_uop_imm_sel == 3'h0) & csrAddr_ip[0]};	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:351:17, :353:18, :354:27, :355:44, :356:21, :357:{21,36,44,56}, :358:{21,44}, :359:{21,44}, :360:{21,27,36,44}, src/main/scala/superscalar/backend/exu/csrUnit.scala:76:19
   wire        isCsrRW = io_req_bits_uop_csr_cmd == 3'h5;	// src/main/scala/superscalar/backend/exu/csrUnit.scala:79:30
   wire        isCsrRS = io_req_bits_uop_csr_cmd == 3'h6;	// src/main/scala/superscalar/backend/exu/csrUnit.scala:80:30
   wire        io_csrWrite_valid_0 =
@@ -52767,9 +52819,9 @@ module Rob(	// src/main/scala/superscalar/backend/rob/Rob.scala:112:7
   output [265:0]  gatewayIn_packed_5_bore	// difftest/src/main/scala/common/WiringControl.scala:30:55
 );
 
-  wire [63:0]       diffTrapEvent_code;	// src/main/scala/superscalar/backend/rob/Rob.scala:639:28
-  wire [39:0]       _GEN;	// src/main/scala/superscalar/backend/rob/Rob.scala:626:10
-  wire              trapCommit;	// src/main/scala/superscalar/backend/rob/Rob.scala:621:36
+  wire [63:0]       diffTrapEvent_code;	// src/main/scala/superscalar/backend/rob/Rob.scala:647:28
+  wire [39:0]       _GEN;	// src/main/scala/superscalar/backend/rob/Rob.scala:634:10
+  wire              trapCommit;	// src/main/scala/superscalar/backend/rob/Rob.scala:629:36
   wire [31:0]       diffArchEvent_exceptionInst;	// src/main/scala/superscalar/backend/rob/Rob.scala:562:26, :566:33, :570:33
   wire [63:0]       diffArchEvent_exceptionPC;	// src/main/scala/superscalar/backend/rob/Rob.scala:562:26, :565:31, :569:31
   wire [31:0]       diffArchEvent_exception;	// src/main/scala/superscalar/backend/rob/Rob.scala:562:26, :564:29, :568:29
@@ -54241,12 +54293,16 @@ module Rob(	// src/main/scala/superscalar/backend/rob/Rob.scala:112:7
   assign diffArchEvent_exceptionInst = hasException ? _GEN_10[_idx_new_ptr_T_49] : 32'h0;	// Utility/src/main/scala/utility/CircularQueuePtr.scala:39:46, src/main/scala/superscalar/backend/rob/Rob.scala:345:28, :551:46, :562:26, :564:29, :566:33, :570:33
   wire [31:0]       _GEN_22 = _GEN_10[deqPtr_value];	// src/main/scala/superscalar/backend/rob/Rob.scala:176:23, :345:28, :592:10
   wire              trapFlags_0 =
-    commitMask_0 & (_GEN_22 == 32'h73 | _GEN_22 == 32'h100073);	// src/main/scala/superscalar/backend/rob/Rob.scala:317:27, :592:10, :596:10, :600:19, :617:35
+    commitMask_0
+    & (_GEN_22 == 32'h73 | _GEN_22 == 32'h100073 | _GEN_22[6:0] == 7'h6B
+       & _GEN_22[11:7] == 5'h0 & _GEN_22[14:12] == 3'h0 & _GEN_22[31:20] == 12'h0);	// src/main/scala/superscalar/backend/rob/Rob.scala:317:27, :592:10, :596:10, :601:{9,16,33}, :602:{9,17,25}, :603:{9,18,26}, :604:{9,18}, :608:{19,37}, :625:35
   wire [31:0]       _GEN_23 = _GEN_10[deqPtr_value + 5'h1];	// Utility/src/main/scala/utility/CircularQueuePtr.scala:39:46, src/main/scala/superscalar/backend/rob/Rob.scala:176:23, :345:28, :592:10
   assign trapCommit =
-    trapFlags_0 | commitMask_1 & (_GEN_23 == 32'h73 | _GEN_23 == 32'h100073);	// src/main/scala/superscalar/backend/rob/Rob.scala:317:27, :592:10, :596:10, :600:19, :617:35, :621:36
-  assign _GEN = _GEN_9[deqPtr_value + {4'h0, ~trapFlags_0}];	// Utility/src/main/scala/utility/CircularQueuePtr.scala:39:46, src/main/scala/chisel3/util/Mux.scala:58:84, src/main/scala/superscalar/backend/rob/Rob.scala:176:23, :345:28, :617:35, :626:10
-  assign diffTrapEvent_code = trapCommit ? io_archRegRead_10_data : 64'h0;	// src/main/scala/superscalar/backend/rob/Rob.scala:621:36, :639:28
+    trapFlags_0 | commitMask_1
+    & (_GEN_23 == 32'h73 | _GEN_23 == 32'h100073 | _GEN_23[6:0] == 7'h6B
+       & _GEN_23[11:7] == 5'h0 & _GEN_23[14:12] == 3'h0 & _GEN_23[31:20] == 12'h0);	// src/main/scala/superscalar/backend/rob/Rob.scala:317:27, :592:10, :596:10, :601:{9,16,33}, :602:{9,17,25}, :603:{9,18,26}, :604:{9,18}, :608:{19,37}, :625:35, :629:36
+  assign _GEN = _GEN_9[deqPtr_value + {4'h0, ~trapFlags_0}];	// Utility/src/main/scala/utility/CircularQueuePtr.scala:39:46, src/main/scala/chisel3/util/Mux.scala:58:84, src/main/scala/superscalar/backend/rob/Rob.scala:176:23, :345:28, :625:35, :634:10
+  assign diffTrapEvent_code = trapCommit ? io_archRegRead_10_data : 64'h0;	// src/main/scala/superscalar/backend/rob/Rob.scala:629:36, :647:28
   always @(posedge clock) begin	// src/main/scala/superscalar/backend/rob/Rob.scala:112:7
     if (reset) begin	// src/main/scala/superscalar/backend/rob/Rob.scala:112:7
       robMem_0_valid <= 1'h0;	// src/main/scala/superscalar/backend/rob/Rob.scala:170:23
@@ -59498,7 +59554,7 @@ module Rob(	// src/main/scala/superscalar/backend/rob/Rob.scala:112:7
      diffArchEvent_exceptionInst,
      12'h0};	// difftest/src/main/scala/Gateway.scala:175:63, src/main/scala/superscalar/backend/rob/Rob.scala:112:7, :551:46, :562:26, :564:29, :565:31, :566:33, :568:29, :569:31, :570:33
   assign gatewayIn_packed_5_bore =
-    {trapCommit, cycleCnt, instrCnt, 1'h0, diffTrapEvent_code, 24'h0, _GEN, 8'h0};	// difftest/src/main/scala/Gateway.scala:175:63, src/main/scala/superscalar/backend/rob/Rob.scala:112:7, :190:25, :194:25, :252:40, :464:28, :621:36, :626:10, :639:28
+    {trapCommit, cycleCnt, instrCnt, 1'h0, diffTrapEvent_code, 24'h0, _GEN, 8'h0};	// difftest/src/main/scala/Gateway.scala:175:63, src/main/scala/superscalar/backend/rob/Rob.scala:112:7, :190:25, :194:25, :252:40, :464:28, :629:36, :634:10, :647:28
 endmodule
 
 module LoadQueue(	// src/main/scala/superscalar/lsu/LoadQueue.scala:38:7
@@ -77522,12 +77578,13 @@ module MainPipe(	// src/main/scala/superscalar/lsu/dcache/MainPipe.scala:169:7
     io_refill_req_valid
       ? io_refill_req_bits_paddr
       : io_store_req_valid ? io_store_req_bits_paddr : 32'h0;	// src/main/scala/superscalar/lsu/dcache/MainPipe.scala:207:30, :214:37, :216:18, :218:36, :220:18, :264:27
+  wire            s0_set_conflict =
+    s1_valid & _GEN[12:6] == s1_idx_r | s2_valid & _GEN[12:6] == s2_idx_r | s3_valid
+    & _GEN[12:6] == s3_idx_r;	// src/main/scala/superscalar/lsu/dcache/MainPipe.scala:176:25, :177:25, :178:25, :214:37, :216:18, :218:36, :227:28, :232:{33,44}, :233:{33,44}, :234:{33,44}, :235:{40,58}, :276:22, :348:22, :417:22
   wire            s1_ready;	// src/main/scala/superscalar/lsu/dcache/MainPipe.scala:181:26
-  wire            s0_ready =
-    s1_ready
-    & ~(s1_valid & _GEN[12:6] == s1_idx_r | s2_valid & _GEN[12:6] == s2_idx_r | s3_valid
-        & _GEN[12:6] == s3_idx_r);	// src/main/scala/superscalar/lsu/dcache/MainPipe.scala:176:25, :177:25, :178:25, :180:26, :181:26, :214:37, :216:18, :218:36, :227:28, :232:{33,44}, :233:{33,44}, :234:{33,44}, :235:{40,58}, :237:{24,27}, :276:22, :348:22, :417:22
-  wire            s0_fire = (io_refill_req_valid | io_store_req_valid) & s1_ready;	// src/main/scala/superscalar/lsu/dcache/MainPipe.scala:181:26, :185:25, :210:29, :213:18, :214:37, :217:18, :218:36, :238:23
+  wire            s0_ready = s1_ready & ~s0_set_conflict;	// src/main/scala/superscalar/lsu/dcache/MainPipe.scala:180:26, :181:26, :235:{40,58}, :237:{24,27}
+  wire            s0_fire =
+    (io_refill_req_valid | io_store_req_valid) & s1_ready & ~s0_set_conflict;	// src/main/scala/superscalar/lsu/dcache/MainPipe.scala:181:26, :185:25, :210:29, :213:18, :214:37, :217:18, :218:36, :235:{40,58}, :237:27, :238:{23,35}
   wire            s2_ready;	// src/main/scala/superscalar/lsu/dcache/MainPipe.scala:182:26
   wire            s1_fire = s1_valid & s2_ready;	// src/main/scala/superscalar/lsu/dcache/MainPipe.scala:176:25, :182:26, :186:25, :260:23
   assign s1_ready = s2_ready | ~s1_valid;	// src/main/scala/superscalar/lsu/dcache/MainPipe.scala:176:25, :181:26, :182:26, :261:{24,27}

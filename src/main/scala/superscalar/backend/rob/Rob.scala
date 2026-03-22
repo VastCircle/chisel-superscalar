@@ -595,9 +595,17 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   def isEbreak(inst: UInt): Bool = {
     inst === "h00100073".U
   }
+
+  /** XiangShan-style TRAP encoding: opcode 0x6B, imm=0, rd=x0, funct3=0 (see DecodeTables.XS_TRAP). */
+  def isXsTrap(inst: UInt): Bool = {
+    inst(6, 0) === "b1101011".U &&
+    inst(11, 7) === 0.U &&
+    inst(14, 12) === 0.U &&
+    inst(31, 20) === 0.U
+  }
   
   def isTrapInst(inst: UInt): Bool = {
-    isEcall(inst) || isEbreak(inst)
+    isEcall(inst) || isEbreak(inst) || isXsTrap(inst)
   }
   
   // Create DiffTrapEvent probe

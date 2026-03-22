@@ -336,18 +336,18 @@ class Rename(implicit p: Parameters) extends SSModule {
       // bpyass 的逻辑 就是 ，对于每个源寄存器，需要去检查前面的目的寄存器 ， 然后最老的那个就要直接bypass 过来
       // 不过foldLeft 是一个串行链 , 效率确实可能没有掩码的效果好
       val prs1_bypass = (0 until index).foldLeft(t1_mapReadResp(index).prs1) { (acc,i) => 
-        Mux(uop.lrs1 === t1_reqs(i).ldst, t1_freeListResp_reg(i).pdst, acc)
+        Mux(uop.lrs1 === t1_reqs(i).ldst && t1_reqs(i).dst_rtype =/= RT_X, t1_freeListResp_reg(i).pdst, acc)
       }
 
       val prs2_bypass = (0 until index).foldLeft(t1_mapReadResp(index).prs2) { (acc,i) => 
-        Mux(uop.lrs2 === t1_reqs(i).ldst, t1_freeListResp_reg(i).pdst, acc)
+        Mux(uop.lrs2 === t1_reqs(i).ldst && t1_reqs(i).dst_rtype =/= RT_X, t1_freeListResp_reg(i).pdst, acc)
       }
       val prs3_bypass = (0 until index).foldLeft(t1_mapReadResp(index).prs3) { (acc,i) => 
-        Mux(uop.lrs3 === t1_reqs(i).ldst, t1_freeListResp_reg(i).pdst, acc)
+        Mux(uop.lrs3 === t1_reqs(i).ldst && t1_reqs(i).dst_rtype =/= RT_X, t1_freeListResp_reg(i).pdst, acc)
       }
 
       val old_dest_bypass = (0 until index).foldLeft(t1_mapReadResp(index).old_pdst) { (acc,i) => 
-        Mux(uop.ldst === t1_reqs(i).ldst, t1_freeListResp_reg(i).pdst, acc)
+        Mux(uop.ldst === t1_reqs(i).ldst && t1_reqs(i).dst_rtype =/= RT_X, t1_freeListResp_reg(i).pdst, acc)
       }
 
 

@@ -235,7 +235,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s0_set_conflict = s0_s1_conflict || s0_s2_conflict || s0_s3_conflict
   
   s0_ready := s1_ready && !s0_set_conflict
-  s0_fire := s0_valid && s1_ready 
+  s0_fire := s0_valid && s1_ready && !s0_set_conflict
   
   // 握手信号
   io.probe_req.ready := s0_ready && (s0_req_type === REQ_PROBE)
