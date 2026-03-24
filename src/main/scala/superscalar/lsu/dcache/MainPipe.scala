@@ -348,16 +348,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   s2_idx := RegEnable(s1_idx, 0.U, s1_fire)
   val s2_tag = s2_paddr(PAddrBits-1, untagBits)
   
-  // Data 数组响应
-  // io.dataArray_read.resp: Vec[nBanks][wordBits]
-  // 这里根据 bank 顺序组成一个 cache line
-  val s2_data_rdata = io.dataArray_read.resp
-  val s2_old_data = Wire(Vec(wordsPerBlock, UInt(wordBits.W)))
-  for (i <- 0 until wordsPerBlock) {
-    // 当前设计中 nBanks == wordsPerBlock，每个 bank 存一个 word
-    val bankIdx = i
-    s2_old_data(i) := s2_data_rdata(bankIdx)
-  }
+  val s2_old_data = DataHoldBypass(io.dataArray_read.resp,RegNext(s1_fire))
 
   io.toMissQueue.s2_valid := s2_valid
   io.toMissQueue.s2_mshr_id := s2_refill_mshr_id
@@ -372,13 +363,16 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   
   // 数据合并
   val s2_new_data = Wire(Vec(wordsPerBlock, UInt(wordBits.W)))
+
   
   when (s2_req_type === REQ_STORE) {
-    // Store: 合并 store 数据和旧数据
-    for (i <- 0 until wordsPerBlock) {
-      val byte_mask = s2_store_mask((i+1)*8-1, i*8)
-      s2_new_data(i) := Mux(byte_mask.orR, s2_store_data(i), s2_old_data(i))
+    val data_buffer = Wire(Vec(blockBytes, UInt(8.W)))
+    for (i <- 0 until blockBytes) {
+      data_buffer(i) := Mux(s2_store_mask(i), s2_store_data.asTypeOf(data_buffer)(i), s2_old_data.asTypeOf(data_buffer)(i))
     }
+
+    s2_new_data := data_buffer.asUInt.asTypeOf(s2_new_data)
+
   } .elsewhen (s2_req_type === REQ_REFILL) {
     // Refill: 使用 MSHR 前递的数据
     s2_new_data := io.refill_data.asTypeOf(s2_new_data)

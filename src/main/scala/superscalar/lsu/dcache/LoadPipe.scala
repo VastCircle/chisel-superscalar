@@ -142,6 +142,10 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s1_idx = s1_paddr(untagBits-1, offsetBits)
   val s1_tag = s1_paddr(PAddrBits-1, untagBits)
   val s1_bank_idx = s1_paddr(offsetBits-1, bankOffsetBits)
+
+  dontTouch(s1_idx)
+  dontTouch(s1_tag)
+  dontTouch(s1_bank_idx)
   
   // Tag 比较
   val s1_tag_rdata = io.tagArray_read.resp

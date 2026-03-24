@@ -279,7 +279,7 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
 
   dontTouch(enqPTag)
 
-  // 注意：SBufferEntry没有vaddr，这里使用paddr作为vtag（简化实现）
+  // TODO：SBufferEntry没有vaddr，这里先使用paddr作为vtag
   // 实际应该从StoreQueue传入vaddr
   val enqVTag = getVTag(io.enq.bits.paddr.asTypeOf(UInt(ssParams.vaddrBitsExtended.W)))
   
@@ -412,14 +412,12 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
     val resp_replay = io.dcacheResp.bits.replay
 
     when (resp_replay) {
-      // replay: do NOT release, keep inflight to avoid immediate resend; start backoff
       stateVec(resp_id).state_inflight := true.B
       w_timeout(resp_id) := true.B
       replayBackoff(resp_id) := (ReplayBackoffCycles - 1).U
       missqReplayCount(resp_id) := 0.U
       cohCount(resp_id) := 0.U
     } .elsewhen (resp_hit || resp_refill_success) {
-      // complete: release entry
       stateVec(resp_id).state_inflight := false.B
       stateVec(resp_id).w_sameblock_inflight := false.B
       waitInflightMask(resp_id) := 0.U

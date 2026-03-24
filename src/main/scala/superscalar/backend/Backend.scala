@@ -74,6 +74,7 @@ class Backend(implicit p: Parameters) extends SSModule {
   val bruUnits = Seq.fill(backendParams.numBruExu)(Module(new BruUnit))
   val aguUnits = Seq.fill(backendParams.numLsuExu)(Module(new AguUnit))  // 使用 numLsuExu
   val csrUnits = Seq.fill(backendParams.numCsrExu)(Module(new CsrUnit))
+  val mguUnits = Seq.fill(backendParams.numMguExu)(Module(new MguUnit))
 
   val csrFile = Module(new CSRFile)
 
@@ -203,12 +204,6 @@ class Backend(implicit p: Parameters) extends SSModule {
   }
 
 
-  // ==========  执行单元 (Execution Units) ==========
-  // 根据 BackendParams 创建执行单元
-
-
-
- 
   // 连接 DataPath 到执行单元
   // ALU 执行单元连接
   val intIqIdx = ssParams.issueParams.indexWhere(_.iqType == IQ_INT)
@@ -303,6 +298,20 @@ class Backend(implicit p: Parameters) extends SSModule {
     )
   }
 
+  val mguPortOffset = csrPortOffset + backendParams.numCsrExu
+  for (i <- 0 until backendParams.numMguExu) {
+    val portIdx = mguPortOffset + i
+    connectExeUnit(
+      exuReqIO = mguUnits(i).io.req,
+      exuFuTypeIO = mguUnits(i).io.fu_type,
+      dataPathPort = dataPath.io.toExeUnits(intIqIdx)(portIdx),
+      issueQueueIdx = intIqIdx,
+      issueQueuePortIdx = portIdx,
+      oldestRedirect = oldest_redirect
+    )
+    mguUnits(i).io.redirect <> oldest_redirect
+  }
+
   
   // AGU 执行单元连接
   val aguIqIdx = ssParams.issueParams.indexWhere(_.iqType == IQ_MEM)
@@ -323,6 +332,7 @@ class Backend(implicit p: Parameters) extends SSModule {
     lsuModule.io.memReq(i).bits := aguUnits(i).io.memReq.bits
     aguUnits(i).io.memReq.ready := lsuModule.io.memReq(i).ready
   }
+
 
   // TODO: 先这样写
   // lsuModule.io.writeBack.map(_.ready := true.B)
@@ -372,6 +382,17 @@ class Backend(implicit p: Parameters) extends SSModule {
     writeBackReqs(csrOffset + i).bits.debug_pc := csrUnits(i).io.writeBack.bits.debug_pc
     writeBackReqs(csrOffset + i).bits.rob_ptr := csrUnits(i).io.writeBack.bits.robPtr
   }
+
+  val mguOffset = csrOffset + backendParams.numCsrExu
+  for (i <- 0 until backendParams.numMguExu) {
+    writeBackReqs(mguOffset + i).valid := mguUnits(i).io.writeBack.valid && mguUnits(i).io.writeBack.bits.uop.dst_rtype =/= RT_X
+    writeBackReqs(mguOffset + i).bits.pdest := mguUnits(i).io.writeBack.bits.uop.pdst
+    writeBackReqs(mguOffset + i).bits.data := mguUnits(i).io.writeBack.bits.data
+    writeBackReqs(mguOffset + i).bits.debug_pc := mguUnits(i).io.writeBack.bits.debug_pc
+    writeBackReqs(mguOffset + i).bits.rob_ptr := mguUnits(i).io.writeBack.bits.robPtr
+  }
+
+
   
   // 连接写回到 DataPath
   dataPath.io.writeBack <> writeBackReqs
@@ -459,6 +480,13 @@ class Backend(implicit p: Parameters) extends SSModule {
     val wb_idx = csrRobWbOffset + i
     if (wb_idx < ssParams.writebackWidth) {
       robWbReqs(wb_idx) <> csrUnits(i).io.writeBack
+    }
+  }
+  val mguRobWbOffset = csrRobWbOffset + backendParams.numCsrExu
+  for (i <- 0 until backendParams.numMguExu) {
+    val wb_idx = mguRobWbOffset + i
+    if (wb_idx < ssParams.writebackWidth) {
+      robWbReqs(wb_idx) <> mguUnits(i).io.writeBack
     }
   }
 

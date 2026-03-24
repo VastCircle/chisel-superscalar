@@ -28,6 +28,7 @@ class AluUnit(implicit p: Parameters) extends SSModule
 
   fu_type(FC_ALU) := true.B
 
+
   io.fu_type := fu_type 
 
 

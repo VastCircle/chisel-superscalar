@@ -137,7 +137,7 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
     // 查找所有满足条件的 Load
     val violations = entries.zipWithIndex.map { case (entry, idx) =>
       val isValid = entry.valid && entry.executed
-      val isYounger = entry.uop.stq_ptr >= rawCheckSqIdx
+      val isYounger = entry.uop.stq_ptr > rawCheckSqIdx
       val addrMatch = byteOverlap(rawCheckPaddr, rawCheckMask, entry.paddr.bits, entry.uop.mem_size)
       
       isValid && isYounger && addrMatch

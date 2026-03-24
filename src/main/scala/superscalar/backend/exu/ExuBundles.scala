@@ -5,7 +5,8 @@ import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.backend.BackendParams
-import _root_.superscalar.backend.BackendBundles.ExuOutBundle
+import superscalar.backend.BackendBundles.ExuOutBundle
+import superscalar.RedirectBundle
 
 /**
  * Execution Unit Bundles
@@ -76,6 +77,17 @@ class ExuIO(implicit p: Parameters) extends baseExuIO {
   
 }
 
+class MguExuIO(implicit p: Parameters) extends baseExuIO {
+  // 输入：来自 DataPath 的寄存器读取响应
+  val req = Flipped(Decoupled(new RegisterReadResp))
+  
+  // 输出：写回请求
+  val writeBack = Valid(new ExuOutBundle)
+
+  val redirect = Flipped(Valid(new RedirectBundle))
+  
+}
+
 /**
  * AguExuIO - AGU 执行单元专用接口
  * AGU 需要额外的访存请求输出端口
@@ -86,6 +98,7 @@ class AguExuIO(implicit p: Parameters) extends baseExuIO {
   
   // 输出：访存请求到 LSU
   val memReq = Decoupled(new MemoryRequest)
+
   
 
 }
@@ -93,5 +106,4 @@ class AguExuIO(implicit p: Parameters) extends baseExuIO {
 
 trait baseExuIO extends SSBundle {
   val fu_type = Output(Vec(FC_SZ, Bool()))
-  // val flush   = Input(Bool()) // 来自重定向的统一冲刷水印
 }

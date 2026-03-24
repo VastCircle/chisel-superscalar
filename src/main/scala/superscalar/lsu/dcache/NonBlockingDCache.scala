@@ -266,11 +266,9 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   
   mainPipe.io.dataArray_read.resp :=Mux(mainpipe_bypass_valid, bypassDataArray.asTypeOf(mainPipe.io.dataArray_read.resp), mp_bank_rdata_all.asTypeOf(mainPipe.io.dataArray_read.resp))
   
-  // Data 数组写接口：根据 bank 选择对应的 bank memory
   when (mainPipe.io.dataArray_write.valid) {
     val write_set  = mainPipe.io.dataArray_write.set
     for (b <- 0 until nBanks) {
-      // 从 MainPipe 打包的整行数据中按 bank 取出对应的 word
       val bank_data = mainPipe.io.dataArray_write.data((b+1)*wordBits-1, b*wordBits)
       val way_mask = UIntToOH(mainPipe.io.dataArray_write.way)
       val way_data = VecInit(Seq.fill(nWays)(bank_data))

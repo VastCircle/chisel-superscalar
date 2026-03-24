@@ -268,6 +268,9 @@ class DataPath(implicit p: Parameters) extends SSModule {
       t0_fire := t0_valid && t1_ready && !flush0
       t1_fire := t1_valid && t2_ready && !flush1
 
+      dontTouch(t0_fire)
+      dontTouch(t1_fire)
+
       t1_valid := generatePipeControl(t0_fire,t1_fire,flush1)
 
 
