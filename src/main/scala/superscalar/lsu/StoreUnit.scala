@@ -87,6 +87,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   io.tlb.req.valid := s0_fire && !s0_misalign_exception 
   io.tlb.req.bits.vaddr := s0_req.addr
   io.tlb.req.bits.cmd := s0_req.uop.mem_cmd
+  io.tlb.req.bits.is_paddr := s0_req.is_paddr
   
   // ========== Stage 1: RAW Violation Check ==========
 
@@ -99,15 +100,10 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   val s1_misalign_exception = RegEnable(s0_misalign_exception, false.B, s0_fire)
   
   // 接收 TLB 响应
-  // TODO : 现在没有tlb , 先不翻译了
-  // val s1_paddr = io.tlb.resp.paddr
-  // val s1_tlb_miss = io.tlb.resp.miss
-  // val s1_tlb_exception = io.tlb.resp.exception
-  // val s1_exc_cause = io.tlb.resp.exc_cause
-  val s1_paddr = s1_req.addr
-  val s1_exc_cause = 0.U(ssParams.xlen.W) 
-  val s1_tlb_miss = false.B 
-  val s1_tlb_exception = false.B 
+  val s1_paddr = io.tlb.resp.paddr
+  val s1_exc_cause = io.tlb.resp.exc_cause
+  val s1_tlb_miss = io.tlb.resp.miss
+  val s1_tlb_exception = io.tlb.resp.exception
 
   s1_flush := s1_req.uop.rob_ptr.needFlush(io.redirect)
  
@@ -143,7 +139,6 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
 
   s2_flush := s2_req.uop.rob_ptr.needFlush(io.redirect)
 
-  
   // TLB miss 需要重发（异常不需要重发）
   io.sq.replay.valid := s2_valid && s2_tlb_miss && !s2_has_exception && !s2_flush
   io.sq.replay.bits.sqIdx := s2_req.uop.stq_ptr.value
@@ -177,7 +172,6 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   
   // 如果发生 RAW 违例，发起重定向
 
-  // TODO: 先忽略部分端口
   io.sq.redirect <> DontCare
   io.sq.redirect.valid := s3_raw_violation && !s3_flush
   io.sq.redirect.bits.ftqPtr := s3_raw_ftqPtr
@@ -191,7 +185,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   
   // Store 指令在地址计算完成后即可写回（写回 x0）
   // 异常情况：写回异常原因码
-  io.writeBack.valid := s3_valid && !s3_tlb_miss && !s3_raw_violation
+  io.writeBack.valid := s3_valid && !s3_tlb_miss 
   io.writeBack.bits.uop := s3_req.uop
   io.writeBack.bits.data := Mux(s3_has_exception, s3_exception_cause, 0.U)
   io.writeBack.bits.debug_pc := s3_req.uop.pc
@@ -201,10 +195,10 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   io.writeBack.bits.robPtr := s3_req.uop.rob_ptr
 
   io.writeBack.bits.pdest := s3_req.uop.pdst
-  io.writeBack.bits.exception := false.B  // ALU 不产生异常
+  io.writeBack.bits.exception := s3_has_exception
   io.writeBack.bits.rfWen := s3_req.uop.dst_rtype =/= RT_X
-  io.writeBack.bits.exceptionVec := 0.U
-  io.writeBack.bits.memAddr := 0.U
+  io.writeBack.bits.exceptionVec := s3_exception_cause(15, 0)
+  io.writeBack.bits.memAddr := s3_req.addr
 
 
   s3_fire := s3_valid && io.writeBack.ready && !s3_flush

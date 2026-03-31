@@ -7,9 +7,8 @@ import superscalar.common._
 import difftest._
 import chisel3.stage.ChiselGeneratorAnnotation
 import superscalar._
-import bus.simplebus._
-import device._
-import bus.axi4.AXI4Parameters.idBits
+import bus.tilelink._
+import freechips.rocketchip.diplomacy.LazyModule
 
 
 // import ced for circt.stage in Chisel 7.0.0
@@ -60,44 +59,10 @@ class SuperscalarSim(implicit p: Parameters) extends SSModule with HasDiffTestIn
   core.io.initPC := initPC_internal
   core.io.start := start_internal
 
+  val fabric = Module(LazyModule(new SuperscalarTLBusFabric).module)
+  core.io.imem <> fabric.io.imem
+  core.io.dmem <> fabric.io.dmem
 
-  val mem = Module(new AXI4RAM(memByte = 2L * 1024 * 1024 * 1024, useBlackBox = true))
-
-
-  val xbar = Module(new SimpleBusCrossbarNto1(2,idBits = ssParams.idBits))
-
-  val simplebus_i = WireInit(0.U.asTypeOf(new SimpleBusUC(idBits = ssParams.idBits)))
-  val simplebus_d = WireInit(0.U.asTypeOf(new SimpleBusUC(idBits = ssParams.idBits)))
-
-  simplebus_i.req.valid := core.io.imem.req.valid
-  core.io.imem.req.ready := simplebus_i.req.ready
-  simplebus_i.req.bits.addr := core.io.imem.req.bits.addr
-  simplebus_i.req.bits.cmd  := core.io.imem.req.bits.cmd
-  simplebus_i.req.bits.size  := core.io.imem.req.bits.size
-  simplebus_i.req.bits.id.get  := core.io.imem.req.bits.id
-
-  core.io.imem.resp.valid := simplebus_i.resp.valid
-  core.io.imem.resp.bits.data := simplebus_i.resp.bits.rdata
-  core.io.imem.resp.bits.last := simplebus_i.resp.bits.isReadLast
-  core.io.imem.resp.bits.id := simplebus_i.resp.bits.id.get
-  simplebus_i.resp.ready := core.io.imem.resp.ready
-
-  // DMem is now SimpleBusUC directly
-  simplebus_d <> core.io.dmem
-
-  simplebus_i <> xbar.io.in(0)
-  simplebus_d <> xbar.io.in(1)
-
-  dontTouch(xbar.io.in)
-
-  mem.io.in <> xbar.io.out.toAXI4(true)
-
-  // dontTouch(simplebus)
-  dontTouch(mem.io.in)
-
-  // dmem <> core.io.dmem  // TODO: Connect when LSU is implemented
-  
-  
   // TODO: Connect UART when implemented
   // uart.tx := true.B  // Default high
   
@@ -124,6 +89,15 @@ class SuperscalarSim(implicit p: Parameters) extends SSModule with HasDiffTestIn
  * Generate SimTop with Difftest integration
  */
 object GenerateSimTop extends App {
+  private def parseTargetDir(args: Array[String]): String = {
+    val flag = "--target-dir"
+    args.sliding(2).collectFirst {
+      case Array(`flag`, dir) => dir
+    }.orElse(args.collectFirst {
+      case arg if arg.startsWith(s"$flag=") => arg.substring(flag.length + 1)
+    }).getOrElse("build")
+  }
+
   // Parse command-line arguments for Difftest configuration
   val (chiselArgs, firtoolOpts) = DifftestModule.parseArgs(args)
   
@@ -134,8 +108,6 @@ object GenerateSimTop extends App {
   
   val ssParams = p(SSCoreParamsKey)
 
-  val argSet = args.filter(_.startsWith("--")).map(_.drop(2)).toSet
-  
   println("=" * 60)
   println("  SimTop Generation for Difftest")
   println("=" * 60)
@@ -168,15 +140,20 @@ object GenerateSimTop extends App {
   val endTime = System.currentTimeMillis()
   val duration = (endTime - startTime) / 1000.0
   
-  // Post-process: Remove verification layer includes that Verilator can't find
-  val cleanedVerilog = verilog.split("\n").filterNot { line =>
+  // Post-process Verilog for Verilator:
+  // 1. Remove verification layer includes that are not available in this flow.
+  // 2. Drop the trailing blackbox resource manifest block; Verilator treats the bare
+  //    file names as invalid SystemVerilog statements.
+  val cleanedLines = verilog.split("\n").iterator.takeWhile { line =>
+    !line.contains("""FILE "firrtl_black_box_resource_files.f"""")
+  }.filterNot { line =>
     val trimmed = line.trim
-    // Remove Verilator-incompatible verification layer includes
     trimmed.contains("`include") && trimmed.contains("layers-") && trimmed.contains("Verification")
-  }.mkString("\n")
+  }.toSeq
+  val cleanedVerilog = cleanedLines.mkString("\n")
   
   // Save to file
-  val outputDir = "build"
+  val outputDir = parseTargetDir(args)
   val file = new java.io.File(outputDir)
   if (!file.exists()) {
     file.mkdirs()

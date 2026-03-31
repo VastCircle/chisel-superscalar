@@ -6,7 +6,8 @@ import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.backend.BackendParams
 import superscalar.lsu._
-import bus.simplebus._
+import freechips.rocketchip.tilelink._
+import bus.tilelink._
 import utility.DataHoldBypass
 import difftest.common.FileControl.write
 
@@ -29,8 +30,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
       val replay = Bool()
     }))
     
-    // 内存侧接口：SimpleBus
-    val mem = new SimpleBusUC(idBits = ssParams.idBits)
+    val mem = new TLBundle(SSTileLink.dmemBundleParams(ssParams.idBits))
     
     // Flush 信号
     val flush = Input(Bool())
@@ -222,9 +222,11 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   mainPipe.io.probe_req <> probeQueue.io.pipe_req
   probeQueue.io.pipe_resp <> mainPipe.io.probe_resp
   
-  // Probe 请求（暂时不连接，等待 TileLink 接口）
-  probeQueue.io.mem_probe.valid := false.B
-  probeQueue.io.mem_probe.bits := DontCare
+  // Probe 请求来自 TileLink B 通道，由 ProbeQueue 缓存后送入 MainPipe。
+  io.mem.b.ready := probeQueue.io.mem_probe.ready
+  probeQueue.io.mem_probe.valid := io.mem.b.valid
+  probeQueue.io.mem_probe.bits.paddr := io.mem.b.bits.address
+  probeQueue.io.mem_probe.bits.param := io.mem.b.bits.param
   
   // Flush 信号
   probeQueue.io.flush := io.flush
@@ -306,101 +308,100 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     replacer.io.access.way := mainPipe.io.plru_update.way
   }
   
-  // ========== 内存接口（SimpleBus）==========
-  // 将 MissQueue(refill readBurst) 与 WritebackQueue(writeBurst) 复用到同一个 SimpleBus 口上。
-  // 采用单 inflight（一次只允许一个事务）避免乱序/多 outstanding 带来的复杂度。
-  val s_idle :: s_wb_send :: s_wb_wait_resp ::s_mq_send ::s_mq_wait_resp :: Nil = Enum(5)
-  val memState = RegInit(s_idle)
+  // ========== 内存接口（TileLink A/C/D/E）==========
+  val mq_resp_beat = RegInit(0.U(log2Ceil(wordsPerBlock).W))
 
-  val wb_base_addr = Reg(UInt(PAddrBits.W))
-  val wb_data = Reg(Vec(wordsPerBlock, UInt(wordBits.W)))
-  val wb_beat = RegInit(0.U(log2Ceil(wordsPerBlock).W))
+  val tl_a = io.mem.a
+  val tl_c = io.mem.c
+  val tl_d = io.mem.d
+  val tl_e = io.mem.e
+  val tl_a_bits = WireInit(0.U.asTypeOf(new TLBundleA(io.mem.params)))
+  val tl_c_bits = WireInit(0.U.asTypeOf(new TLBundleC(io.mem.params)))
 
-  val mem_req = WireInit(0.U.asTypeOf(new SimpleBusReqBundle(userBits = 0, addrBits = PAddrBits, idBits = ssParams.idBits)))
+  tl_a.valid := false.B
+  tl_c.valid := false.B
+  tl_e.valid := false.B
+  tl_d.ready := false.B
 
-  // MissQueue 默认未握手
   missQueue.io.mem_acquire.ready := false.B
-  // GrantAck（简化版，直接连接）
-  missQueue.io.mem_finish.ready := true.B
-  // L2 hint（简化版，暂不实现）
+  missQueue.io.mem_finish.ready := false.B
   missQueue.io.l2_hint.valid := false.B
   missQueue.io.l2_hint.bits := DontCare
-  
 
-  // todo: 这段操作主要还是因为没有支持oudtanding的内存接口,后面支持了就不用这样了
-  // MissQueue grant：来自 read 响应
-  val bus_is_read_resp = io.mem.resp.valid && memState === s_mq_wait_resp
-  missQueue.io.mem_grant.valid := bus_is_read_resp
-  missQueue.io.mem_grant.bits.data := io.mem.resp.bits.rdata
-  missQueue.io.mem_grant.bits.is_first := true.B
-  missQueue.io.mem_grant.bits.is_last := io.mem.resp.bits.isReadLast
-  missQueue.io.mem_grant.bits.id := io.mem.resp.bits.id.getOrElse(0.U)
+  val wbq_pending = writebackQueue.io.mem_release.valid
+  val wbq_c_opcode = Mux(
+    writebackQueue.io.mem_release.bits.is_release,
+    TLMessages.ReleaseData,
+    Mux(writebackQueue.io.mem_release.bits.has_data, TLMessages.ProbeAckData, TLMessages.ProbeAck)
+  )
+
+  val d_is_grant = tl_d.valid && (tl_d.bits.opcode === TLMessages.GrantData || tl_d.bits.opcode === TLMessages.Grant)
+  val d_is_releaseack = tl_d.valid && (tl_d.bits.opcode === TLMessages.ReleaseAck)
+
+  val mq_is_grant_resp = d_is_grant
+  missQueue.io.mem_grant.valid := mq_is_grant_resp
+  missQueue.io.mem_grant.bits.data := tl_d.bits.data
+  missQueue.io.mem_grant.bits.sink := tl_d.bits.sink
+  missQueue.io.mem_grant.bits.is_first := mq_resp_beat === 0.U
+  missQueue.io.mem_grant.bits.is_last := (tl_d.bits.opcode === TLMessages.Grant) || (mq_resp_beat === (wordsPerBlock - 1).U)
+  missQueue.io.mem_grant.bits.id := tl_d.bits.source
   dontTouch(missQueue.io.mem_grant)
 
-  // WBQ ack：来自 writeResp
-  writebackQueue.io.mem_grant.valid := io.mem.resp.valid && memState === s_wb_wait_resp
-  writebackQueue.io.mem_grant.bits.dummy := true.B
+  writebackQueue.io.mem_grant.valid := d_is_releaseack
+  writebackQueue.io.mem_grant.bits.source := tl_d.bits.source
 
-  // resp ready：read -> MissQueue ready；write -> WBQ ready
-  // io.mem.resp.ready := Mux(io.mem.resp.bits.isWriteResp, writebackQueue.io.mem_grant.ready, missQueue.io.mem_grant.ready)
+  writebackQueue.io.mem_release.ready := tl_c.ready
+  missQueue.io.mem_acquire.ready := tl_a.ready
+  missQueue.io.mem_finish.ready := tl_e.ready
 
-  // WritebackQueue：ProbeAck(cmd=1) 无需走内存，直接 ready 让其 fire
-  val wbq_is_probeack = writebackQueue.io.mem_release.valid && !(writebackQueue.io.mem_release.bits.is_release)
-  val wbq_is_release  = writebackQueue.io.mem_release.valid && (writebackQueue.io.mem_release.bits.is_release)
+  tl_d.ready := Mux(d_is_releaseack, writebackQueue.io.mem_grant.ready,
+    Mux(d_is_grant, missQueue.io.mem_grant.ready, false.B))
+  tl_e.valid := missQueue.io.mem_finish.valid
+  tl_e.bits.sink := missQueue.io.mem_finish.bits.sink
 
-  writebackQueue.io.mem_release.ready := (memState === s_idle) && (wbq_is_probeack || (!missQueue.io.mem_acquire.valid && wbq_is_release)) && io.mem.req.ready
+  when (wbq_pending) {
+    tl_c.valid := true.B
+    tl_c_bits.opcode := wbq_c_opcode
+    tl_c_bits.param := writebackQueue.io.mem_release.bits.param
+    tl_c_bits.size := SSTileLink.lineSize.U
+    tl_c_bits.source := writebackQueue.io.mem_release.bits.source
+    tl_c_bits.address := writebackQueue.io.mem_release.bits.paddr
+    tl_c_bits.data := writebackQueue.io.mem_release.bits.data
+    tl_c_bits.corrupt := false.B
+  }
 
-  missQueue.io.mem_acquire.ready := io.mem.req.ready && (memState === s_idle)
+  when (missQueue.io.mem_acquire.valid) {
+    tl_a.valid := true.B
+    tl_a_bits.opcode := TLMessages.AcquireBlock
+    tl_a_bits.param := TLPermissions.NtoT
+    tl_a_bits.size := SSTileLink.lineSize.U
+    tl_a_bits.source := missQueue.io.mem_acquire.bits.id
+    tl_a_bits.address := missQueue.io.mem_acquire.bits.paddr
+    tl_a_bits.mask := Fill(SSTileLink.beatBytes, 1.U(1.W))
+    tl_a_bits.data := 0.U
+    tl_a_bits.corrupt := false.B
+  }
 
-  io.mem.resp.ready := Mux(memState === s_wb_wait_resp, writebackQueue.io.mem_grant.ready, 
-                            Mux(memState === s_mq_wait_resp, missQueue.io.mem_grant.ready, false.B))
-
-  io.mem.req.valid := ((memState === s_idle)) && ((missQueue.io.mem_acquire.valid) || ((wbq_is_release) && (writebackQueue.io.mem_release.valid)))
-
-  switch (memState) {
-    is (s_idle) {
-      when (wbq_is_probeack && writebackQueue.io.mem_release.valid) {
-
-      } .elsewhen (missQueue.io.mem_acquire.valid) {
-        mem_req.addr := missQueue.io.mem_acquire.bits.paddr
-        mem_req.cmd := SimpleBusCmd.readBurst
-        mem_req.size := 3.U
-        mem_req.id.foreach(_ := missQueue.io.mem_acquire.bits.id)
-        when(io.mem.req.ready) {
-          memState := s_mq_wait_resp
-        }
-      } .elsewhen (wbq_is_release && writebackQueue.io.mem_release.valid) {
-
-        mem_req.addr := writebackQueue.io.mem_release.bits.paddr
-        mem_req.cmd := writebackQueue.io.mem_release.bits.cmd
-        mem_req.size := 3.U // 8 bytes per beat
-        mem_req.wmask := "hFF".U
-        mem_req.wdata := writebackQueue.io.mem_release.bits.data
-        mem_req.id.foreach(_ := 0.U)
-
-        when(writebackQueue.io.mem_release.bits.last && io.mem.req.ready) {
-          memState := s_wb_wait_resp
-        }
+  when (tl_d.fire) {
+    when (d_is_grant) {
+      assert(tl_d.bits.opcode === TLMessages.GrantData || tl_d.bits.opcode === TLMessages.Grant, "DCache refill expects Grant/GrantData")
+      assert(!tl_d.bits.denied, "DCache refill should not be denied")
+      when (tl_d.bits.opcode === TLMessages.Grant || mq_resp_beat === (wordsPerBlock - 1).U) {
+        mq_resp_beat := 0.U
+      } .otherwise {
+        mq_resp_beat := mq_resp_beat + 1.U
       }
-    }
-    is (s_wb_wait_resp) {
-      when (io.mem.resp.fire) {
-        memState := s_idle
-      }
-    }
-
-    is (s_mq_wait_resp) {
-      when (io.mem.resp.fire && io.mem.resp.bits.isReadLast) {
-        memState := s_idle
-      }
+    } .elsewhen (d_is_releaseack) {
+      assert(tl_d.bits.opcode === TLMessages.ReleaseAck, "DCache writeback expects ReleaseAck")
+      assert(!tl_d.bits.denied, "DCache writeback should not be denied")
     }
   }
 
-  io.mem.req.bits <> mem_req
+
+  tl_a.bits := tl_a_bits
+  tl_c.bits := tl_c_bits
   
-  
-  // ========== Store 接口已连接到 MainPipe ==========
-  // Store ready 信号已在上面连接
+
   
   // ========== 性能计数器 ==========
   io.perf <> DontCare

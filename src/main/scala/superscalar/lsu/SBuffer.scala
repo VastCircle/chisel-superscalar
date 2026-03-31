@@ -338,7 +338,9 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   // ========== 替换逻辑 ==========
   val occupancy = PopCount(activeMask)
   val threshold = (size * 3 / 4).U
-  val do_eviction = RegNext(occupancy >= threshold || 
+  // Committed stores must eventually reach DCache even when the buffer is lightly occupied.
+  // Limiting writeout to "almost full / timeout" can leave a single store stuck forever.
+  val do_eviction = candidateHas || RegNext(occupancy >= threshold ||
                            PopCount(validMask) === size.U)
 
   // activeMask 会去掉那些向dcache 发送数据的
@@ -367,8 +369,14 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   val s1_valid = RegInit(false.B)
   val s1_idx   = Reg(UInt(SbufferIndexWidth.W))
 
-  // 只有当 S1 空闲时，S0 才能发起新的读请求
-  val sbuffer_out_s0_launch = sbuffer_out_s0_valid && !s1_valid
+
+  val mergeBlocksS0Launch = io.enq.fire && canMerge && !s1_valid &&
+    sbuffer_out_s0_valid && (targetIdx === sbuffer_out_s0_evictionIdx)
+  val mergeBlocksS1Send = io.enq.fire && canMerge && s1_valid &&
+    (targetIdx === s1_idx)
+
+  // 只有当 S1 空闲且这一拍没有同块 merge 时，S0 才能发起新的读请求
+  val sbuffer_out_s0_launch = sbuffer_out_s0_valid && !s1_valid && !mergeBlocksS0Launch
 
   // 驱动 SRAM evict 读口（同步读：下一拍 data 生效）
   when (sbuffer_out_s0_launch) {
@@ -383,7 +391,7 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
 
 
   // DCache 写请求（S1 阶段）
-  io.dcache.valid := s1_valid
+  io.dcache.valid := s1_valid && !mergeBlocksS1Send
   io.dcache.bits.paddr := getAddr(ptag(s1_idx))
   io.dcache.bits.data := s1_data
   io.dcache.bits.mask := s1_mask
@@ -398,6 +406,10 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
     replayBackoff(s1_idx) := 0.U
     accessIdx(1).valid := true.B
     accessIdx(1).bits := s1_idx
+    s1_valid := false.B
+  }
+
+  when (mergeBlocksS1Send) {
     s1_valid := false.B
   }
   
@@ -438,7 +450,7 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
         }
       }
     } .otherwise {
-      // should not happen
+
     }
   }
 
@@ -644,4 +656,3 @@ object SBuffer {
     Module(new SBuffer(size, cacheLineBytes))
   }
 }
-

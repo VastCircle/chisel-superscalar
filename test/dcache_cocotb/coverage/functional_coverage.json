@@ -1,0 +1,44 @@
+{
+  "categories": {
+    "known_issue": {
+      "load_mshr_full_missing_replay": 1,
+      "store_mshr_full_missing_replay": 1
+    },
+    "load_response": {
+      "hit": 5,
+      "miss": 42,
+      "replay": 0
+    },
+    "scenario": {
+      "dirty_eviction_writeback": 1,
+      "load_miss_refill_hit": 1,
+      "secondary_load_merge": 1,
+      "store_hit_update": 1,
+      "store_miss_refill_success": 1
+    },
+    "store_response": {
+      "hit": 5,
+      "refill_success": 1,
+      "replay": 0
+    },
+    "tilelink": {
+      "a_acquire_block": 41,
+      "c_release_data": 1,
+      "d_grant_data": 9,
+      "d_release_ack": 1,
+      "e_grant_ack": 9
+    }
+  },
+  "coverage_percent": 88.89,
+  "covered_bins": 16,
+  "tests": [
+    "test_load_miss_refill_then_hit",
+    "test_store_hit_updates_subsequent_load",
+    "test_store_miss_refill_success",
+    "test_secondary_load_merge_uses_single_acquire",
+    "test_dirty_eviction_writes_back_dirty_line",
+    "test_load_replay_when_mshrs_full_known_issue",
+    "test_store_replay_when_mshrs_full_known_issue"
+  ],
+  "total_bins": 18
+}

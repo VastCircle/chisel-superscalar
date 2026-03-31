@@ -71,10 +71,6 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s0_ready,s1_ready,s2_ready,s3_ready = Wire(Bool())
   val s0_flush,s1_flush,s2_flush,s3_flush = Wire(Bool())
 
-  // val s0_fire = s0_valid && s0_ready
-  // val s1_fire = s1_valid && s1_ready
-  // val s2_fire = s2_valid && s2_ready
-  // val s3_fire = s3_valid && s3_ready
 
   val s0_fire = s0_valid && s1_ready 
   val s1_fire = s1_valid && s2_ready && !s1_flush
@@ -82,11 +78,6 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s3_fire = s3_valid && io.lq.update.ready && !s3_flush
 
   
-  // flush信号传播
-  // val s0_flush = io.flush || io.redirect.valid
-  // val s1_flush = io.flush || io.redirect.valid
-  // val s2_flush = io.flush || io.redirect.valid
-  // val s3_flush = io.flush
 
   dontTouch(s0_fire)
   dontTouch(s1_fire)
@@ -129,13 +120,15 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   // 握手逻辑
   io.memReq.ready := !io.replay.valid && s0_ready && !s0_flush
   io.replay.ready := s0_ready && !s0_flush
+
+  io.tlb.req.valid := s0_fire && !s0_misalign_exception && !s0_flush
+  io.tlb.req.bits.vaddr := s0_req.addr
+  io.tlb.req.bits.cmd := s0_req.uop.mem_cmd
+  io.tlb.req.bits.is_paddr := s0_req.is_paddr
   
   // DCache tag 访问
   io.dcache.toDcache.s0_valid := s0_fire && !s0_misalign_exception
   io.dcache.toDcache.s0_vaddr := s0_req.addr
-
-  // BUG: 先不管 tlb
-  io.tlb <> DontCare
   
   // ========== Stage 0 -> Stage 1 流水线寄存器 ==========
   
@@ -152,15 +145,16 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   
   // ========== Stage 1: DCache Data Access and Store Forwarding ==========
   
-  val s1_paddr = s1_req.addr
-  val s1_tlb_miss = false.B
-  val s1_tlb_exception = false.B
+  val s1_paddr = io.tlb.resp.paddr
+  val s1_tlb_miss = io.tlb.resp.miss
+  val s1_tlb_exception = io.tlb.resp.exception
+  val s1_exc_cause = io.tlb.resp.exc_cause
   
   // 合并异常
   val s1_has_exception = s1_misalign_exception || s1_tlb_exception
   val s1_exception_cause = Mux(s1_misalign_exception,
-    0x4.U,  // 对齐异常
-    0.U     // TLB异常
+    freechips.rocketchip.rocket.Causes.misaligned_load.U(ssParams.xlen.W),
+    s1_exc_cause
   )
   
   // DCache data 访问
@@ -321,10 +315,10 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.writeBack.bits.robPtr := s3_req.uop.rob_ptr
 
   io.writeBack.bits.pdest := s3_req.uop.pdst
-  io.writeBack.bits.exception := false.B  // ALU 不产生异常
+  io.writeBack.bits.exception := s3_has_exception
   io.writeBack.bits.rfWen := s3_req.uop.dst_rtype =/= RT_X
-  io.writeBack.bits.exceptionVec := 0.U
-  io.writeBack.bits.memAddr := 0.U
+  io.writeBack.bits.exceptionVec := s3_exception_cause(15, 0)
+  io.writeBack.bits.memAddr := s3_req.addr
 
   
   // 更新 LoadQueue（使用Decoupled握手）

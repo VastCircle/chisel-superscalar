@@ -245,5 +245,3 @@ class StoreUnitTest extends AnyFlatSpec with ChiselScalatestTester {
     }
   }
 }
-package superscalar.backend.lsu
-

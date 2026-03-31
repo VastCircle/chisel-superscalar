@@ -130,6 +130,7 @@ class MainPipeIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extend
       val paddr = UInt(PAddrBits.W)
       val data = Vec(params.wordsPerBlock, UInt(params.wordBits.W))
       val cmd = UInt(2.W)  // 0: Release, 1: ProbeAck
+      val has_data = Bool()
       val param = UInt(3.W)
     })
 
@@ -177,15 +178,10 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s2_valid = RegInit(false.B)
   val s3_valid = RegInit(false.B)
   
-  val s0_ready = WireInit(false.B)
-  val s1_ready = WireInit(false.B)
-  val s2_ready = WireInit(false.B)
-  val s3_ready = WireInit(false.B)
+  val s0_ready,s1_ready,s2_ready,s3_ready,s4_ready = WireInit(false.B)
   
-  val s0_fire = WireInit(false.B)
-  val s1_fire = WireInit(false.B)
-  val s2_fire = WireInit(false.B)
-  val s3_fire = WireInit(false.B)
+  val s0_fire,s1_fire,s2_fire,s3_fire = WireInit(false.B)
+
 
   dontTouch(s0_fire)
   dontTouch(s1_fire)
@@ -342,7 +338,12 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   // Store miss: 如果 MissQueue 不 ready 或 WBQ 阻塞 miss req，则走 replay 路径（不分配 MSHR，让 SBuffer 之后重发）
   val s2_store_replay = s2_valid && s2_store_miss && (!io.store_miss_alloc.ready || io.wbq_block_miss_req)
 
-  s3_ready := Mux(s2_store_miss, Mux(s2_store_replay, true.B, io.store_miss_alloc.ready), true.B)
+
+  val miss_ready = Mux(s2_store_miss && !s2_store_replay, io.store_miss_alloc.ready, true.B)
+
+  s3_ready := miss_ready || !s3_valid
+
+
 
   
   s2_idx := RegEnable(s1_idx, 0.U, s1_fire)
@@ -360,6 +361,10 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   io.store_miss_alloc.bits.data := s2_store_data.asUInt
   io.store_miss_alloc.bits.mask := s2_store_mask
   io.store_miss_alloc.bits.id := s2_store_id
+
+  when (io.store_miss_alloc.fire) {
+    printf(p"[MainPipe] store miss alloc paddr=0x${Hexadecimal(s2_paddr)} id=${s2_store_id}\n")
+  }
   
   // 数据合并
   val s2_new_data = Wire(Vec(wordsPerBlock, UInt(wordBits.W)))
@@ -387,8 +392,11 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   } .elsewhen (s3_fire) {
     s3_valid := false.B
   }
+
+  s4_ready := io.wb_req.ready
+
   
-  s3_fire := s3_valid 
+  s3_fire := s3_valid && s4_ready
   
   val s3_req_type = RegEnable(s2_req_type, 0.U, s2_fire)
   val s3_paddr = RegEnable(s2_paddr, 0.U, s2_fire)
@@ -459,6 +467,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   // 发送 Writeback 请求
   val s3_need_wb = WireInit(false.B)
   val s3_wb_cmd = WireInit(0.U(2.W))
+  val s3_wb_has_data = WireInit(false.B)
   val s3_wb_param = WireInit(0.U(3.W))
   val s3_wb_data = WireInit(s3_old_data)
   
@@ -466,11 +475,13 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
     // Refill miss: victim 行有效且为 Dirty 时才写回
     s3_need_wb := true.B
     s3_wb_cmd := 0.U  // Release
+    s3_wb_has_data := true.B
     s3_wb_param := 0.U
-  } .elsewhen (s3_req_type === REQ_PROBE && s3_line_valid && s3_line_dirty) {
-    // Probe: 如果本地有 dirty 行，则写回并返回 ProbeAck
+  } .elsewhen (s3_req_type === REQ_PROBE) {
+    // Probe 总是需要返回 C 通道响应；dirty 行返回 ProbeAckData，否则返回 ProbeAck。
     s3_need_wb := true.B
     s3_wb_cmd := 1.U  // ProbeAck
+    s3_wb_has_data := s3_line_valid && s3_line_dirty
     s3_wb_param := s3_probe_param
   }
   
@@ -479,12 +490,17 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   io.wb_req.bits.paddr := Mux(s3_req_type === REQ_REFILL && !s3_hit, s3_victim_wb_paddr, s3_paddr)
   io.wb_req.bits.data := s3_wb_data
   io.wb_req.bits.cmd := s3_wb_cmd
+  io.wb_req.bits.has_data := s3_wb_has_data
   io.wb_req.bits.param := s3_wb_param
   
   // 响应信号
   val s3_store_replay_fire = s3_fire && s3_store_repaly
   val s3_store_hit_fire = s3_fire && (s3_req_type === REQ_STORE) && s3_hit
   val refill_store_fire = io.refill_resp.valid && io.refill_resp.bits.is_store
+
+  when (s3_store_replay_fire) {
+    printf(p"[MainPipe] store replay paddr=0x${Hexadecimal(s3_paddr)} miss_alloc_ready=${io.store_miss_alloc.ready} wbq_block=${io.wbq_block_miss_req}\n")
+  }
 
   io.store_resp.valid := s3_store_hit_fire || refill_store_fire || s3_store_replay_fire
   io.store_resp.bits.replay := s3_store_replay_fire

@@ -4,7 +4,8 @@ import chisel3._
 import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
-import bus.simplebus._
+import freechips.rocketchip.tilelink._
+import bus.tilelink._
 import superscalar.frontend._
 import superscalar.backend.BackendBundles._
 import superscalar.backend.decode._
@@ -20,7 +21,6 @@ import superscalar.lsu._
 import superscalar.{FTQtoBackendIO, BackendtoFrontendIO}
 import superscalar.backend
 import superscalar.RedirectBundle
-import bus.simplebus.SimpleBusCmd.write
 
 /**
  * Backend - 后端顶层模块
@@ -51,7 +51,7 @@ class Backend(implicit p: Parameters) extends SSModule {
     val tlb = Vec(backendParams.numLsuExu * 2, new TLBReq)
     
     // DCache 接口（连接到 LSU）
-    val dmem = new SimpleBusUC(idBits = ssParams.idBits)
+    val dmem = new TLBundle(SSTileLink.dmemBundleParams(ssParams.idBits))
 
   })
 

@@ -7,6 +7,7 @@ import superscalar.common._
 
 import superscalar.lsu._
 import superscalar.backend.BackendParams
+import bus.tilelink.SSTileLink
 
 /**
  * MissQueue IO 定义
@@ -73,12 +74,13 @@ class MissQueueIO(params: NonBlockingDCacheParams)(implicit p: Parameters) exten
     val mem_grant = Flipped(Decoupled(new Bundle {
       val data = UInt(params.wordBits.W)  // 单个 beat 的数据
       val id = UInt(ssParams.idBits.W)  // Transaction ID
+      val sink = UInt(SSTileLink.corkSinkBits.W)
       val is_first = Bool()  // Burst 第一个 beat
       val is_last = Bool()   // Burst 最后一个 beat
     }))
     
     val mem_finish = Decoupled(new Bundle {
-      val dummy = Bool()
+      val sink = UInt(SSTileLink.corkSinkBits.W)
     })
     
     // L2 hint 信号
@@ -313,9 +315,9 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   
   when (store_req.fire) {
     when (store_can_merge) {
-      // printf(p"[MissQueue] Store Secondary Miss merged to MSHR[$store_merge_idx]\n")
+      printf(p"[MissQueue] store secondary merge mshr=${store_merge_idx} paddr=0x${Hexadecimal(store_paddr)} id=${store_req.bits.id}\n")
     } .otherwise {
-      // printf(p"[MissQueue] Store Primary Miss allocated MSHR[$free_idx]\n")
+      printf(p"[MissQueue] store primary alloc mshr=${free_idx} paddr=0x${Hexadecimal(store_paddr)} id=${store_req.bits.id}\n")
     }
   }
   
@@ -392,10 +394,14 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   acquire_arb.io.out.ready := io.mem_acquire.ready
 
   dontTouch(io.mem_acquire)
+
+  when (io.mem_acquire.fire) {
+    printf(p"[MissQueue] mem_acquire fire mshr=${io.mem_acquire.bits.id} cmd=${io.mem_acquire.bits.cmd} paddr=0x${Hexadecimal(io.mem_acquire.bits.paddr)}\n")
+  }
   
   // GrantAck 仲裁
   val grantack_arb = Module(new Arbiter(new Bundle {
-    val dummy = Bool()
+    val sink = UInt(SSTileLink.corkSinkBits.W)
   }, nMSHRs))
   
   for (i <- 0 until nMSHRs) {
@@ -432,6 +438,7 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     // 默认所有 entry 的 Grant 输入无效
     entries(i).io.mem_grant.valid := false.B
     entries(i).io.mem_grant.bits.data := 0.U
+    entries(i).io.mem_grant.bits.sink := 0.U
     entries(i).io.mem_grant.bits.is_first := false.B
     entries(i).io.mem_grant.bits.is_last := false.B
     
@@ -439,6 +446,7 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     when (io.mem_grant.fire && io.mem_grant.bits.id === i.U) {
       entries(i).io.mem_grant.valid := true.B
       entries(i).io.mem_grant.bits.data := io.mem_grant.bits.data
+      entries(i).io.mem_grant.bits.sink := io.mem_grant.bits.sink
       entries(i).io.mem_grant.bits.is_first := io.mem_grant.bits.is_first
       entries(i).io.mem_grant.bits.is_last := io.mem_grant.bits.is_last
     }
@@ -454,6 +462,10 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   
   // Grant 总是 ready（每个 MSHR 都有自己的 buffer）
   io.mem_grant.ready := true.B
+
+  when (io.mem_grant.fire) {
+    printf(p"[MissQueue] mem_grant fire mshr=${io.mem_grant.bits.id} first=${io.mem_grant.bits.is_first} last=${io.mem_grant.bits.is_last} data=0x${Hexadecimal(io.mem_grant.bits.data)} sink=${io.mem_grant.bits.sink}\n")
+  }
   
   // ========== 数据前递逻辑 ==========
   for (i <- 0 until nLoadPipes) {

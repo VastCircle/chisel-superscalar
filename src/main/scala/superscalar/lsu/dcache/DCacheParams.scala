@@ -13,7 +13,7 @@ case class NonBlockingDCacheParams(
   blockBytes: Int = 64,       // 缓存块大小
   nLoadPipes: Int = 1,        // Load 流水线数量
   nMSHRs: Int = 16,           // MSHR 数量
-  nWBQEntries: Int = 18,      // WritebackQueue 大小
+  nWBQEntries: Int = 16,      // WritebackQueue 大小
   nProbeQEntries: Int = 8,    // ProbeQueue 大小
   nBanks: Int = 8             // Data 数组 bank 数量
 ) {

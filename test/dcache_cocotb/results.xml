@@ -1,0 +1,12 @@
+<testsuites name="results">
+  <testsuite name="all" package="all">
+    <property name="random_seed" value="1774515147" />
+    <testcase name="test_load_miss_refill_then_hit" classname="test_dcache" file="/home/wzy/project/chisel-superscalar/test/dcache_cocotb/test_dcache.py" lineno="497" time="0.07157468795776367" sim_time_ns="30.001" ratio_time="419.15656017534627" />
+    <testcase name="test_store_hit_updates_subsequent_load" classname="test_dcache" file="/home/wzy/project/chisel-superscalar/test/dcache_cocotb/test_dcache.py" lineno="517" time="0.07654118537902832" sim_time_ns="40.00099999999999" ratio_time="522.6075321660742" />
+    <testcase name="test_store_miss_refill_success" classname="test_dcache" file="/home/wzy/project/chisel-superscalar/test/dcache_cocotb/test_dcache.py" lineno="546" time="0.06914877891540527" sim_time_ns="41.001000000000005" ratio_time="592.9388868914014" />
+    <testcase name="test_secondary_load_merge_uses_single_acquire" classname="test_dcache" file="/home/wzy/project/chisel-superscalar/test/dcache_cocotb/test_dcache.py" lineno="577" time="0.05590534210205078" sim_time_ns="34.00099999999999" ratio_time="608.1887476501594" />
+    <testcase name="test_dirty_eviction_writes_back_dirty_line" classname="test_dcache" file="/home/wzy/project/chisel-superscalar/test/dcache_cocotb/test_dcache.py" lineno="607" time="0.2715415954589844" sim_time_ns="157.001" ratio_time="578.1839785342006" />
+    <testcase name="test_load_replay_when_mshrs_full_known_issue" classname="test_dcache" file="/home/wzy/project/chisel-superscalar/test/dcache_cocotb/test_dcache.py" lineno="654" time="0.11638998985290527" sim_time_ns="57.000999999999976" ratio_time="489.7414294136322" />
+    <testcase name="test_store_replay_when_mshrs_full_known_issue" classname="test_dcache" file="/home/wzy/project/chisel-superscalar/test/dcache_cocotb/test_dcache.py" lineno="680" time="0.19389653205871582" sim_time_ns="115.00100000000003" ratio_time="593.1049863500157" />
+  </testsuite>
+</testsuites>

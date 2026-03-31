@@ -108,7 +108,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   def isCrossLineReq(start: UInt, end: UInt): Bool = start(blockOffBits) ^ end(blockOffBits)
 
   def addrAlign(addr: UInt, bytes: Int): UInt = {
-    Cat(addr(ssParams.xlen - 1, log2Ceil(bytes)), 0.U(log2Ceil(bytes).W))
+    Cat(addr(ssParams.vaddrBitsExtended - 1, log2Ceil(bytes)), 0.U(log2Ceil(bytes).W))
   }
 
   def fetchMask(addr: UInt) = {
@@ -117,7 +117,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   }
 
   // 整个fetchWidth地址的对齐
-  def fetchAlign(addr: UInt) = ~(~addr | (ssParams.fetchBytes-1).U)
+  def fetchAlign(addr: UInt): UInt = addrAlign(addr, ssParams.fetchBytes)
 
   
   // ========== 流水线控制信号 ==========
@@ -437,5 +437,3 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   io.debug.f3_fire := f3_fire
   // io.debug.preCheckerRedirects := preChecker.io.debug.totalRedirects
 }
-
-

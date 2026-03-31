@@ -6,7 +6,9 @@ import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.frontend._
 import superscalar.backend._
-import bus.simplebus._
+import superscalar.mmu._
+import freechips.rocketchip.tilelink._
+import bus.tilelink._
 
 /**
  * Core - 完整的 CPU 核心模块
@@ -28,8 +30,8 @@ import bus.simplebus._
 class Core(implicit p: Parameters) extends SSModule {
   val io = IO(new Bundle {
     // ========== 内存接口 ==========
-    val imem = new MemIO  // 指令内存接口
-    val dmem = new SimpleBusUC(idBits = ssParams.idBits)  // 数据内存接口（SimpleBus）
+    val imem = new TLBundle(SSTileLink.imemBundleParams(1))  // 指令内存接口（TileLink-UL）
+    val dmem = new TLBundle(SSTileLink.dmemBundleParams(ssParams.idBits))  // 数据内存接口（TileLink）
     
     // ========== 初始化接口 ==========
     val initPC = Input(UInt(ssParams.vaddrBitsExtended.W))
@@ -47,6 +49,7 @@ class Core(implicit p: Parameters) extends SSModule {
 
   // ========== 实例化后端模块 ==========
   val backend = Module(new Backend)
+  val mmu = SimpleMMU(BackendParams().numLsuExu * 2)
 
   backend.io.dmem <> io.dmem
 
@@ -61,7 +64,7 @@ class Core(implicit p: Parameters) extends SSModule {
   // Backend 将重定向信号和提交信号发送给 Frontend
   frontend.io.fromBackend <> backend.io.toFrontend
 
-  backend.io.tlb <> DontCare
+  backend.io.tlb <> mmu.io.ports
  
 }
 

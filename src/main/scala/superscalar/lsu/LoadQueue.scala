@@ -184,9 +184,6 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
 
   
   // ========== 重发逻辑 ==========
-  // 方案 B：直接在 entry 中设置 mshr_can_replay 标志，避免全局 mshrs_refill_ready 数组
-  // 优势：replay 选择时不需要 Mux，只需要简单的 AND；清空逻辑更简单
-  
   // 1. 当 MSHR 完成 refill 时，设置所有使用该 MSHR 的 entry 的 mshr_can_replay 标志
   io.mshr_ready.zipWithIndex.foreach { case (ready, mshrIdx) =>
     when (ready) {

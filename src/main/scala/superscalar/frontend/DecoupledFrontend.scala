@@ -6,8 +6,10 @@ import superscalar._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.frontend.BPU._
+import freechips.rocketchip.tilelink._
+import bus.tilelink._
 
-import superscalar.{BackendtoFrontendIO,MemIO}
+import superscalar.BackendtoFrontendIO
 
 
 
@@ -29,7 +31,7 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
     val fromBackend = Flipped(new BackendtoFrontendIO)
     
     // ICache/内存接口
-    val imem = new MemIO()
+    val imem = new TLBundle(SSTileLink.imemBundleParams(1))
 
     
     // 初始化接口
@@ -74,11 +76,8 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
   // icache.io <> DontCare
 
 
-  io.imem.req <> icache.io.mem.req
-  icache.io.mem.resp <> io.imem.resp
-  dontTouch(io.imem.resp.bits.data)
-
-  // io.imem.resp.ready := true.B
+  io.imem <> icache.io.mem
+  dontTouch(io.imem.d.bits.data)
 
   // 目前就先不清空icache了
   // icache.io.invalidate := false.B
@@ -99,5 +98,4 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
  
 
 }
-
 

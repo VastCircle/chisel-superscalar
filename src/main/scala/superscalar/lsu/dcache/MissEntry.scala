@@ -3,6 +3,7 @@ package superscalar.lsu.dcache
 import chisel3._
 import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
+import bus.tilelink.SSTileLink
 import superscalar.common._
 import superscalar.backend._
 import superscalar.backend.BackendParams
@@ -63,12 +64,13 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     
     val mem_grant = Flipped(Valid(new Bundle {
       val data = UInt(params.wordBits.W)  // 单个 beat 的数据
+      val sink = UInt(SSTileLink.corkSinkBits.W)
       val is_first = Bool()  // Burst 第一个 beat
       val is_last = Bool()   // Burst 最后一个 beat
     }))
     
     val mem_finish = Decoupled(new Bundle {
-      val dummy = Bool()
+      val sink = UInt(SSTileLink.corkSinkBits.W)
     })
     
     // L2 Hint
@@ -113,6 +115,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   // Grant 子状态
   val grant_first_seen = RegInit(false.B)
   val grant_last_seen = RegInit(false.B)
+  val grant_sink = Reg(UInt(SSTileLink.corkSinkBits.W))
   
   // Primary/Secondary Miss 管理
   val primary_load_id = Reg(UInt(log2Ceil(nLoadPipes).W))
@@ -177,6 +180,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
           cmd := io.primary_bits.cmd
           grant_first_seen := false.B
           grant_last_seen := false.B
+          grant_sink := 0.U
           refill_valid := false.B
           beat_cnt := 0.U
           
@@ -212,6 +216,10 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     // s_wait_grant: 等待并接收 Grant（支持 burst 传输）
     is (MissEntryState.s_wait_grant) {
       when (io.mem_grant.valid) {
+        when (io.mem_grant.bits.is_first) {
+          grant_first_seen := true.B
+          grant_sink := io.mem_grant.bits.sink
+        }
         // 使用 beat 计数器记录当前接收的 word
         when (io.mem_grant.valid) {
           refill_data(beat_cnt) := io.mem_grant.bits.data
@@ -241,8 +249,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
               refill_data(i) := assembled
             }
           }
-          // next_state := MissEntryState.s_send_grantack
-          next_state := MissEntryState.s_send_refill_req
+          next_state := MissEntryState.s_send_grantack
         }
        
       }
@@ -251,8 +258,8 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     // s_send_grantack: 发送 GrantAck
     is (MissEntryState.s_send_grantack) {
       when (io.mem_finish.fire) {
-        next_state := MissEntryState.s_wait_l2hint
-      //   printf(p"[MissEntry] s_send_grantack -> s_wait_l2hint\n")
+        next_state := MissEntryState.s_send_refill_req
+      //   printf(p"[MissEntry] s_send_grantack -> s_send_refill_req\n")
       }
     }
     
@@ -280,6 +287,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
         next_state := MissEntryState.s_invalid
         grant_first_seen := false.B
         grant_last_seen := false.B
+        grant_sink := 0.U
         primary_load_id := 0.U
         is_primary_store := false.B
         merged_load.foreach(_ := false.B)
@@ -298,7 +306,11 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   io.refill_data := refill_data.asTypeOf(io.refill_data)
   // 当 entry 有效且已完成一整行 refill 时，对外报告 ready
   // io.refill_ready := valid && io.mem_grant.bits.is_last
-  io.refill_ready := valid && (state === MissEntryState.s_wait_refill_resp || state === MissEntryState.s_send_refill_req)
+  io.refill_ready := valid && (
+    state === MissEntryState.s_send_grantack ||
+    state === MissEntryState.s_send_refill_req ||
+    state === MissEntryState.s_wait_refill_resp
+  )
 
   // ========== 内存接口输出 ==========
   io.mem_acquire.valid := valid && state === MissEntryState.s_send_acquire
@@ -306,7 +318,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   io.mem_acquire.bits.cmd := cmd
   
   io.mem_finish.valid := valid && state === MissEntryState.s_send_grantack
-  io.mem_finish.bits.dummy := true.B
+  io.mem_finish.bits.sink := grant_sink
   
   io.refill_req.valid := valid && state === MissEntryState.s_send_refill_req
   io.refill_req.bits.paddr := paddr

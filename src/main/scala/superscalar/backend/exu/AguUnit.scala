@@ -46,9 +46,10 @@ class AguUnit(implicit p: Parameters) extends SSModule
   val offset = ImmGen(uop.imm_packed, uop.imm_sel)
   
   // 地址计算：基址 + 偏移（only meaningful for AGEN）
-  val addr = base + offset
+  val addr = base + offset.asSInt.pad(ssParams.xlen).asUInt
   
   // ========== Task 4.2: 地址对齐检查 ==========
+
   
   // 根据访存大小检查对齐
   // mem_size: 0=byte, 1=half, 2=word, 3=double

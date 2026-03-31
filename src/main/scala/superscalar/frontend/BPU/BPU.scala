@@ -351,8 +351,8 @@ class BPU(implicit p: Parameters) extends SSModule {
   val (s2_has_taken, s2_taken_idx, s2_predicted_pc) = 
     extractTakenInfo(s2_mask, mergedStage2Resp.bits.preds)
 
-  s2_redirect := Mux(s2_has_taken =/= last_s1_has_taken, true.B,
-                    Mux(s2_has_taken && (s2_taken_idx =/= last_s1_taken_idx || last_s1_predicted_pc =/= s2_predicted_pc), true.B,false.B))   
+  s2_redirect := Mux(s2_valid && s2_has_taken =/= last_s1_has_taken, true.B,
+                    Mux(s2_valid && (s2_has_taken && (s2_taken_idx =/= last_s1_taken_idx || last_s1_predicted_pc =/= s2_predicted_pc)), true.B,false.B))   
 
 
   dontTouch(s2_has_taken)

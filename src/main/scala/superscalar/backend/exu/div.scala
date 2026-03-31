@@ -171,7 +171,6 @@ class SRT16Divider(val width: Int = 64) extends Module {
   io.out.bits.quotient  := finalQuotient
   io.out.bits.remainder := finalRemainder
 
-  // 【代码清理】将输入提取到状态机外，避免 wire 重复覆盖
   val inDivisor = io.in.bits.divisor
   val inIsSigned = io.in.bits.isSigned
   val inSB = inIsSigned && inDivisor(width-1)

@@ -8,7 +8,8 @@ import superscalar.backend.BackendParams
 import superscalar.backend.exu.MemoryRequest
 import superscalar.backend.BackendBundles._
 import superscalar.lsu.dcache._
-import bus.simplebus._
+import freechips.rocketchip.tilelink._
+import bus.tilelink._
 import superscalar._
 import superscalar.backend.rob._
 
@@ -253,6 +254,7 @@ class TLBReq(implicit p: Parameters) extends SSBundle {
   val req = Decoupled(new Bundle {
     val vaddr = UInt(ssParams.vaddrBitsExtended.W)
     val cmd = UInt(freechips.rocketchip.rocket.M_SZ.W)
+    val is_paddr = Bool()
   })
   
   val resp = Input(new Bundle {
@@ -260,6 +262,8 @@ class TLBReq(implicit p: Parameters) extends SSBundle {
     val miss = Bool()
     val exception = Bool()
     val exc_cause = UInt(ssParams.xlen.W)
+    val cacheable = Bool()
+    val mmio = Bool()
   })
 }
 
@@ -467,7 +471,7 @@ class LSUIO(implicit p: Parameters) extends SSBundle {
   // ========== External Interfaces ==========
   val tlb = Vec(backendParams.numLsuExu * 2, new TLBReq)
 
-  val dmem = new SimpleBusUC(idBits = ssParams.idBits)
+  val dmem = new TLBundle(SSTileLink.dmemBundleParams(ssParams.idBits))
 
   // 来自 DCache/MissQueue 的状态信息（例如 MSHR ready），用于 LSU 内部控制
   val fromMissQueue = Output(new FromMissQueueIO)

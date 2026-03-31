@@ -7,17 +7,16 @@ import mill.scalalib._
 
 // Scala 和 Chisel 版本
 val scalaV = "2.13.14"
-// val chiselV = "7.3.0"  // 升级到 7.3.0 以匹配 difftest
-val chiselV = "7.0.0"  // 升级到 7.3.0 以匹配 difftest
+val chiselV = "6.7.0"
 
 // Difftest 模块
 object difftest extends ScalaModule {
   def scalaVersion = "2.13.14"
   def millSourcePath = os.pwd / "difftest"
   
-  def scalacPluginIvyDeps = Agg(ivy"org.chipsalliance:::chisel-plugin:7.0.0")
+  def scalacPluginIvyDeps = Agg(ivy"org.chipsalliance:::chisel-plugin:$chiselV")
   def scalacOptions = Seq("-Ymacro-annotations", "-language:reflectiveCalls")
-  def ivyDeps = Agg(ivy"org.chipsalliance::chisel:7.0.0")
+  def ivyDeps = Agg(ivy"org.chipsalliance::chisel:$chiselV")
 }
 
 // RocketChip 依赖：Macros
@@ -25,10 +24,10 @@ object macros extends ScalaModule {
   def scalaVersion = scalaV
   def millSourcePath = os.pwd / "generators" / "rocket-chip" / "macros"
   
-  def scalacPluginIvyDeps = Agg(ivy"org.chipsalliance:::chisel-plugin:6.7.0")
+  def scalacPluginIvyDeps = Agg(ivy"org.chipsalliance:::chisel-plugin:$chiselV")
   def scalacOptions = Seq("-language:reflectiveCalls", "-Ymacro-annotations")
   def ivyDeps = Agg(
-    ivy"org.chipsalliance::chisel:6.7.0",
+    ivy"org.chipsalliance::chisel:$chiselV",
     ivy"org.scala-lang:scala-reflect:$scalaV"
   )
 }
@@ -51,10 +50,10 @@ object hardfloat extends ScalaModule {
   def scalaVersion = scalaV
   def millSourcePath = os.pwd / "generators" / "rocket-chip" / "dependencies" / "hardfloat" / "hardfloat"
   
-  def scalacPluginIvyDeps = Agg(ivy"org.chipsalliance:::chisel-plugin:6.7.0")
+  def scalacPluginIvyDeps = Agg(ivy"org.chipsalliance:::chisel-plugin:$chiselV")
   def scalacOptions = Seq("-language:reflectiveCalls", "-Ymacro-annotations")
   def ivyDeps = Agg(
-    ivy"org.chipsalliance::chisel:6.7.0"
+    ivy"org.chipsalliance::chisel:$chiselV"
   )
   
   def artifactName = "hardfloat"
@@ -67,10 +66,10 @@ object diplomacy extends ScalaModule {
   
   def moduleDeps = Seq(cde)
   
-  def scalacPluginIvyDeps = Agg(ivy"org.chipsalliance:::chisel-plugin:6.7.0")
+  def scalacPluginIvyDeps = Agg(ivy"org.chipsalliance:::chisel-plugin:$chiselV")
   def scalacOptions = Seq("-language:reflectiveCalls", "-Ymacro-annotations")
   def ivyDeps = Agg(
-    ivy"org.chipsalliance::chisel:6.7.0",
+    ivy"org.chipsalliance::chisel:$chiselV",
     ivy"org.scala-lang:scala-reflect:$scalaV"
   )
   
@@ -84,7 +83,7 @@ object rocketchip extends ScalaModule {
   
   def moduleDeps = Seq(macros, cde, hardfloat, diplomacy)
   
-  def scalacPluginIvyDeps = Agg(ivy"org.chipsalliance:::chisel-plugin:6.7.0")
+  def scalacPluginIvyDeps = Agg(ivy"org.chipsalliance:::chisel-plugin:$chiselV")
   def scalacOptions = Seq(
     "-language:reflectiveCalls",
     "-deprecation",
@@ -94,7 +93,7 @@ object rocketchip extends ScalaModule {
   )
   
   def ivyDeps = Agg(
-    ivy"org.chipsalliance::chisel:6.7.0",
+    ivy"org.chipsalliance::chisel:$chiselV",
     ivy"org.json4s::json4s-jackson:4.0.5",
     ivy"com.lihaoyi::mainargs:0.5.0"
   )
