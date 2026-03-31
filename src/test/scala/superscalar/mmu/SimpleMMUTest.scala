@@ -41,7 +41,7 @@ class SimpleMMUTest extends AnyFlatSpec with ChiselScalatestTester {
     }
   }
 
-  it should "identify MMIO regions and stop them from being treated as cacheable" in {
+  it should "identify MMIO regions and route them as uncached accesses" in {
     val regions = Seq(
       SimpleMMURegion.dram(BigInt("80000000", 16), 2L * 1024 * 1024 * 1024),
       SimpleMMURegion.mmio(BigInt("10000000", 16), 0x1000)
@@ -51,8 +51,8 @@ class SimpleMMUTest extends AnyFlatSpec with ChiselScalatestTester {
       issueReq(dut, BigInt("10000040", 16), freechips.rocketchip.rocket.M_XRD)
       dut.io.ports(0).resp.mmio.expect(true.B)
       dut.io.ports(0).resp.cacheable.expect(false.B)
-      dut.io.ports(0).resp.exception.expect(true.B)
-      dut.io.ports(0).resp.exc_cause.expect(freechips.rocketchip.rocket.Causes.load_access.U)
+      dut.io.ports(0).resp.exception.expect(false.B)
+      dut.io.ports(0).resp.exc_cause.expect(0.U)
     }
   }
 }

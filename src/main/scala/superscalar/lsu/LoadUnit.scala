@@ -35,6 +35,9 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
     
     // DCache 接口
     val dcache = new DCacheLoadIO(params)
+
+    // Uncache/MMIO 接口
+    val uncache = Decoupled(new LoadUncacheReq)
     
     // Store 前递接口
     // StoreForwardIO.req 是 Flipped(Decoupled)：LoadUnit 作为 requester，整体需要 Flipped
@@ -71,11 +74,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s0_ready,s1_ready,s2_ready,s3_ready = Wire(Bool())
   val s0_flush,s1_flush,s2_flush,s3_flush = Wire(Bool())
 
-
-  val s0_fire = s0_valid && s1_ready 
-  val s1_fire = s1_valid && s2_ready && !s1_flush
-  val s2_fire = s2_valid && s3_ready && !s2_flush
-  val s3_fire = s3_valid && io.lq.update.ready && !s3_flush
+  val s0_fire,s1_fire,s2_fire,s3_fire = Wire(Bool())
 
   
 
@@ -116,6 +115,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   
   // s0_ready取决于s1是否能接收（s1_ready）且没有flush
   s0_ready := s1_ready && !s0_flush
+  s0_fire := s0_valid && s1_ready
   
   // 握手逻辑
   io.memReq.ready := !io.replay.valid && s0_ready && !s0_flush
@@ -145,10 +145,12 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   
   // ========== Stage 1: DCache Data Access and Store Forwarding ==========
   
-  val s1_paddr = io.tlb.resp.paddr
-  val s1_tlb_miss = io.tlb.resp.miss
-  val s1_tlb_exception = io.tlb.resp.exception
-  val s1_exc_cause = io.tlb.resp.exc_cause
+  val s1_paddr = DataHoldBypass(io.tlb.resp.paddr, RegNext(s0_fire))
+  val s1_tlb_miss = DataHoldBypass(io.tlb.resp.miss, RegNext(s0_fire))
+  val s1_tlb_exception = DataHoldBypass(io.tlb.resp.exception, RegNext(s0_fire))
+  val s1_exc_cause = DataHoldBypass(io.tlb.resp.exc_cause, RegNext(s0_fire))
+  val s1_uncache = DataHoldBypass(!io.tlb.resp.cacheable, RegNext(s0_fire))
+
   
   // 合并异常
   val s1_has_exception = s1_misalign_exception || s1_tlb_exception
@@ -156,20 +158,24 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
     freechips.rocketchip.rocket.Causes.misaligned_load.U(ssParams.xlen.W),
     s1_exc_cause
   )
+  s1_fire := s1_valid && s2_ready && !s1_flush
   
   // DCache data 访问
   io.dcache.toDcache.s1_paddr := s1_paddr
-  io.dcache.toDcache.s1_kill := s1_tlb_miss || s1_has_exception || s1_flush
+  io.dcache.toDcache.s1_kill := s1_tlb_miss || s1_has_exception || s1_flush || s1_uncache
   
   // Store 前递查询
 
-  io.storeForward.req.valid := s1_fire
+  io.storeForward.req.valid := s1_fire && !s1_uncache
   io.storeForward.req.bits.vaddr := s1_req.addr
   io.storeForward.req.bits.paddr := s1_paddr
   io.storeForward.req.bits.size := s1_req.uop.mem_size
   io.storeForward.req.bits.stqIdx := s1_req.uop.stq_ptr
   // 本设计中前递响应为 1-cycle latency（StoreQueue / SBuffer 内部打拍），LoadUnit 总是 ready
   io.storeForward.resp.ready := true.B
+
+  io.uncache.valid := false.B
+  io.uncache.bits := 0.U.asTypeOf(new LoadUncacheReq)
 
   
   // ========== Stage 1 -> Stage 2 流水线寄存器 ==========
@@ -179,17 +185,19 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   
   // s2_ready取决于s3是否能接收或s2当前为空
   s2_ready := !s2_valid || s3_ready || s2_flush
+  s2_fire := s2_valid && s3_ready && !s2_flush
   
   val s2_req = RegEnable(s1_req, s1_fire)
   val s2_paddr = RegEnable(s1_paddr, s1_fire)
   val s2_tlb_miss = RegEnable(s1_tlb_miss, s1_fire)
   val s2_has_exception = RegEnable(s1_has_exception, s1_fire)
   val s2_exception_cause = RegEnable(s1_exception_cause, s1_fire)
+  val s2_uncache = RegEnable(s1_uncache, false.B, s1_fire)
 
-  val s2_forward_valid = DataHoldBypass(io.storeForward.resp.valid,RegNext(s1_fire))
-  val s2_forward_data_ready = DataHoldBypass(io.storeForward.resp.bits.data_ready,RegNext(s1_fire))
-  val s2_forward_data = DataHoldBypass(io.storeForward.resp.bits.data,RegNext(s1_fire))
-  val s2_forward_mask = DataHoldBypass(io.storeForward.resp.bits.mask,RegNext(s1_fire))
+  val s2_forward_valid = DataHoldBypass(io.storeForward.resp.valid,RegNext(s1_fire && !s1_uncache))
+  val s2_forward_data_ready = DataHoldBypass(io.storeForward.resp.bits.data_ready,RegNext(s1_fire && !s1_uncache))
+  val s2_forward_data = DataHoldBypass(io.storeForward.resp.bits.data,RegNext(s1_fire && !s1_uncache))
+  val s2_forward_mask = DataHoldBypass(io.storeForward.resp.bits.mask,RegNext(s1_fire && !s1_uncache))
   val s2_forward_hit = s2_forward_valid && io.storeForward.resp.bits.hit
 
   s2_flush := s2_req.uop.rob_ptr.needFlush(io.redirect)
@@ -230,7 +238,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s2_forward_partial_coverage = s2_forward_hit && !s2_forward_full_coverage
   
   val s2_forward_success = s2_forward_hit && s2_forward_data_ready.asUInt.andR && s2_forward_full_coverage
-  val s2_need_replay = !s2_has_exception && (
+  val s2_need_replay = !s2_uncache && !s2_has_exception && (
                        s2_tlb_miss ||
                        (s2_dcache_miss && !s2_forward_success)   // forward 失败时，dcache miss 需要 replay
                        || (s2_forward_hit && !s2_forward_data_ready.asUInt.andR)
@@ -278,10 +286,14 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   // ========== Stage 2 -> Stage 3 流水线寄存器 ==========
 
   s3_valid := generatePipeControl(s2_fire, s3_fire, s3_flush)
+  val s3_uncache = RegEnable(s2_uncache, false.B, s2_fire)
   
   // s3_ready取决于LoadQueue update接口和writeBack是否能接收
   // 简化：假设writeBack总是ready，主要看LoadQueue
-  s3_ready := io.lq.update.ready || !s3_valid || s3_flush
+  val s3_cached_ready = io.lq.update.ready
+  val s3_uncache_ready = io.uncache.ready
+  s3_ready := !s3_valid || s3_flush || Mux(s3_uncache, s3_uncache_ready, s3_cached_ready)
+  s3_fire := s3_valid && Mux(s3_uncache, s3_uncache_ready, s3_cached_ready) && !s3_flush
   
   val s3_req = RegEnable(s2_req, s2_fire )
   val s3_paddr = RegEnable(s2_paddr, s2_fire )
@@ -305,7 +317,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s3_data = LoadDataGen(s3_data_raw.asUInt, s3_req.addr, s3_req.uop.mem_size, s3_req.uop.mem_signed)
   
   // 写回逻辑
-  io.writeBack.valid := s3_fire && !s3_need_replay
+  io.writeBack.valid := s3_fire && !s3_need_replay && !s3_uncache
   io.writeBack.bits.uop := s3_req.uop
   io.writeBack.bits.data := Mux(s3_has_exception, s3_exception_cause, s3_data)
   io.writeBack.bits.debug_pc := s3_req.uop.pc
@@ -322,7 +334,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
 
   
   // 更新 LoadQueue（使用Decoupled握手）
-  io.lq.update.valid := s3_fire
+  io.lq.update.valid := s3_fire && !s3_uncache
   io.lq.update.bits.lqIdx := s3_req.uop.ldq_ptr.value
   io.lq.update.bits.paddr.bits := s3_paddr
   io.lq.update.bits.paddr.valid := true.B // TODO : 目前没有tlb
@@ -333,6 +345,11 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.lq.update.bits.mshr_id := s3_mshr_id
   io.lq.update.bits.replay_case := s3_replay_case
   io.lq.update.bits.stq_idx := s3_stq_idx
+
+  io.uncache.valid := s3_valid && s3_uncache && !s3_flush
+  io.uncache.bits.uop := s3_req.uop
+  io.uncache.bits.addr := s3_req.addr
+  io.uncache.bits.paddr := s3_paddr
  
 }
 

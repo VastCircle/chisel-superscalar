@@ -17,6 +17,7 @@ import superscalar.backend.BackendParams
 case object SSCoreParamsKey extends Field[SSCoreParams]
 
 case class SSCoreParams(
+  id :Int = 0,
   xlen: Int = 64,              // 数据位宽
   numWays: Int = 2,            // 发射宽度（2-way superscalar）
   // numPhysRegs: Int = 64,       // 物理寄存器数量

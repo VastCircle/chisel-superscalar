@@ -62,6 +62,7 @@ class SuperscalarSim(implicit p: Parameters) extends SSModule with HasDiffTestIn
   val fabric = Module(LazyModule(new SuperscalarTLBusFabric).module)
   core.io.imem <> fabric.io.imem
   core.io.dmem <> fabric.io.dmem
+  core.io.uncacheMem <> fabric.io.uncacheMem
 
   // TODO: Connect UART when implemented
   // uart.tx := true.B  // Default high

@@ -6,6 +6,7 @@ import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.backend.BackendParams
 import utility._
+import freechips.rocketchip.rocket.M_XWR
 
 
 class stqPtr(entries: Int) extends CircularQueuePtr[stqPtr](
@@ -56,12 +57,14 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
     entries.foreach { entry =>
       entry.valid := false.B
       entry.committed := false.B
+      entry.uncache := false.B
       entry.vaddr.valid := false.B
       entry.data.valid := false.B
     }
   }
 
   io.toLoadQueue.data_ready := entries.map(_.data.valid)
+  io.toLoadQueue.drain_ptr := commitPtr
   
   // ========== 多表项分配逻辑 ==========
   
@@ -110,6 +113,7 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
         entry.vaddr.valid := true.B
         entry.paddr := io.update_addr(i).bits.paddr
         entry.mask := io.update_addr(i).bits.mask
+        entry.uncache := io.update_addr(i).bits.uncache
         
 
       }
@@ -323,6 +327,8 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
   // Step B: SQ 自己按 program order（commitPtr）向 SBuffer 提交
   val headEntry = entries(commitPtr.value)
   val headCanDrain = headEntry.valid && headEntry.committed && headEntry.vaddr.valid && headEntry.data.valid
+  val headToSbuffer = headCanDrain && !headEntry.uncache
+  val headToUncache = headCanDrain && headEntry.uncache
         
   // 构造 SBuffer enq 请求（仅当 headCanDrain 时有效）
   val sbufferEntry = WireInit(0.U.asTypeOf(new SBufferEnqReq))
@@ -333,13 +339,21 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
   }
 
   // SBuffer 是单端口：每周期最多 drain 1 条
-  io.sbuffer.valid := headCanDrain
+  io.sbuffer.valid := headToSbuffer
   io.sbuffer.bits := sbufferEntry
 
+  io.uncache.valid := headToUncache
+  io.uncache.bits.cmd := M_XWR
+  io.uncache.bits.paddr := headEntry.paddr
+  io.uncache.bits.size := headEntry.uop.mem_size
+  io.uncache.bits.data := headEntry.data.bits
+  io.uncache.bits.mask := headEntry.mask
+
  
-  when (io.sbuffer.fire) {
+  when (io.sbuffer.fire || io.uncache.fire) {
     // 释放队头 entry
     headEntry.valid := false.B
+    headEntry.uncache := false.B
     headEntry.vaddr.valid := false.B
     headEntry.data.valid := false.B
     // 推进提交指针
@@ -381,7 +395,7 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
   //   perfAllocCount := perfAllocCount + numAllocated
   // }
   
-  when (io.sbuffer.fire) {
+  when (io.sbuffer.fire || io.uncache.fire) {
     perfCommitCount := perfCommitCount + 1.U
   }
   

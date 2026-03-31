@@ -60,6 +60,7 @@ class StoreQueueEntry(implicit p: Parameters) extends SSBundle {
   
   val valid = Bool()                                    // 该项是否有效
   val committed = Bool()                                // 是否已提交
+  val uncache = Bool()                                  // 是否走 uncached/MMIO 通路
   
   val uop = new MicroOp()                               // 微操作
   val paddr = UInt(PAddrBits.W)                // 物理地址
@@ -223,6 +224,7 @@ class StoreQueueAddrUpdateReq(implicit p: Parameters) extends SSBundle {
   val paddr = UInt(PAddrBits.W)
   val data = UInt(ssParams.xlen.W)
   val mask = UInt((ssParams.xlen/8).W)
+  val uncache = Bool()
 }
 
 /**
@@ -307,6 +309,24 @@ class DCacheStoreReq(implicit p: Parameters) extends SSBundle {
   val id = UInt(log2Ceil(backendParams.sbufferSize).W)
 }
 
+class UncacheWordReq(implicit p: Parameters) extends SSBundle {
+  val cmd = UInt(freechips.rocketchip.rocket.M_SZ.W)
+  val paddr = UInt(PAddrBits.W)
+  val size = UInt(2.W)
+  val data = UInt(ssParams.xlen.W)
+  val mask = UInt((ssParams.xlen / 8).W)
+}
+
+class UncacheWordResp(implicit p: Parameters) extends SSBundle {
+  val data = UInt(ssParams.xlen.W)
+}
+
+class LoadUncacheReq(implicit p: Parameters) extends SSBundle {
+  val uop = new MicroOp()
+  val addr = UInt(ssParams.vaddrBitsExtended.W)
+  val paddr = UInt(PAddrBits.W)
+}
+
 /**
  * RedirectReq - 重定向请求
  * 用于 RAW 违例恢复
@@ -381,6 +401,12 @@ class LoadQueueIO(implicit p: Parameters) extends SSBundle {
   
   // Update interface (from LoadUnit) - support multiple updates per cycle with backpressure
   val update = Vec(backendParams.numLsuExu, Flipped(Decoupled(new LoadQueueUpdateReq)))
+  val uncacheReq = Vec(backendParams.numLsuExu, Flipped(Decoupled(new LoadUncacheReq)))
+  val uncacheWriteBack = Vec(backendParams.numLsuExu, Decoupled(new ExuOutBundle))
+  val uncache = new Bundle {
+    val req = Decoupled(new UncacheWordReq)
+    val resp = Flipped(Decoupled(new UncacheWordResp))
+  }
   
   // RAW check interface - support multiple checks per cycle
   val raw_check = Vec(backendParams.numLsuExu, new LoadQueueRAWCheckIO)
@@ -392,11 +418,15 @@ class LoadQueueIO(implicit p: Parameters) extends SSBundle {
   val replay = Decoupled(new LoadReplayReq)
   // 来自 MissQueue 的 MSHR ready 信息，用于控制哪些 load 可以真正 replay
   val mshr_ready = Input(Vec(dcacheParams.nMSHRs, Bool()))
+  // ROB 当前 head 指针。对 !cacheable load，只有到 head 才允许真正发出外部请求。
+  val robHead = Input(new RobPtr)
 
   val redirect = Flipped(Valid(new RedirectBundle))
 
   val fromStoreQueue = new Bundle {
     val data_ready = Input(Vec(backendParams.storeQueueSize, Bool()))
+    // SQ 当前 drain 指针。只有当它追上 load 看到的 stq_ptr，才说明更老的 store 都已出队。
+    val drain_ptr = Input(new stqPtr)
   }
 
 
@@ -427,11 +457,13 @@ class StoreQueueIO(implicit p: Parameters) extends SSBundle {
   
   // SBuffer write interface（每周期 1 条 store enq 请求）
   val sbuffer = Decoupled(new SBufferEnqReq)
+  val uncache = Decoupled(new UncacheWordReq)
 
   val redirect = Flipped(Valid(new RedirectBundle))
 
   val toLoadQueue = new Bundle {
                val data_ready = Vec(backendParams.storeQueueSize, Bool())
+               val drain_ptr = Output(new stqPtr)
   }
   
 }
@@ -462,6 +494,7 @@ class LSUIO(implicit p: Parameters) extends SSBundle {
   
   // ========== From ROB ==========
   val commit = Vec(ssParams.commitWidth, Flipped(new CommitSignal))
+  val robHead = Input(new RobPtr)
   
   // ========== Control Signals ==========
   val redirect = Flipped(Valid(new RedirectBundle))
@@ -472,6 +505,7 @@ class LSUIO(implicit p: Parameters) extends SSBundle {
   val tlb = Vec(backendParams.numLsuExu * 2, new TLBReq)
 
   val dmem = new TLBundle(SSTileLink.dmemBundleParams(ssParams.idBits))
+  val uncacheMem = new TLBundle(SSTileLink.uncacheBundleParams(1))
 
   // 来自 DCache/MissQueue 的状态信息（例如 MSHR ready），用于 LSU 内部控制
   val fromMissQueue = Output(new FromMissQueueIO)

@@ -45,6 +45,15 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
   val entries = RegInit(VecInit.fill(size)(0.U.asTypeOf(new LoadQueueEntry)))
 
   val can_replay_regs = RegInit(VecInit.fill(size)(false.B))
+  val loadUncacheBuffer = Module(new LoadQueueUncacheBuffer)
+
+  loadUncacheBuffer.io.req <> io.uncacheReq
+  loadUncacheBuffer.io.writeBack <> io.uncacheWriteBack
+  loadUncacheBuffer.io.uncacheReq <> io.uncache.req
+  loadUncacheBuffer.io.uncacheResp <> io.uncache.resp
+  loadUncacheBuffer.io.robHead := io.robHead
+  loadUncacheBuffer.io.sqDrainPtr := io.fromStoreQueue.drain_ptr
+  loadUncacheBuffer.io.redirect := io.redirect
 
   
   // 分配指针和提交指针
@@ -86,29 +95,50 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
   
   // 使用握手信号：LoadUnit 的 update 请求总是可以被接受
   for (i <- 0 until backendParams.numLsuExu) {
-    // LoadQueue 总是准备好接收更新（无背压）
-    io.update(i).ready := true.B
-    
-    when (io.update(i).fire) {
-      val idx = io.update(i).bits.lqIdx
+    val cachedUpdate = io.update(i)
+    cachedUpdate.ready := true.B
+
+    when (cachedUpdate.fire) {
+      val idx = cachedUpdate.bits.lqIdx
       val entry = entries(idx)
       
       when (entry.valid) {
-        entry.executed := io.update(i).bits.success
-        entry.paddr := io.update(i).bits.paddr
-        entry.data := io.update(i).bits.data
-        entry.need_replay := io.update(i).bits.need_replay
-        entry.mshr_id := io.update(i).bits.mshr_id
-        entry.replay_case := io.update(i).bits.replay_case
-        entry.replay_stq_idx := io.update(i).bits.stq_idx
+        entry.executed := cachedUpdate.bits.success
+        entry.paddr := cachedUpdate.bits.paddr
+        entry.data := cachedUpdate.bits.data
+        entry.need_replay := cachedUpdate.bits.need_replay
+        entry.mshr_id := cachedUpdate.bits.mshr_id
+        entry.replay_case := cachedUpdate.bits.replay_case
+        entry.replay_stq_idx := cachedUpdate.bits.stq_idx
         
         // 如果执行成功，清除 RAW 检查标记和 MSHR replay 标志
-        when (io.update(i).bits.success && !io.update(i).bits.need_replay) {
+        when (cachedUpdate.bits.success && !cachedUpdate.bits.need_replay) {
           entry.raw_check_valid := false.B
         }
       }
     }
   }
+
+  loadUncacheBuffer.io.lqUpdate.ready := true.B
+  when (loadUncacheBuffer.io.lqUpdate.fire) {
+    val idx = loadUncacheBuffer.io.lqUpdate.bits.lqIdx
+    val entry = entries(idx)
+
+    when (entry.valid) {
+      entry.executed := loadUncacheBuffer.io.lqUpdate.bits.success
+      entry.paddr := loadUncacheBuffer.io.lqUpdate.bits.paddr
+      entry.data := loadUncacheBuffer.io.lqUpdate.bits.data
+      entry.need_replay := loadUncacheBuffer.io.lqUpdate.bits.need_replay
+      entry.mshr_id := loadUncacheBuffer.io.lqUpdate.bits.mshr_id
+      entry.replay_case := loadUncacheBuffer.io.lqUpdate.bits.replay_case
+      entry.replay_stq_idx := loadUncacheBuffer.io.lqUpdate.bits.stq_idx
+
+      when (loadUncacheBuffer.io.lqUpdate.bits.success && !loadUncacheBuffer.io.lqUpdate.bits.need_replay) {
+        entry.raw_check_valid := false.B
+      }
+    }
+  }
+
 
   def byteOverlap(storePaddr: UInt, storeMask: UInt, 
                   loadPaddr: UInt, loadSize: UInt): Bool = {

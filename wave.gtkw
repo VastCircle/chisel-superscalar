@@ -1,15 +1,15 @@
 [*]
 [*] GTKWave Analyzer v3.3.124 (w)1999-2025 BSI
-[*] Mon Mar 30 15:52:13 2026
+[*] Tue Mar 31 14:10:11 2026
 [*]
 [dumpfile] "/home/wzy/project/chisel-superscalar/build/latest.fst"
-[dumpfile_mtime] "Mon Mar 30 13:46:31 2026"
-[dumpfile_size] 752172
+[dumpfile_mtime] "Tue Mar 31 14:02:40 2026"
+[dumpfile_size] 417395
 [savefile] "/home/wzy/project/chisel-superscalar/wave.gtkw"
-[timestart] 1233
+[timestart] 738
 [size] 1920 1018
 [pos] 0 25
-*-1.000000 1234 48776 5126 48850 96492 66878 66876 4668 740 2254 1516 1518 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+*-1.000000 749 48776 5126 48850 96492 66878 66876 4668 740 2254 1516 1518 748 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
 [treeopen] TOP.
 [treeopen] TOP.SimTop.
 [treeopen] TOP.SimTop.cpu.
@@ -17,10 +17,6 @@
 [treeopen] TOP.SimTop.cpu.core.backend.
 [treeopen] TOP.SimTop.cpu.core.backend.dataPath.regFile.
 [treeopen] TOP.SimTop.cpu.core.backend.dispatch.
-[treeopen] TOP.SimTop.cpu.core.backend.lsuModule.
-[treeopen] TOP.SimTop.cpu.core.backend.lsuModule.dcache.
-[treeopen] TOP.SimTop.cpu.core.backend.lsuModule.dcache.missQueue.
-[treeopen] TOP.SimTop.cpu.core.backend.lsuModule.dcache.writebackQueue.
 [treeopen] TOP.SimTop.cpu.core.backend.lsuModule.sbuffer.dataModule.
 [treeopen] TOP.SimTop.cpu.core.backend.mguUnits_0.mul.
 [treeopen] TOP.SimTop.cpu.core.backend.rename.freeList.
@@ -28,8 +24,8 @@
 [treeopen] TOP.SimTop.cpu.core.frontend.bpu.uBTBWrapper.ubtb.
 [treeopen] TOP.SimTop.cpu.core.frontend.ftq.ftq_pc_mem.
 [treeopen] TOP.SimTop.cpu.fabric.
-[sst_width] 238
-[signals_width] 705
+[sst_width] 359
+[signals_width] 593
 [sst_expanded] 1
 [sst_vpaned_height] 413
 @c00200
@@ -479,8 +475,6 @@ TOP.SimTop.cpu.core.frontend.icache.io_mem_a_bits_address[31:0]
 @200
 -
 -
--
--
 @c00200
 -ifu
 @200
@@ -843,7 +837,7 @@ TOP.SimTop.cpu.core.frontend.ifu.io_fromIcache_icacheReady
 -frontend
 @200
 -
-@c00200
+@800200
 -decode
 @22
 TOP.SimTop.cpu.core.backend.decode.io_toRename_0_bits_pc[39:0]
@@ -865,18 +859,24 @@ TOP.SimTop.cpu.core.backend.decode.io_toRename_1_ready
 @200
 -
 -
+@22
+TOP.SimTop.cpu.core.backend.decode.io_fromFrontend_ibuf_0_bits_pc[39:0]
+TOP.SimTop.cpu.core.backend.decode.io_fromFrontend_ibuf_0_bits_inst[31:0]
 @28
 TOP.SimTop.cpu.core.backend.decode.io_fromFrontend_ibuf_0_ready
 TOP.SimTop.cpu.core.backend.decode.io_fromFrontend_ibuf_0_valid
-@200
+@201
 -
+@22
+TOP.SimTop.cpu.core.backend.decode.io_fromFrontend_ibuf_1_bits_pc[39:0]
+TOP.SimTop.cpu.core.backend.decode.io_fromFrontend_ibuf_1_bits_inst[31:0]
 @28
 TOP.SimTop.cpu.core.backend.decode.io_fromFrontend_ibuf_1_ready
 TOP.SimTop.cpu.core.backend.decode.io_fromFrontend_ibuf_1_valid
 @200
 -
 -
-@1401200
+@1000200
 -decode
 @200
 -
@@ -1923,6 +1923,8 @@ TOP.SimTop.cpu.core.backend.issueQueues_1.io_FromDispatch_1_bits_pc[39:0]
 TOP.SimTop.cpu.core.backend.issueQueues_1.io_FromDispatch_1_valid
 TOP.SimTop.cpu.core.backend.issueQueues_1.io_FromDispatch_1_bits_prs1_ready
 TOP.SimTop.cpu.core.backend.issueQueues_1.io_FromDispatch_1_bits_prs2_ready
+@200
+-
 @1401200
 -fromdispatch
 @22
@@ -1950,6 +1952,14 @@ TOP.SimTop.cpu.core.backend.issueQueues_1.io_toDataPath_2_bits_pc[39:0]
 @28
 TOP.SimTop.cpu.core.backend.issueQueues_1.io_toDataPath_2_ready
 TOP.SimTop.cpu.core.backend.issueQueues_1.io_toDataPath_2_valid
+@200
+-
+-
+@28
+TOP.SimTop.cpu.core.backend.issueQueues_1.io_toDataPath_3_valid
+TOP.SimTop.cpu.core.backend.issueQueues_1.io_toDataPath_3_ready
+@22
+TOP.SimTop.cpu.core.backend.issueQueues_1.io_toDataPath_3_bits_pc[39:0]
 @200
 -
 @1401200
@@ -1985,7 +1995,7 @@ TOP.SimTop.cpu.core.backend.issueQueues_1.io_redirect_valid
 TOP.SimTop.cpu.core.backend.issueQueues_1.io_redirect_bits_uop_rob_ptr_value[4:0]
 @200
 -
-@800200
+@c00200
 -entries
 @22
 TOP.SimTop.cpu.core.backend.issueQueues_1.Entries_2_uop_pc[39:0]
@@ -2099,8 +2109,11 @@ TOP.SimTop.cpu.core.backend.issueQueues_1.Entries_15_uop_prs1_ready
 TOP.SimTop.cpu.core.backend.issueQueues_1.Entries_15_uop_prs1[6:0]
 @200
 -
+@28
+TOP.SimTop.cpu.core.backend.issueQueues_1.io_redirect_valid
+@200
 -
-@1000200
+@1401200
 -entries
 @200
 -
@@ -2727,7 +2740,7 @@ TOP.SimTop.cpu.core.backend.dataPath.io_toExeUnits_1_2_valid
 -tobru
 @200
 -
-@800200
+@c00200
 -bpu
 @200
 -
@@ -2850,9 +2863,8 @@ TOP.SimTop.cpu.core.backend.bruUnits_0.io_req_bits_prs1_data[63:0]
 @22
 TOP.SimTop.cpu.core.backend.bruUnits_0.io_req_bits_uop_prs1[6:0]
 TOP.SimTop.cpu.core.backend.bruUnits_0.io_req_bits_uop_pdst[6:0]
-@201
--
 @200
+-
 -
 @22
 TOP.SimTop.cpu.core.backend.bruUnits_0.io_writeBack_bits_data[63:0]
@@ -2872,8 +2884,28 @@ TOP.SimTop.cpu.core.backend.bruUnits_0.target_pc[39:0]
 @200
 -
 -
-@1000200
+@1401200
 -bpu
+@200
+-
+-
+@800200
+-csrUnit
+@200
+-
+@28
+TOP.SimTop.cpu.core.backend.csrUnits_0.io_req_valid
+@22
+TOP.SimTop.cpu.core.backend.csrUnits_0.io_req_bits_uop_pc[39:0]
+TOP.SimTop.cpu.core.backend.csrUnits_0.io_csrRead_addr[11:0]
+@28
+TOP.SimTop.cpu.core.backend.csrUnits_0.io_req_bits_uop_csr_cmd[2:0]
+TOP.SimTop.cpu.core.backend.csrUnits_0.io_writeBack_valid
+@200
+-
+-
+@1000200
+-csrUnit
 @200
 -
 -
@@ -3446,7 +3478,7 @@ TOP.SimTop.cpu.core.backend.aguUnits_0.io_memReq_bits_uop_iw_issued_partial_dgen
 -agu
 @200
 -
-@c00200
+@800200
 -lsu
 @200
 -
@@ -3630,9 +3662,6 @@ TOP.SimTop.cpu.core.backend.lsuModule.loadUnits_0.io_redirect_valid
 -
 @22
 TOP.SimTop.cpu.core.backend.lsuModule.io_memReq_0_bits_uop_pc[39:0]
-@28
-TOP.SimTop.cpu.core.backend.lsuModule.loadUnits_0.s0_valid
-@22
 TOP.SimTop.cpu.core.backend.lsuModule.loadUnits_0.s0_req_uop_rob_ptr_value[4:0]
 @28
 TOP.SimTop.cpu.core.backend.lsuModule.loadUnits_0.s0_fire
@@ -3669,6 +3698,10 @@ TOP.SimTop.cpu.core.backend.lsuModule.loadUnits_0.io_dcache_fromDcache_s2_data[6
 @200
 -
 -
+@28
+TOP.SimTop.cpu.core.backend.lsuModule.loadUnits_0.s2_uncache
+TOP.SimTop.cpu.core.backend.lsuModule.loadUnits_0.s3_uncache
+@200
 -
 @28
 TOP.SimTop.cpu.core.backend.lsuModule.loadUnits_0.s2_forward_hit
@@ -3922,7 +3955,7 @@ TOP.SimTop.cpu.core.backend.lsuModule.loadQueue.allocPtr_flag
 -loadqueue
 @200
 -
-@c00200
+@800200
 -storepipe
 @200
 -
@@ -3940,8 +3973,26 @@ TOP.SimTop.cpu.core.backend.lsuModule.storeUnits_0.io_memReq_valid
 TOP.SimTop.cpu.core.backend.aguUnits_0.io_memReq_bits_data[63:0]
 @200
 -
+@800200
+-tlb
+@28
+TOP.SimTop.cpu.core.backend.lsuModule.storeUnits_0.io_tlb_req_valid
+@22
+TOP.SimTop.cpu.core.backend.lsuModule.storeUnits_0.io_tlb_req_bits_vaddr[39:0]
+TOP.SimTop.cpu.core.backend.lsuModule.storeUnits_0.io_tlb_req_bits_cmd[4:0]
+@200
 -
-@c00200
+@28
+TOP.SimTop.cpu.core.backend.lsuModule.storeUnits_0.io_tlb_resp_cacheable
+TOP.SimTop.cpu.core.backend.lsuModule.storeUnits_0.io_tlb_resp_exception
+@22
+TOP.SimTop.cpu.core.backend.lsuModule.storeUnits_0.io_tlb_resp_paddr[31:0]
+TOP.SimTop.cpu.core.backend.lsuModule.storeUnits_0.io_tlb_resp_exc_cause[63:0]
+@1000200
+-tlb
+@200
+-
+@800200
 -s1
 @28
 TOP.SimTop.cpu.core.backend.lsuModule.storeUnits_0.s1_valid_valid
@@ -3950,7 +4001,9 @@ TOP.SimTop.cpu.core.backend.lsuModule.storeUnits_0.s1_req_addr[39:0]
 TOP.SimTop.cpu.core.backend.lsuModule.storeUnits_0.s1_req_uop_pc[39:0]
 @28
 TOP.SimTop.cpu.core.backend.lsuModule.storeUnits_0.s1_fire
-@1401200
+@200
+-
+@1000200
 -s1
 @200
 -
@@ -4000,12 +4053,12 @@ TOP.SimTop.cpu.core.backend.lsuModule.storeUnits_0.io_sq_redirect_valid
 -
 -
 -
-@1401200
+@1000200
 -storepipe
 @200
 -
 -
-@800200
+@c00200
 -storequeue
 @200
 -
@@ -4120,6 +4173,14 @@ TOP.SimTop.cpu.core.backend.lsuModule.storeQueue.io_sbuffer_bits_data[63:0]
 -to_sbuffer
 @200
 -
+@28
+TOP.SimTop.cpu.core.backend.lsuModule.storeQueue.commitPtr_value[2:0]
+@200
+-
+@28
+TOP.SimTop.cpu.core.backend.lsuModule.storeQueue.io_uncache_valid
+TOP.SimTop.cpu.core.backend.lsuModule.storeQueue.io_uncache_ready
+@200
 -
 @c00200
 -entry
@@ -4129,7 +4190,10 @@ TOP.SimTop.cpu.core.backend.lsuModule.storeQueue.entries_0_vaddr_valid
 TOP.SimTop.cpu.core.backend.lsuModule.storeQueue.entries_0_data_valid
 @22
 TOP.SimTop.cpu.core.backend.lsuModule.storeQueue.entries_0_data_bits[63:0]
+@28
+TOP.SimTop.cpu.core.backend.lsuModule.storeQueue.entries_0_uncache
 @200
+-
 -
 @22
 TOP.SimTop.cpu.core.backend.lsuModule.storeQueue.entries_4_data_bits[63:0]
@@ -4288,7 +4352,7 @@ TOP.SimTop.cpu.core.backend.lsuModule.storeQueue.forwardMaskBytes_7
 @200
 -
 -
-@1000200
+@1401200
 -storequeue
 @200
 -
@@ -4418,7 +4482,7 @@ TOP.SimTop.cpu.core.backend.lsuModule.sbuffer.ptag_3[25:0]
 -
 -
 -
-@1401200
+@1000200
 -lsu
 @200
 -
@@ -5086,9 +5150,4 @@ TOP.SimTop.cpu.core.io_dmem_a_valid
 -
 -
 [pattern_trace] 1
-!100000@@
-?"80008F68
-@23
-TOP.SimTop.cpu.core.backend.aguUnits_0.io_memReq_bits_addr[39:0]
-!!
 [pattern_trace] 0

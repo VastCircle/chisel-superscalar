@@ -24,6 +24,8 @@ object CSRAddr {
   val mcause     = 0x342.U(12.W)
   val mtval      = 0x343.U(12.W)
   val mip        = 0x344.U(12.W)
+
+  val mhartid    = 0xF14.U(12.W)
   
   // Supervisor-mode CSRs
   val sstatus    = 0x100.U(12.W)
@@ -156,6 +158,8 @@ class CSRFile(implicit p: Parameters) extends SSModule {
   
   // satp - Supervisor Address Translation and Protection
   val reg_satp = RegInit(0.U(ssParams.xlen.W))
+
+  val reg_mhartid = RegInit(ssParams.id.U(ssParams.xlen.W))  // 这个应该和coreid相关
   
   // ========== Privilege Mode ==========
   val reg_privMode = RegInit(PrivMode.M)  // Start in Machine mode
@@ -177,7 +181,9 @@ class CSRFile(implicit p: Parameters) extends SSModule {
       is (CSRAddr.mscratch) { readData := reg_mscratch }
       is (CSRAddr.mideleg)  { readData := reg_mideleg }
       is (CSRAddr.medeleg)  { readData := reg_medeleg }
-      
+      is (CSRAddr.mhartid)  { readData := reg_mhartid }
+
+
       // Supervisor-mode CSRs
       is (CSRAddr.sstatus) {
         // sstatus is a restricted view of mstatus

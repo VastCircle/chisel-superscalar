@@ -197,11 +197,20 @@ class SuperscalarTLBusFabric(memByte: BigInt = 2L * 1024 * 1024 * 1024)(implicit
   )))
 
   private val dcacheCork = LazyModule(new TLCacheCork())
+  private val uncacheClient = LazyModule(new TLMasterBundleBridge(TLMasterPortParameters.v1(
+    clients = Seq(TLMasterParameters.v1(
+      name = "Superscalar Uncache",
+      sourceId = IdRange(0, 1),
+      requestFifo = true
+    )),
+    minLatency = 1
+  )))
   private val xbar = LazyModule(new TLXbar)
   private val mem = LazyModule(new TLDifftestRAM(memAddress, memByte))
 
   xbar.node := imemClient.node
   xbar.node := dcacheCork.node := dmemClient.node
+  xbar.node := uncacheClient.node
   mem.node := xbar.node
 
   lazy val module = new Impl
@@ -209,9 +218,11 @@ class SuperscalarTLBusFabric(memByte: BigInt = 2L * 1024 * 1024 * 1024)(implicit
     val io = IO(new Bundle {
       val imem = chiselTypeOf(imemClient.module.io.tl)
       val dmem = chiselTypeOf(dmemClient.module.io.tl)
+      val uncacheMem = chiselTypeOf(uncacheClient.module.io.tl)
     })
 
     io.imem <> imemClient.module.io.tl
     io.dmem <> dmemClient.module.io.tl
+    io.uncacheMem <> uncacheClient.module.io.tl
   }
 }

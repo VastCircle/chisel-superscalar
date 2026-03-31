@@ -32,6 +32,7 @@ class Core(implicit p: Parameters) extends SSModule {
     // ========== 内存接口 ==========
     val imem = new TLBundle(SSTileLink.imemBundleParams(1))  // 指令内存接口（TileLink-UL）
     val dmem = new TLBundle(SSTileLink.dmemBundleParams(ssParams.idBits))  // 数据内存接口（TileLink）
+    val uncacheMem = new TLBundle(SSTileLink.uncacheBundleParams(1))
     
     // ========== 初始化接口 ==========
     val initPC = Input(UInt(ssParams.vaddrBitsExtended.W))
@@ -52,6 +53,7 @@ class Core(implicit p: Parameters) extends SSModule {
   val mmu = SimpleMMU(BackendParams().numLsuExu * 2)
 
   backend.io.dmem <> io.dmem
+  backend.io.uncacheMem <> io.uncacheMem
 
   dontTouch(io.dmem)
   dontTouch(backend.io.dmem)

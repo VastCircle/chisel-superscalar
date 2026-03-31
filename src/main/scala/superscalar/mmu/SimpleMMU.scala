@@ -28,7 +28,8 @@ object SimpleMMUDefaults {
   val dramSize: BigInt = 2L * 1024 * 1024 * 1024
 
   val regions: Seq[SimpleMMURegion] = Seq(
-    SimpleMMURegion.dram(dramBase, dramSize)
+    SimpleMMURegion.dram(dramBase, dramSize),
+    SimpleMMURegion.mmio(0x10000000L, 0x10000L) // Example MMIO region
   )
 }
 
@@ -72,7 +73,6 @@ class SimpleMMU(numPorts: Int, regions: Seq[SimpleMMURegion] = SimpleMMUDefaults
 
     val isWrite = reqCmd === freechips.rocketchip.rocket.M_XWR
     val accessDenied = reqValid && (!hit || Mux(isWrite, !writable, !readable))
-    val unsupportedMmio = reqValid && mmio
     val accessCause = Mux(isWrite,
       freechips.rocketchip.rocket.Causes.store_access.U(ssParams.xlen.W),
       freechips.rocketchip.rocket.Causes.load_access.U(ssParams.xlen.W)
@@ -80,8 +80,8 @@ class SimpleMMU(numPorts: Int, regions: Seq[SimpleMMURegion] = SimpleMMUDefaults
 
     port.resp.paddr := Mux(reqIsPaddr, reqVaddr(PAddrBits - 1, 0), translatedPaddr)
     port.resp.miss := false.B
-    port.resp.exception := accessDenied || unsupportedMmio
-    port.resp.exc_cause := Mux(accessDenied || unsupportedMmio, accessCause, 0.U)
+    port.resp.exception := accessDenied
+    port.resp.exc_cause := Mux(accessDenied, accessCause, 0.U)
     port.resp.cacheable := reqValid && cacheable
     port.resp.mmio := reqValid && mmio
   }

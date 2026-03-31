@@ -96,13 +96,11 @@ class CsrUnit(implicit p: Parameters) extends SSModule {
     csrNew := csrOld & ~src
   }
 
-  // 写端口: 只有是合法 CSR 操作时才写
   io.csrWrite.valid       := valid && isCsrOp
   io.csrWrite.bits.addr   := csrAddr
   io.csrWrite.bits.data   := csrNew
 
-  // rd 写回：统一返回旧值 csrOld（rd=x0 时，uop.dst_rtype 应该是 RT_X，会屏蔽写回）
-  io.writeBack.valid            := valid && isCsrOp
+  io.writeBack.valid            := valid && (isCsrOp || uop.csr_cmd === CSR.R)
   io.writeBack.bits.uop         := uop
   io.writeBack.bits.data        := csrOld
   io.writeBack.bits.robPtr      := uop.rob_ptr

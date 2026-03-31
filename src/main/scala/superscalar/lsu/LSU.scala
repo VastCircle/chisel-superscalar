@@ -25,6 +25,7 @@ class LSU(implicit p: Parameters) extends SSModule {
   val sbuffer = Module(new SBuffer(backendParams.sbufferSize, 64))
 
   val dcache = Module(new superscalar.lsu.dcache.NonBlockingDCache())
+  val uncache = Module(new Uncache(1))
 
   dcache.io.flush <> io.redirect.valid
 
@@ -83,16 +84,16 @@ class LSU(implicit p: Parameters) extends SSModule {
   // 聚合LoadUnit和StoreUnit的writeBack
   for (i <- 0 until backendParams.numLsuExu) {
     val loadWb = loadUnits(i).io.writeBack
+    val loadUncacheWb = loadQueue.io.uncacheWriteBack(i)
     val storeWb = storeUnits(i).io.writeBack
     
-    // 优先级：LoadUnit > StoreUnit（通常load有数据需要写回）
-    io.writeBack(i).bits := Mux(loadWb.valid, loadWb.bits, storeWb.bits)
-    io.writeBack(i).valid := loadWb.valid || storeWb.valid
+    // 优先级：LoadUnit(cacheable) > LoadQueueUncache > StoreUnit
+    io.writeBack(i).bits := Mux(loadWb.valid, loadWb.bits, Mux(loadUncacheWb.valid, loadUncacheWb.bits, storeWb.bits))
+    io.writeBack(i).valid := loadWb.valid || loadUncacheWb.valid || storeWb.valid
 
-    // loadWb.ready := io.writeBack(i).ready
-    // storeWb.ready := io.writeBack(i).ready && !loadWb.valid
     loadWb.ready := true.B
-    storeWb.ready := !loadWb.valid
+    loadUncacheWb.ready := !loadWb.valid
+    storeWb.ready := !loadWb.valid && !loadUncacheWb.valid
 
   }
 
@@ -156,6 +157,7 @@ class LSU(implicit p: Parameters) extends SSModule {
 
   // LoadQueue 使用 MissQueue 的 MSHR ready 信息来控制 replay
   loadQueue.io.mshr_ready := io.fromMissQueue.mshr_ready
+  loadQueue.io.robHead := io.robHead
   
   // ========== StoreQueue 连接 ==========
   
@@ -166,6 +168,7 @@ class LSU(implicit p: Parameters) extends SSModule {
   
   // StoreQueue到SBuffer的连接
   sbuffer.io.enq <> storeQueue.io.sbuffer
+  uncache.io.storeReq <> storeQueue.io.uncache
 
   storeQueue.io.redirect := io.redirect
   loadQueue.io.redirect := io.redirect
@@ -195,6 +198,7 @@ class LSU(implicit p: Parameters) extends SSModule {
     
     // DCache接口
     dcache.io.load(i) <> loadUnit.io.dcache
+    loadQueue.io.uncacheReq(i) <> loadUnit.io.uncache
     
     // Store前递接口：每个 LoadPipe 同时查询 StoreQueue 和 SBuffer（无仲裁）
     // 优先级：StoreQueue > SBuffer
@@ -252,7 +256,11 @@ class LSU(implicit p: Parameters) extends SSModule {
     loadUnit.io.redirect := io.redirect
   }
 
+  loadQueue.io.uncache.req <> uncache.io.loadReq(0)
+  loadQueue.io.uncache.resp <> uncache.io.loadResp(0)
+
   dcache.io.mem <> io.dmem
+  uncache.io.mem <> io.uncacheMem
 
   dontTouch(dcache.io.mem)
   dontTouch(io.dmem)

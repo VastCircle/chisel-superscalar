@@ -124,6 +124,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
     // val rob_idxs     = Output(Vec(ssParams.dispatchWidth, UInt(ptrWidth.W))) 
     val robptr = new RobPtr
+    val headPtr = Output(new RobPtr)
 
     // 提交信号输出
     val commit = Output(Vec(ssParams.commitWidth, new CommitSignal))
@@ -207,6 +208,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
   io.toDispatch.freeEntry := freeEntries
   io.toDispatch.can_alloc := State === s_idle && !RegNext(State === s_walk)
+  io.headPtr := deqPtr
 
   dontTouch(io.toDispatch)
   

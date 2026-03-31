@@ -9,6 +9,7 @@ import superscalar.backend.exu.{MemoryRequest}
 import superscalar.backend.BackendBundles.ExuOutBundle
 import superscalar._
 import superscalar.backend.rob._
+import utility.DataHoldBypass
 
 /**
  * StoreUnit - Store 指令执行单元（握手型流水线）
@@ -100,10 +101,11 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   val s1_misalign_exception = RegEnable(s0_misalign_exception, false.B, s0_fire)
   
   // 接收 TLB 响应
-  val s1_paddr = io.tlb.resp.paddr
-  val s1_exc_cause = io.tlb.resp.exc_cause
-  val s1_tlb_miss = io.tlb.resp.miss
-  val s1_tlb_exception = io.tlb.resp.exception
+  val s1_paddr = DataHoldBypass(io.tlb.resp.paddr, RegNext(s0_fire))
+  val s1_exc_cause = DataHoldBypass(io.tlb.resp.exc_cause, RegNext(s0_fire))
+  val s1_tlb_miss = DataHoldBypass(io.tlb.resp.miss, RegNext(s0_fire))
+  val s1_tlb_exception = DataHoldBypass(io.tlb.resp.exception, RegNext(s0_fire))
+  val s1_cacheable = DataHoldBypass(io.tlb.resp.cacheable, RegNext(s0_fire))
 
   s1_flush := s1_req.uop.rob_ptr.needFlush(io.redirect)
  
@@ -121,6 +123,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   io.sq.update_addr.bits.paddr := s1_paddr
   io.sq.update_addr.bits.data := s1_req.data
   io.sq.update_addr.bits.mask := GenWriteMask(s1_req.addr, s1_req.uop.mem_size)
+  io.sq.update_addr.bits.uncache := !s1_cacheable
   
   // ========== Stage 2: Update StoreQueue ==========
 

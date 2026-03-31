@@ -313,13 +313,14 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   dontTouch(store_secondary_fire)
 
   
-  when (store_req.fire) {
-    when (store_can_merge) {
-      printf(p"[MissQueue] store secondary merge mshr=${store_merge_idx} paddr=0x${Hexadecimal(store_paddr)} id=${store_req.bits.id}\n")
-    } .otherwise {
-      printf(p"[MissQueue] store primary alloc mshr=${free_idx} paddr=0x${Hexadecimal(store_paddr)} id=${store_req.bits.id}\n")
-    }
-  }
+  // when (store_req.fire) {
+  //   // when (store_can_merge) {
+  //   //   printf(p"[MissQueue] store secondary merge mshr=${store_merge_idx} paddr=0x${Hexadecimal(store_paddr)} id=${store_req.bits.id}\n")
+  //   // } .otherwise {
+  //   //   printf(p"[MissQueue] store primary alloc mshr=${free_idx} paddr=0x${Hexadecimal(store_paddr)} id=${store_req.bits.id}\n")
+  //   // }
+  // }
+
   
   // 仲裁器输出（用于调试）
   alloc_arb.io.out.ready := true.B
@@ -395,9 +396,9 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
 
   dontTouch(io.mem_acquire)
 
-  when (io.mem_acquire.fire) {
-    printf(p"[MissQueue] mem_acquire fire mshr=${io.mem_acquire.bits.id} cmd=${io.mem_acquire.bits.cmd} paddr=0x${Hexadecimal(io.mem_acquire.bits.paddr)}\n")
-  }
+  // when (io.mem_acquire.fire) {
+  //   printf(p"[MissQueue] mem_acquire fire mshr=${io.mem_acquire.bits.id} cmd=${io.mem_acquire.bits.cmd} paddr=0x${Hexadecimal(io.mem_acquire.bits.paddr)}\n")
+  // }
   
   // GrantAck 仲裁
   val grantack_arb = Module(new Arbiter(new Bundle {
@@ -463,9 +464,9 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   // Grant 总是 ready（每个 MSHR 都有自己的 buffer）
   io.mem_grant.ready := true.B
 
-  when (io.mem_grant.fire) {
-    printf(p"[MissQueue] mem_grant fire mshr=${io.mem_grant.bits.id} first=${io.mem_grant.bits.is_first} last=${io.mem_grant.bits.is_last} data=0x${Hexadecimal(io.mem_grant.bits.data)} sink=${io.mem_grant.bits.sink}\n")
-  }
+  // when (io.mem_grant.fire) {
+  //   printf(p"[MissQueue] mem_grant fire mshr=${io.mem_grant.bits.id} first=${io.mem_grant.bits.is_first} last=${io.mem_grant.bits.is_last} data=0x${Hexadecimal(io.mem_grant.bits.data)} sink=${io.mem_grant.bits.sink}\n")
+  // }
   
   // ========== 数据前递逻辑 ==========
   for (i <- 0 until nLoadPipes) {

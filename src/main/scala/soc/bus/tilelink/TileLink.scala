@@ -43,6 +43,18 @@ object SSTileLink extends HasSuperScalarCoreParameter {
     responseFields = Nil,
     hasBCE = true
   )
+
+  def uncacheBundleParams(sourceBits: Int): TLBundleParameters = TLBundleParameters(
+    addressBits = PAddrBits,
+    dataBits = DataBits,
+    sourceBits = math.max(sourceBits, 1),
+    sinkBits = 1,
+    sizeBits = log2Ceil(lineSize + 1),
+    echoFields = Nil,
+    requestFields = Nil,
+    responseFields = Nil,
+    hasBCE = false
+  )
 }
 
 class TileLinkToSimpleBus(sourceBits: Int, idBits: Int = 0)(implicit p: Parameters)

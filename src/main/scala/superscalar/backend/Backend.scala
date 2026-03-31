@@ -52,6 +52,7 @@ class Backend(implicit p: Parameters) extends SSModule {
     
     // DCache 接口（连接到 LSU）
     val dmem = new TLBundle(SSTileLink.dmemBundleParams(ssParams.idBits))
+    val uncacheMem = new TLBundle(SSTileLink.uncacheBundleParams(1))
 
   })
 
@@ -114,6 +115,7 @@ class Backend(implicit p: Parameters) extends SSModule {
 
 
   io.dmem <> lsuModule.io.dmem
+  io.uncacheMem <> lsuModule.io.uncacheMem
 
   lsuModule.io.redirect <> RegNext(oldest_redirect)
 
@@ -510,6 +512,7 @@ class Backend(implicit p: Parameters) extends SSModule {
   // ========== Task 9: ROB 提交信号连接到 LSU ==========
   lsuModule.io.commit <> rob.io.commit
   lsuModule.io.commit.zip(rob.io.commit).map{case (a,b) => a.valid := b.valid && !b.is_walk}
+  lsuModule.io.robHead := rob.io.headPtr
 
   // ========== 11. 控制信号连接 ==========
   // flush 信号
