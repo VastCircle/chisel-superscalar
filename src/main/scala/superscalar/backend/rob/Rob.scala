@@ -14,6 +14,7 @@ import freechips.rocketchip.regmapper.RRTestCombinational.delay
 
 import superscalar.frontend._
 import _root_.superscalar.RedirectBundle
+import superscalar.backend.csr.{PrivMode, TrapIO}
 import superscalar.lsu.lqPtr
 import superscalar.lsu.stqPtr
 
@@ -43,6 +44,7 @@ class RobEntry(implicit p: Parameters) extends SSBundle {
   val isMMIO = Bool()             // Is MMIO operation (skip difftest comparison)
   val exceptionVec = UInt(32.W)  // Exception vector
   val exceptionPC = UInt(64.W)   // PC for exception
+  val trapValue = UInt(ssParams.xlen.W)
 
   // val lqIdx            = UInt(log2Ceil(ssParams.loadQueueSize).W)   // LoadQueue 索引
   // val sqIdx            = UInt(log2Ceil(ssParams.storeQueueSize).W)  // StoreQueue 索引
@@ -51,6 +53,8 @@ class RobEntry(implicit p: Parameters) extends SSBundle {
 
   val uses_ldq         = Bool()
   val uses_stq         = Bool()
+  val is_unique = Bool()
+  val flush_on_commit = Bool()
 
 
   val ftq_ptr = new FtqPtr  // 通过ftq表项和 offset 就可以直接寻址pc
@@ -120,6 +124,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     val toDispatch = new Bundle {
       val freeEntry = Output(UInt((log2Ceil(ssParams.robEntries) + 1).W))
       val can_alloc = Output(Bool())
+      val empty = Output(Bool())
     }
 
     // val rob_idxs     = Output(Vec(ssParams.dispatchWidth, UInt(ptrWidth.W))) 
@@ -132,8 +137,14 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
     // 调试和控制
     // val stall = Input(Bool())
+    val flush = Output(Bool())
 
-    val flush  = Output(Bool())
+    val localRedirect = Output(Valid(new RedirectBundle))
+    val trap = Output(Valid(new TrapIO))
+    val trapReturn = Output(Bool())
+    val trapReturnMode = Output(UInt(2.W))
+    val trapTarget = Input(UInt(ssParams.vaddrBitsExtended.W))
+    val trapReturnTarget = Input(UInt(ssParams.vaddrBitsExtended.W))
 
     val redirect = Flipped(Valid(new RedirectBundle))
 
@@ -163,6 +174,12 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   archRegFiles(0) := 0.U
 
   io.flush := false.B
+  io.localRedirect.valid := false.B
+  io.localRedirect.bits := 0.U.asTypeOf(io.localRedirect.bits)
+  io.trap.valid := false.B
+  io.trap.bits := 0.U.asTypeOf(io.trap.bits)
+  io.trapReturn := false.B
+  io.trapReturnMode := PrivMode.M
 
 
 
@@ -176,7 +193,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   val enqPtr = RegInit(RobPtr(false.B,0.U))
   val deqPtr = RegInit(RobPtr(false.B,0.U))
 
-  val s_idle :: s_walk :: Nil = Enum(2)
+  val s_idle :: s_wait_till_empty :: s_walk :: Nil = Enum(3)
   val State = RegInit(s_idle)
 
   // ========== Walk 状态机 ==========
@@ -197,6 +214,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
   // 计算当前 ROB 中的条目数量
   val validEntries = distanceBetween(enqPtr , deqPtr)
+  val robEmpty = validEntries === 0.U
 
 
   dontTouch(validEntries)
@@ -208,6 +226,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
   io.toDispatch.freeEntry := freeEntries
   io.toDispatch.can_alloc := State === s_idle && !RegNext(State === s_walk)
+  io.toDispatch.empty := robEmpty
   io.headPtr := deqPtr
 
   dontTouch(io.toDispatch)
@@ -238,7 +257,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
         robMem(idx.value).valid     := true.B
         robMem(idx.value).executed  := false.B // 刚分配，未执行
-        robMem(idx.value).exception := false.B
+        robMem(idx.value).exception := uop.exception
         // robMem(idx).is_mispred := false.B
         robMem(idx.value).pc        := uop.pc
         robMem(idx.value).ldst      := uop.ldst
@@ -250,8 +269,9 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
         robMem(idx.value).instr     := uop.inst
         robMem(idx.value).isRVC     := uop.inst(1,0) =/= 3.U  // RVC instructions have bits [1:0] != 2'b11
         robMem(idx.value).isMMIO    := false.B  // TODO: Set based on memory address range
-        robMem(idx.value).exceptionVec := 0.U
+        robMem(idx.value).exceptionVec := uop.exceptionVec
         robMem(idx.value).exceptionPC  := uop.pc
+        robMem(idx.value).trapValue := 0.U
         robMem(idx.value).ftq_ptr := uop.ftqPtr
         robMem(idx.value).cfi_idx := uop.cfi_idx
 
@@ -260,6 +280,8 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
         robMem(idx.value).uses_ldq := uop.uses_ldq
         robMem(idx.value).uses_stq := uop.uses_stq
+        robMem(idx.value).is_unique := uop.is_unique
+        robMem(idx.value).flush_on_commit := uop.flush_on_commit
 
         robMem(idx.value).is_br := uop.allocate_snapshot  // 简单判断是否是分支指令，后续可以根据具体的 br_type 进行更细粒度的分类
 
@@ -284,12 +306,48 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
         when (wb.bits.exception) {
           robMem(idx).exception := true.B
           robMem(idx).exceptionVec := wb.bits.exceptionVec
+          robMem(idx).trapValue := wb.bits.memAddr
           // exceptionPC is already set during dispatch
         }
           // 如果是分支指令且预测失败 (假设 ExuOutput 有 redirect 标志)
           // robMem(idx).is_mispred := wb.bits.redirect 
         }
       }
+
+      def isSretInst(inst: UInt): Bool = inst === "h10200073".U
+      def isMretInst(inst: UInt): Bool = inst === "h30200073".U
+      def isTrapReturnInst(inst: UInt): Bool = isSretInst(inst) || isMretInst(inst)
+
+      val headEntry = robMem(deqPtr.value)
+      val headReady = State =/= s_walk && !io.redirect.valid && headEntry.valid && headEntry.executed
+      val headException = headReady && headEntry.exception
+      val headTrapReturn = headReady && !headEntry.exception && isTrapReturnInst(headEntry.instr)
+      val headFlushOnCommit = headReady && !headEntry.exception && !headTrapReturn && headEntry.flush_on_commit
+      val headNextPc = headEntry.pc + Mux(headEntry.isRVC, 2.U(ssParams.vaddrBitsExtended.W), 4.U(ssParams.vaddrBitsExtended.W))
+      val localRedirectValid = headException || headTrapReturn || headFlushOnCommit
+
+      io.trap.valid := headException
+      io.trap.bits.exception := true.B
+      io.trap.bits.interrupt := false.B
+      io.trap.bits.cause := headEntry.exceptionVec
+      io.trap.bits.trapPC := headEntry.pc
+      io.trap.bits.trapInst := headEntry.instr
+      io.trap.bits.trapValue := headEntry.trapValue
+      io.trapReturn := headTrapReturn
+      io.trapReturnMode := Mux(isSretInst(headEntry.instr), PrivMode.S, PrivMode.M)
+
+      io.localRedirect.valid := localRedirectValid
+      io.localRedirect.bits.ftqPtr := headEntry.ftq_ptr
+      io.localRedirect.bits.mispredict := false.B
+      io.localRedirect.bits.taken := true.B
+      io.localRedirect.bits.cfi_type := CFI_X
+      io.localRedirect.bits.uop := 0.U.asTypeOf(new MicroOp)
+      io.localRedirect.bits.cfi_idx := headEntry.cfi_idx
+      io.localRedirect.bits.target := Mux(headException, io.trapTarget, Mux(headTrapReturn, io.trapReturnTarget, headNextPc))
+      io.localRedirect.bits.robPtr := deqPtr
+      io.localRedirect.bits.ldqPtr := headEntry.ldq_ptr
+      io.localRedirect.bits.stqPtr := headEntry.stq_ptr
+      io.localRedirect.bits.flushItself := headException
 
       // rob 提交逻辑
       // 3.1 扫描逻辑: 从 deqPtr 开始，找出连续 N 个 "executed=true" 的指令
@@ -303,14 +361,26 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
         val idx = deqPtr + i.U
         // 检查: 1. 指针范围内有有效指令 2. 该指令已执行完 3. 之前没有遇到阻断
         val entryExists = i.U <  distanceBetween(enqPtr,deqPtr) 
-        // val redirect = io.redirect.valid && io.redirect.bits.robPtr < idx
-        val redirect = io.redirect.valid || State =/= s_idle
+        val entryException = robMem(idx.value).exception
+        val entryTrapReturn = isTrapReturnInst(robMem(idx.value).instr)
+        val entryFlushOnCommit = robMem(idx.value).flush_on_commit
+        val specialHeadCommit = i.U === 0.U && (headTrapReturn || headFlushOnCommit)
+        val redirect = io.redirect.valid || State === s_walk || (io.localRedirect.valid && !specialHeadCommit)
 
         dontTouch(entryExists)
         dontTouch(canCommitVec)
         
         // 基本提交条件: 这一项是 Valid 的 且 已执行完毕 (Executed)
-        canCommitVec(i) := entryExists && robMem(idx.value).valid && robMem(idx.value).executed && !redirect 
+        canCommitVec(i) := Mux(specialHeadCommit,
+          true.B,
+          entryExists &&
+            robMem(idx.value).valid &&
+            robMem(idx.value).executed &&
+            !entryException &&
+            !entryTrapReturn &&
+            !entryFlushOnCommit &&
+            !redirect
+        )
       }
 
 
@@ -387,11 +457,14 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
   // Walk 完成条件：walkPtr 已经到达 walkTarget
   val walkDone = walkPtr >= walkTarget
+  val dispatchedUnique = io.fromDispatch.map(x => x.valid && x.bits.is_unique).reduce(_ || _)
   
   // Walk 状态机转换
   switch (State) {
     is (s_idle) {
-      when (io.redirect.valid) {
+      when (localRedirectValid) {
+        State := s_idle
+      } .elsewhen (io.redirect.valid) {
         when (io.snapshot_resp.valid && io.snapshot_resp.rob_ptr === io.redirect.bits.robPtr) {
           State := s_idle
         } .otherwise {
@@ -399,6 +472,13 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
           walkPtr := Mux(io.snapshot_resp.valid,io.snapshot_resp.rob_ptr,deqPtr)      //从 redirect.robPtr + 1 开始清空
           walkTarget := Mux(io.redirect.bits.flushItself,io.redirect.bits.robPtr - 1.U ,io.redirect.bits.robPtr )  // 保存 walk 开始时的 enqPtr 作为目标
         }
+      } .elsewhen (dispatchedUnique) {
+        State := s_wait_till_empty
+      }
+    }
+    is (s_wait_till_empty) {
+      when (localRedirectValid || robEmpty) {
+        State := s_idle
       }
     }
     is (s_walk) {
@@ -416,14 +496,19 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   
   // ========== 分支预测错误检测和处理 ==========
   // 回退 ROB 指针：在 walk 完成时更新 enqPtr
-  when (io.redirect.valid) {
+  when (localRedirectValid) {
+    enqPtr := deqPtr + commitCount
+    when (io.localRedirect.bits.flushItself) {
+      robMem(deqPtr.value).valid := false.B
+    }
+  } .elsewhen (io.redirect.valid) {
     val target = Mux(io.redirect.bits.flushItself,
                     io.redirect.bits.robPtr - 1.U,
                     io.redirect.bits.robPtr)
     enqPtr := target + 1.U
   } .otherwise {
     // 正常更新入队指针（只有在 idle 状态且没有 redirect 时）
-    when (State === s_idle && !io.redirect.valid) {
+    when (State =/= s_walk && !io.redirect.valid) {
       enqPtr := nextEnqPtr
     }
   }
@@ -444,7 +529,9 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   // } .otherwise {
 
   // 正常推进（只有在没有分支预测错误时才更新）
-  deqPtr := deqPtr + commitCount
+  when (!headException) {
+    deqPtr := deqPtr + commitCount
+  }
 
   // }
 
@@ -489,12 +576,10 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     io.archRegRead(i).addr := io.archRegMap(i)
   }
   
-  // Create DiffArchIntRegState probe
   val diffArchIntRegState = DifftestModule(new DiffArchIntRegState)
   diffArchIntRegState.coreid := 0.U  // Single core system
   
-  // Connect all 32 register values to probe
-  // Register x0 is always 0 in RISC-V
+
   diffArchIntRegState.value(0) := 0.U
   for (i <- 1 until 32) {
     diffArchIntRegState.value(i) := io.archRegRead(i).data
@@ -527,45 +612,16 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     a < b
   }
   
-  // Create DiffArchEvent probe to report exceptions and interrupts
-  val diffArchEvent = DifftestModule(new DiffArchEvent, delay = 1, dontCare = false)
+  val diffArchEvent = DifftestModule(new DiffArchEvent, delay = 2, dontCare = false)
   diffArchEvent.coreid := 0.U  // Single core system
   
-  // Detect if any committing instruction has an exception
-  val exceptionCommit = Wire(Bool())
-  val exceptionIdx = Wire(UInt(log2Ceil(ssParams.commitWidth).W))
-  val highestPriorityException = Wire(UInt(32.W))
-  val hasException = Wire(Bool())
-  
-  // Find the first (oldest) committing instruction with an exception
-  // For simplicity, we report the first exception in program order
-  // (the oldest committing instruction with an exception)
-  // This ensures exceptions are reported in program order
-  
-  // Collect exception flags
-  val exceptionFlags = Wire(Vec(ssParams.commitWidth, Bool()))
-  for (i <- 0 until ssParams.commitWidth) {
-    val idx = deqPtr + i.U
-    exceptionFlags(i) := commitMask(i) && robMem(idx.value).exception
-  }
-  
-  // Use priority encoder to find the first exception
-  exceptionCommit := exceptionFlags.reduce(_ || _)
-  exceptionIdx := PriorityEncoder(exceptionFlags)
-  
-  // Get the exception vector for the first exception
-  val firstExceptionIdx = deqPtr + exceptionIdx
-  highestPriorityException := robMem(firstExceptionIdx.value).exceptionVec
-  hasException := exceptionCommit
-  
-  // Connect exception information to DiffArchEvent probe
-  diffArchEvent.valid := exceptionCommit
-  
-  when (exceptionCommit) {
-    val idx = deqPtr + exceptionIdx
-    diffArchEvent.exception := robMem(idx.value).exceptionVec
-    diffArchEvent.exceptionPC := robMem(idx.value).exceptionPC
-    diffArchEvent.exceptionInst := robMem(idx.value).instr
+
+  diffArchEvent.valid := headException
+
+  when (headException) {
+    diffArchEvent.exception := headEntry.exceptionVec
+    diffArchEvent.exceptionPC := headEntry.exceptionPC
+    diffArchEvent.exceptionInst := headEntry.instr
   } .otherwise {
     diffArchEvent.exception := 0.U
     diffArchEvent.exceptionPC := 0.U

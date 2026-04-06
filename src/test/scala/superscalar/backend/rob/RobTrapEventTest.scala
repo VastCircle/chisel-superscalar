@@ -2,130 +2,154 @@ package superscalar.backend.rob
 
 import chisel3._
 import chiseltest._
-import org.scalatest.flatspec.AnyFlatSpec
 import org.chipsalliance.cde.config.Parameters
+import org.scalatest.flatspec.AnyFlatSpec
 import superscalar.common._
-import superscalar.backend.BackendBundles._
 
-/**
- * Test for ROB trap event reporting (ecall/ebreak detection)
- * Verifies that the ROB correctly detects and reports trap instructions
- */
 class RobTrapEventTest extends AnyFlatSpec with ChiselScalatestTester {
-  
   implicit val p: Parameters = new SSCoreConfig().toInstance
-  
-  behavior of "ROB Trap Event Detection"
-  
-  it should "detect ecall instruction" in {
+
+  private def initRob(dut: Rob): Unit = {
+    dut.io.redirect.valid.poke(false.B)
+    dut.io.snapshot_resp.valid.poke(false.B)
+    dut.io.snapshot_resp.rob_ptr.flag.poke(false.B)
+    dut.io.snapshot_resp.rob_ptr.value.poke(0.U)
+    dut.io.trapTarget.poke(0x80000000L.U)
+    dut.io.trapReturnTarget.poke(0x1000L.U)
+    for (i <- 0 until 32) {
+      dut.io.archRegMap(i).poke(i.U)
+      dut.io.archRegRead(i).data.poke(0.U)
+    }
+    for (wb <- dut.io.wb_res) {
+      wb.valid.poke(false.B)
+      wb.bits.robPtr.flag.poke(false.B)
+      wb.bits.robPtr.value.poke(0.U)
+      wb.bits.exception.poke(false.B)
+      wb.bits.exceptionVec.poke(0.U)
+    }
+    for (i <- 0 until dut.io.fromDispatch.length) {
+      dut.io.fromDispatch(i).valid.poke(false.B)
+      dut.io.fromDispatch(i).bits.exception.poke(false.B)
+      dut.io.fromDispatch(i).bits.exceptionVec.poke(0.U)
+    }
+  }
+
+  behavior of "ROB Trap Handling"
+
+  it should "raise a local redirect when the head instruction completes with an exception" in {
     test(new Rob()) { dut =>
-      // ECALL instruction encoding: 0x00000073
-      val ecallInst = 0x00000073L
-      
-      // Initialize
+      initRob(dut)
       dut.clock.step(1)
-      
-      // Dispatch an ecall instruction
+
       dut.io.fromDispatch(0).valid.poke(true.B)
       dut.io.fromDispatch(0).bits.pc.poke(0x1000.U)
-      dut.io.fromDispatch(0).bits.inst.poke(ecallInst.U)
+      dut.io.fromDispatch(0).bits.inst.poke("h00000073".U)
       dut.io.fromDispatch(0).bits.ldst.poke(0.U)
       dut.io.fromDispatch(0).bits.pdst.poke(0.U)
-      dut.io.fromDispatch(0).bits.old_pdest.poke(0.U)
-      
+      dut.io.fromDispatch(0).bits.old_pdst.poke(0.U)
       dut.clock.step(1)
+
       dut.io.fromDispatch(0).valid.poke(false.B)
-      
-      // Mark instruction as executed
       dut.io.wb_res(0).valid.poke(true.B)
-      dut.io.wb_res(0).bits.robIdx.poke(0.U)
-      dut.io.wb_res(0).bits.exception.poke(false.B)
-      
+      dut.io.wb_res(0).bits.robPtr.flag.poke(false.B)
+      dut.io.wb_res(0).bits.robPtr.value.poke(0.U)
+      dut.io.wb_res(0).bits.exception.poke(true.B)
+      dut.io.wb_res(0).bits.exceptionVec.poke(11.U)
       dut.clock.step(1)
+
       dut.io.wb_res(0).valid.poke(false.B)
-      
-      // Check that instruction commits and trap is detected
-      // Note: We can't directly check difftest probes in this test,
-      // but we can verify the commit signal is valid
-      dut.io.commit(0).valid.expect(true.B)
-      dut.io.commit(0).inst.expect(ecallInst.U)
+      dut.io.localRedirect.valid.expect(true.B)
+      dut.io.localRedirect.bits.target.expect(0x80000000L.U)
+      dut.io.trap.valid.expect(true.B)
+      dut.io.trap.bits.cause.expect(11.U)
+      dut.io.commit(0).valid.expect(false.B)
     }
   }
-  
-  it should "detect ebreak instruction" in {
+
+  it should "treat mret as a precise return redirect at the ROB head" in {
     test(new Rob()) { dut =>
-      // EBREAK instruction encoding: 0x00100073
-      val ebreakInst = 0x00100073L
-      
-      // Initialize
+      initRob(dut)
       dut.clock.step(1)
-      
-      // Dispatch an ebreak instruction
+
       dut.io.fromDispatch(0).valid.poke(true.B)
       dut.io.fromDispatch(0).bits.pc.poke(0x2000.U)
-      dut.io.fromDispatch(0).bits.inst.poke(ebreakInst.U)
+      dut.io.fromDispatch(0).bits.inst.poke("h30200073".U)
       dut.io.fromDispatch(0).bits.ldst.poke(0.U)
       dut.io.fromDispatch(0).bits.pdst.poke(0.U)
-      dut.io.fromDispatch(0).bits.old_pdest.poke(0.U)
-      
+      dut.io.fromDispatch(0).bits.old_pdst.poke(0.U)
       dut.clock.step(1)
+
       dut.io.fromDispatch(0).valid.poke(false.B)
-      
-      // Mark instruction as executed
       dut.io.wb_res(0).valid.poke(true.B)
-      dut.io.wb_res(0).bits.robIdx.poke(0.U)
-      dut.io.wb_res(0).bits.exception.poke(false.B)
-      
+      dut.io.wb_res(0).bits.robPtr.flag.poke(false.B)
+      dut.io.wb_res(0).bits.robPtr.value.poke(0.U)
       dut.clock.step(1)
+
       dut.io.wb_res(0).valid.poke(false.B)
-      
-      // Check that instruction commits
+      dut.io.localRedirect.valid.expect(true.B)
+      dut.io.localRedirect.bits.target.expect(0x1000L.U)
+      dut.io.localRedirect.bits.flushItself.expect(false.B)
+      dut.io.trap.valid.expect(false.B)
+      dut.io.trapReturn.expect(true.B)
       dut.io.commit(0).valid.expect(true.B)
-      dut.io.commit(0).inst.expect(ebreakInst.U)
+      dut.io.commit(0).inst.expect("h30200073".U)
     }
   }
-  
-  it should "not detect trap for normal instructions" in {
+
+  it should "commit flush_on_commit instructions before redirecting younger state" in {
     test(new Rob()) { dut =>
-      // ADD instruction (not a trap)
-      val addInst = 0x00A50533L  // add x10, x10, x10
-      
-      // Initialize
+      initRob(dut)
       dut.clock.step(1)
-      
-      // Dispatch a normal instruction
+
       dut.io.fromDispatch(0).valid.poke(true.B)
-      dut.io.fromDispatch(0).bits.pc.poke(0x3000.U)
-      dut.io.fromDispatch(0).bits.inst.poke(addInst.U)
+      dut.io.fromDispatch(0).bits.pc.poke(0x4000.U)
+      dut.io.fromDispatch(0).bits.inst.poke("h0ff0000f".U)
+      dut.io.fromDispatch(0).bits.flush_on_commit.poke(true.B)
       dut.io.fromDispatch(0).bits.ldst.poke(10.U)
       dut.io.fromDispatch(0).bits.pdst.poke(10.U)
-      dut.io.fromDispatch(0).bits.old_pdest.poke(5.U)
-      
+      dut.io.fromDispatch(0).bits.old_pdst.poke(5.U)
       dut.clock.step(1)
+
       dut.io.fromDispatch(0).valid.poke(false.B)
-      
-      // Mark instruction as executed
       dut.io.wb_res(0).valid.poke(true.B)
-      dut.io.wb_res(0).bits.robIdx.poke(0.U)
-      dut.io.wb_res(0).bits.exception.poke(false.B)
-      
+      dut.io.wb_res(0).bits.robPtr.flag.poke(false.B)
+      dut.io.wb_res(0).bits.robPtr.value.poke(0.U)
       dut.clock.step(1)
+
       dut.io.wb_res(0).valid.poke(false.B)
-      
-      // Check that instruction commits (but it's not a trap)
+      dut.io.localRedirect.valid.expect(true.B)
+      dut.io.localRedirect.bits.target.expect(0x4004L.U)
+      dut.io.localRedirect.bits.flushItself.expect(false.B)
+      dut.io.trap.valid.expect(false.B)
+      dut.io.trapReturn.expect(false.B)
       dut.io.commit(0).valid.expect(true.B)
-      dut.io.commit(0).inst.expect(addInst.U)
+      dut.io.commit(0).inst.expect("h0ff0000f".U)
     }
   }
-  
-  it should "increment cycle counter every cycle" in {
+
+  it should "keep normal instructions on the commit path" in {
     test(new Rob()) { dut =>
-      // Just step through several cycles and verify the design doesn't crash
-      // We can't directly observe the cycle counter from outside the module,
-      // but we can verify the module functions correctly
-      for (i <- 0 until 10) {
-        dut.clock.step(1)
-      }
+      initRob(dut)
+      dut.clock.step(1)
+
+      dut.io.fromDispatch(0).valid.poke(true.B)
+      dut.io.fromDispatch(0).bits.pc.poke(0x3000.U)
+      dut.io.fromDispatch(0).bits.inst.poke("h00a50533".U)
+      dut.io.fromDispatch(0).bits.ldst.poke(10.U)
+      dut.io.fromDispatch(0).bits.pdst.poke(10.U)
+      dut.io.fromDispatch(0).bits.old_pdst.poke(5.U)
+      dut.clock.step(1)
+
+      dut.io.fromDispatch(0).valid.poke(false.B)
+      dut.io.wb_res(0).valid.poke(true.B)
+      dut.io.wb_res(0).bits.robPtr.flag.poke(false.B)
+      dut.io.wb_res(0).bits.robPtr.value.poke(0.U)
+      dut.clock.step(1)
+
+      dut.io.wb_res(0).valid.poke(false.B)
+      dut.io.localRedirect.valid.expect(false.B)
+      dut.io.commit(0).valid.expect(true.B)
+      dut.io.commit(0).inst.expect("h00a50533".U)
     }
   }
 }

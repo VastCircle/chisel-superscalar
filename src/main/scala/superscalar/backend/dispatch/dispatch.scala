@@ -44,6 +44,7 @@ class DispatchIO (implicit p: Parameters) extends SSBundle {
     val fromRob = new Bundle {
       val freeEntry = Input(UInt((log2Ceil(ssParams.robSize) + 1).W)) // 返回 ROB 的空闲条目
       val can_alloc = Input(Bool())
+      val empty     = Input(Bool())
     }
 
     val robptr = Input(new RobPtr)
@@ -80,40 +81,6 @@ class Dispatch(implicit p: Parameters) extends SSModule {
   val out_uop = VecInit(io.FromRename.map(_.bits))
 
 
-  // 遍历每一条指令,判断指令是否能够dispatch
-  // 前面没有办法fire 的，后面也不能fire了
-  // val final_fires = (0 until ssParams.dispatchWidth).scanLeft((false.B,false.B)) {case ((acc,v),i) =>
-  //   val before_data = io.FromRename.take(i)
-  //   val now_data = io.FromRename(i)
-  //   val before_valid_cnt = PopCount(before_data.map(i => i.valid && i.bits.iq_type === now_data.bits.iq_type))
-  //   val before_rob_cnt = PopCount(before_data.map(i => i.valid))
-  //   val before_ldq_cnt = PopCount(before_data.map(i => i.valid && i.bits.uses_ldq))
-  //   val before_stq_cnt = PopCount(before_data.map(i => i.valid && i.bits.uses_stq))
-    
-  //   val issue_queue_match = (0 until ssParams.issueParams.length).map { i =>
-  //     now_data.bits.iq_type(ssParams.issueParams(i).iqType)
-  //   }
-  //   val free_iq = Mux1H(issue_queue_match, free_issue_queues)
-  //   val free_rob = free_rob_queues
-  //   val iq_ready = before_valid_cnt < free_iq 
-  //   val rob_ready = before_rob_cnt < free_rob
-  //   val ldq_ready = before_ldq_cnt < free_ldq || !now_data.bits.uses_ldq
-  //   val stq_ready = before_stq_cnt < free_stq || !now_data.bits.uses_stq
-
-  //   dontTouch(now_data)
-  //   // dontTouch(before_rob_cnt)
-  //   // dontTouch(before_valid_cnt)
-  //   dontTouch(iq_ready)
-  //   dontTouch(rob_ready)
-  //   dontTouch(free_rob)
-
-
-  //   // 这样做的原因就是，如果前面的是valid 但是没有握手成功，后面的都不应该成功了
-  //   // (stq_ready && ldq_ready  && iq_ready && rob_ready && now_data.valid && !(v && !acc) ,now_data.valid)
-  //   (stq_ready && ldq_ready  && iq_ready && rob_ready && now_data.valid && !(v && !acc) ,now_data.valid)
-
-  // }.tail
-
   val final_readys = (0 until ssParams.dispatchWidth).scanLeft(false.B) {case (acc,i) =>
     val before_data = io.FromRename.take(i)
     val now_data = io.FromRename(i)
@@ -132,18 +99,25 @@ class Dispatch(implicit p: Parameters) extends SSModule {
     val ldq_ready = before_ldq_cnt < free_ldq || !now_data.bits.uses_ldq
     val stq_ready = before_stq_cnt < free_stq || !now_data.bits.uses_stq
 
+    // 对于unique指令，它ready 一定要保证 empty 前面没有valid 的指令并且 rob是空的
+    val unique_ready = !now_data.bits.is_unique || (before_valid_cnt === 0.U && io.fromRob.empty)
+
+
+
     dontTouch(now_data)
     // dontTouch(before_rob_cnt)
     // dontTouch(before_valid_cnt)
     dontTouch(iq_ready)
     dontTouch(rob_ready)
     dontTouch(free_rob)
+    dontTouch(unique_ready)
+
 
 
     // 这样做的原因就是，如果前面的是valid 但是没有握手成功，后面的都不应该成功了
     // 这里没有必要处理stall,因为rename 那边的fire 已经处理了
     // (stq_ready && ldq_ready  && iq_ready && rob_ready && now_data.valid && !(v && !acc) ,now_data.valid)
-    stq_ready && ldq_ready  && iq_ready && rob_ready
+    stq_ready && ldq_ready  && iq_ready && rob_ready && unique_ready
 
   }.tail
 

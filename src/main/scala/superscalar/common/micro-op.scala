@@ -16,6 +16,7 @@ import chisel3._
 import chisel3.util._
 
 import freechips.rocketchip.util._
+import freechips.rocketchip.rocket.Causes
 import org.chipsalliance.cde.config.Parameters
 import superscalar.frontend.IBufEntry
 import superscalar.backend.rob.RobPtr
@@ -67,8 +68,9 @@ class MicroOp(implicit p: Parameters) extends SSBundle
   val pred_taken = Bool()
   val pred_target = UInt(ssParams.vaddrBitsExtended.W)
   
-  // // ========== 异常信息 ==========
-  // val exceptionVec = UInt(16.W)
+  // ========== 异常信息 ==========
+  val exception = Bool()
+  val exceptionVec = UInt(16.W)
   
   // // ========== LSU 相关 ==========
   // val isLoad = Bool()
@@ -105,10 +107,10 @@ class MicroOp(implicit p: Parameters) extends SSBundle
   // val is_sfb           = Bool()                      // is this a sfb or in the shadow of a sfb
   // val is_fence         = Bool()
   // val is_fencei        = Bool()
-  // val is_sfence        = Bool()
+  val is_sfence        = Bool()
   // val is_amo           = Bool()
-  // val is_eret          = Bool()
-  // val is_sys_pc2epc    = Bool()                      // Is a ECall or Breakpoint -- both set EPC to PC.
+  val is_eret          = Bool()
+  val is_sys_pc2epc    = Bool()                      // Is a ECall or Breakpoint -- both set EPC to PC.
   // val is_rocc          = Bool()
   // val is_mov           = Bool()
 
@@ -164,9 +166,8 @@ class MicroOp(implicit p: Parameters) extends SSBundle
 
   val uses_ldq         = Bool()
   val uses_stq         = Bool()
-  // val is_unique        = Bool()                      // only allow this instruction in the pipeline, wait for STQ to
-  //                                                    // drain, clear fetcha fter it (tell ROB to un-ready until empty)
-  // val flush_on_commit  = Bool()                      // some instructions need to flush the pipeline behind them
+  val is_unique        = Bool()                      // serialized instruction, only allow it into an empty pipeline
+  val flush_on_commit  = Bool()                      // flush younger speculative state when this instruction commits
   val csr_cmd          = UInt(freechips.rocketchip.rocket.CSR.SZ.W)
 
 
@@ -233,6 +234,7 @@ class MicroOp(implicit p: Parameters) extends SSBundle
     this.ftqPtr := ibuf.ftqPtr
     this.pred_taken := ibuf.predTaken
     this.pred_target := ibuf.predTarget
+    this.exception := ibuf.exception
+    this.exceptionVec := Mux(ibuf.exception, Causes.fetch_access.U(16.W), 0.U(16.W))
   }
 }
-

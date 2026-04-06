@@ -101,6 +101,9 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
     // val commit_valids = io.commit.map(_.valid)
     val free_valids = io.commit.map(c => c.valid && c.bits.rfWen && c.bits.ldst =/= 0.U && !c.bits.is_walk)
 
+    val numFreed = PopCount(free_valids)
+    val archHeadPtrAfterCommit = archHeadPtr + numFreed
+
     for (i <- 0 until ssParams.commitWidth) {
       val offset = if (i == 0) 0.U else PopCount(free_valids.take(i))
       val enqPtr = tailPtr + offset
@@ -112,10 +115,10 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
     }
 
     // 更新尾指针
-    tailPtr := tailPtr + PopCount(free_valids)
+    tailPtr := tailPtr + numFreed
 
     // 更新架构头指针
-    archHeadPtr := archHeadPtr + PopCount(free_valids)
+    archHeadPtr := archHeadPtrAfterCommit
 
 
 
@@ -249,15 +252,16 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
         enqPtr := deqPtr + matchedSnapshotIdx + 1.U
       }.otherwise {
         // 如果没有匹配的快照，恢复到架构头指针（fallback）
-        redirectedHeadPtr := archHeadPtr
-        redirectedHeadPtrOH := archHeadPtr.toOH
+        redirectedHeadPtr := archHeadPtrAfterCommit
+        redirectedHeadPtrOH := archHeadPtrAfterCommit.toOH
         headPtr := redirectedHeadPtr
         headPtrOH := redirectedHeadPtrOH
+        enqPtr := deqPtr
       }
     }.otherwise {
       // 没有 redirect 时，使用架构头指针（不应该发生，但作为 fallback）
-      redirectedHeadPtr := archHeadPtr
-      redirectedHeadPtrOH := archHeadPtr.toOH
+      redirectedHeadPtr := archHeadPtrAfterCommit
+      redirectedHeadPtrOH := archHeadPtrAfterCommit.toOH
       headPtr := headPtrAllocate
       headPtrOH := headPtrOHAllocate
 
@@ -306,4 +310,3 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
     // 调试：freelist应该总是满的（从架构角度）
     // assert(!isFull(tailPtr, archHeadPtr), "FreeList should always be full from architectural perspective")
 }
-

@@ -185,10 +185,18 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
   // io.csr_decode.inst := inst
   // val csr_en = cs.csr_cmd.isOneOf(CSR.S, CSR.C, CSR.W)
   // val csr_ren = cs.csr_cmd.isOneOf(CSR.S, CSR.C) && uop.lrs1 === 0.U
-  // val system_insn = cs.csr_cmd === CSR.I
+  val system_insn = cs.csr_cmd === CSR.I
   // val sfence = inst === SFENCE_VMA
 
   val cs_legal = cs.legal // 是否是正常的指令
+  val frontendException = io.enq.exception
+  val idIllegalInsn = !cs_legal
+  val decodeException = frontendException || idIllegalInsn
+  val decodeExceptionCause = Mux(
+    frontendException,
+    Causes.fetch_access.U(16.W),
+    Causes.illegal_instruction.U(16.W)
+  )
 //   dontTouch(cs_legal)
 
 //   require (fLen >= 64)
@@ -258,16 +266,20 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
   uop.mem_signed := !inst(14)
   uop.uses_ldq   := cs.uses_ldq
   uop.uses_stq   := cs.uses_stq
+  uop.exception  := decodeException
+  when (decodeException) {
+    uop.exceptionVec := decodeExceptionCause
+  }
 
   // uop.is_amo     := cs.is_amo
   // uop.is_fence   := inst === FENCE
   // uop.is_fencei  := inst === FENCE_I
   // uop.is_sfence  := inst === SFENCE_VMA
-  // uop.is_sys_pc2epc := inst === EBREAK || inst === ECALL
-  // uop.is_eret    := inst === ECALL || inst === EBREAK || inst === SRET || inst === MRET || inst === DRET
-  // uop.is_unique  := cs.inst_unique
+  uop.is_sys_pc2epc := inst === EBREAK || inst === ECALL
+  uop.is_eret    := inst === ECALL || inst === EBREAK || inst === SRET || inst === MRET || inst === DRET
+  uop.is_unique  := cs.inst_unique
   // uop.is_rocc    := inst(6,0).isOneOf("b0001011".U, "b0101011".U, "b1111011".U) && inst(14,12).isOneOf(0.U, 2.U, 3.U, 4.U, 6.U, 7.U)
-  // uop.flush_on_commit := cs.flush_on_commit || (csr_en && !csr_ren && io.csr_decode.write_flush)
+  uop.flush_on_commit := cs.flush_on_commit
 
 
   //-------------------------------------------------------------
@@ -301,6 +313,15 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
   uop.csr_cmd := cs.csr_cmd
   when ((cs.csr_cmd === CSR.S || cs.csr_cmd === CSR.C) && LRS1 === 0.U) {
     uop.csr_cmd := CSR.R
+  }
+
+
+  when (decodeException) {
+    uop.iq_type.foreach(_ := false.B)
+    uop.fu_code.foreach(_ := false.B)
+    uop.iq_type(IQ_INT) := true.B
+    uop.fu_code(FC_CSR) := true.B
+    uop.csr_cmd := CSR.I
   }
 
   uop.fcn_dw := cs.fcn_dw

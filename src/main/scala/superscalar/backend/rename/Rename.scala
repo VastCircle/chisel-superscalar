@@ -125,6 +125,11 @@ class Rename(implicit p: Parameters) extends SSModule {
     val t0_fires,t1_fires = WireInit(VecInit(Seq.fill(ssParams.renameWidth)(false.B)))
     val t0_readys ,t1_readys = WireInit(VecInit(Seq.fill(ssParams.renameWidth)(false.B)))
 
+    dontTouch(t0_fires)
+    dontTouch(t1_fires)
+    dontTouch(t0_readys)
+    dontTouch(t1_readys)
+
 
     // 实例化三个核心子模块
     val mapTable = Module(new RenameMapTable)
@@ -166,9 +171,13 @@ class Rename(implicit p: Parameters) extends SSModule {
     // val t0_valid = io.fromDecode.valid
     val t0_valids = io.fromDecode.map(uop => uop.valid)  // 单独的valid 信号
 
+    dontTouch(VecInit(t0_valids))
+
     val t0_reqs   = fromDecode.map(uop => uop.bits)
 
     val t1_valids = RegInit(VecInit(Seq.fill(ssParams.renameWidth)(false.B)))
+
+    dontTouch(t1_valids)
 
 
 
@@ -176,9 +185,17 @@ class Rename(implicit p: Parameters) extends SSModule {
       stall || (t0_valids(index) && !t0_fires(index)) 
     }
 
-    val t1_stalls = (0 until ssParams.renameWidth).scanLeft(false.B) { case (stall, index) =>
-      stall || (t1_valids(index) &&  !t1_fires(index))
+    val t1_reqs = (0 until ssParams.renameWidth).map { i =>
+      RegEnable(fromDecode(i).bits, t0_fires(i))
     }
+
+    // 如果有一条指令是unique的 ， 后面的指令不能ready 
+    val t1_stalls = (0 until ssParams.renameWidth).scanLeft(false.B) { case (stall, index) =>
+      stall || (t1_valids(index) &&  !t1_fires(index)) || (t1_valids(index) && t1_reqs(index).is_unique)
+    }
+
+    // val t1_reqs = RegEnable(fromDecode, t0_valid && t1_ready) // 直接一次性传递过去
+   
 
     val t0_stall_all = t0_stalls.reduce(_ || _)
     val t1_stall_all = t1_stalls.reduce(_ || _)
@@ -221,14 +238,11 @@ class Rename(implicit p: Parameters) extends SSModule {
     //   req.valid := t0_fires(i) && (uop.bits.ldst =/= 0.U) && uop.bits.dst_rtype =/= RT_X
     //   req.bits.ldst := uop.bits.ldst
     // }
-
-
     freeList.io.commit := io.commit
 
-    // val t1_reqs = RegEnable(fromDecode, t0_valid && t1_ready) // 直接一次性传递过去
-    val t1_reqs = (0 until ssParams.renameWidth).map { i =>
-      RegEnable(fromDecode(i).bits, t0_fires(i))
-    }
+
+
+
     val t1_branchInRename = VecInit(t1_reqs.map(uop => uop.br_type =/= 0.U))  // B_N = 0.U
     // val t1_branchRobPtr = VecInit(t1_reqs.map(_.rob_ptr))  // 分支指令的 ROB 指针（用于 FreeList）
     // freeList.io.req := t0_freeListReqs
@@ -312,7 +326,9 @@ class Rename(implicit p: Parameters) extends SSModule {
       req.bits.prs1 := io.toDispatch(index).bits.prs1
       req.bits.prs2 := io.toDispatch(index).bits.prs2
       req.bits.prs3 := io.toDispatch(index).bits.prs3
-      req.bits.pdest := t1_freeListResp(index).pdst
+      req.bits.pdest := io.toDispatch(index).bits.pdst
+      req.bits.pdest_valid := t1_reqs(index).dst_rtype =/= RT_X && t1_reqs(index).ldst =/= 0.U
+
     }
 
 

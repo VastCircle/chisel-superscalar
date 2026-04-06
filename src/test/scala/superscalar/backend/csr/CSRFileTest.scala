@@ -7,219 +7,183 @@ import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 
 /**
- * Basic CSR File Tests
- * Tests core CSR read/write functionality and privilege mode tracking
+ * CSRFile tests aligned with the CSR subset and semantics mirrored from NutShell.
  */
 class CSRFileTest extends AnyFlatSpec with ChiselScalatestTester {
-  
+
   implicit val p: Parameters = Parameters.empty.alterPartial {
     case SSCoreParamsKey => SSCoreParams()
   }
-  
+
+  private def initInputs(dut: CSRFile): Unit = {
+    dut.io.write.valid.poke(false.B)
+    dut.io.write.bits.addr.poke(0.U)
+    dut.io.write.bits.data.poke(0.U)
+    dut.io.read.foreach(_.addr.poke(0.U))
+    dut.io.trap.valid.poke(false.B)
+    dut.io.trap.bits.exception.poke(false.B)
+    dut.io.trap.bits.interrupt.poke(false.B)
+    dut.io.trap.bits.cause.poke(0.U)
+    dut.io.trap.bits.trapPC.poke(0.U)
+    dut.io.trap.bits.trapInst.poke(0.U)
+    dut.io.trap.bits.trapValue.poke(0.U)
+    dut.io.trapReturn.poke(false.B)
+    dut.io.trapReturnMode.poke(PrivMode.M)
+    dut.io.commitCount.poke(0.U)
+  }
+
+  private def writeCsr(dut: CSRFile, addr: UInt, data: BigInt): Unit = {
+    dut.io.write.valid.poke(true.B)
+    dut.io.write.bits.addr.poke(addr)
+    dut.io.write.bits.data.poke(data.U)
+    dut.clock.step(1)
+    dut.io.write.valid.poke(false.B)
+    dut.io.write.bits.addr.poke(0.U)
+    dut.io.write.bits.data.poke(0.U)
+  }
+
+  private def expectRead(dut: CSRFile, addr: UInt, expected: BigInt, port: Int = 0): Unit = {
+    dut.io.read(port).addr.poke(addr)
+    dut.io.read(port).data.expect(expected.U)
+  }
+
   behavior of "CSRFile"
-  
-  it should "initialize with machine mode privilege" in {
+
+  it should "initialize with NutShell-compatible machine mode CSRs" in {
     test(new CSRFile) { dut =>
+      initInputs(dut)
       dut.io.privMode.expect(PrivMode.M)
+      expectRead(dut, CSRAddr.mstatus, BigInt("a00001800", 16))
+      expectRead(dut, CSRAddr.misa, BigInt("8000000000141105", 16))
+      expectRead(dut, CSRAddr.mhartid, 0)
     }
   }
-  
-  it should "read and write machine-mode CSRs" in {
+
+  it should "keep read-only machine information CSRs immutable" in {
     test(new CSRFile) { dut =>
-      // Write to mtvec
-      dut.io.write.valid.poke(true.B)
-      dut.io.write.bits.addr.poke(CSRAddr.mtvec)
-      dut.io.write.bits.data.poke(0x80000000L.U)
-      dut.clock.step(1)
-      
-      // Read from mtvec
-      dut.io.write.valid.poke(false.B)
-      dut.io.read(0).addr.poke(CSRAddr.mtvec)
-      dut.clock.step(1)
-      dut.io.read(0).data.expect(0x80000000L.U)
+      initInputs(dut)
+
+      writeCsr(dut, CSRAddr.mvendorid, 0x1234)
+      writeCsr(dut, CSRAddr.marchid, 0x5678)
+      writeCsr(dut, CSRAddr.mimpid, 0x9abc)
+      writeCsr(dut, CSRAddr.misa, BigInt("ffffffffffffffff", 16))
+
+      expectRead(dut, CSRAddr.mvendorid, 0)
+      expectRead(dut, CSRAddr.marchid, 0)
+      expectRead(dut, CSRAddr.mimpid, 0)
+      expectRead(dut, CSRAddr.misa, BigInt("8000000000141105", 16))
     }
   }
-  
-  it should "read and write mepc CSR" in {
+
+  it should "read and write the extra NutShell CSRs" in {
     test(new CSRFile) { dut =>
-      // Write to mepc
-      dut.io.write.valid.poke(true.B)
-      dut.io.write.bits.addr.poke(CSRAddr.mepc)
-      dut.io.write.bits.data.poke(0x1000L.U)
-      dut.clock.step(1)
-      
-      // Read from mepc
-      dut.io.write.valid.poke(false.B)
-      dut.io.read(0).addr.poke(CSRAddr.mepc)
-      dut.clock.step(1)
-      dut.io.read(0).data.expect(0x1000L.U)
+      initInputs(dut)
+
+      writeCsr(dut, CSRAddr.mtvec, BigInt("80000000", 16))
+      writeCsr(dut, CSRAddr.stvec, BigInt("80001000", 16))
+      writeCsr(dut, CSRAddr.mcounteren, BigInt("7", 16))
+      writeCsr(dut, CSRAddr.scounteren, BigInt("5", 16))
+      writeCsr(dut, CSRAddr.pmpcfg0, BigInt("12345678", 16))
+      writeCsr(dut, CSRAddr.pmpaddr0, BigInt("ffffffffffffffff", 16))
+
+      expectRead(dut, CSRAddr.mtvec, BigInt("80000000", 16))
+      expectRead(dut, CSRAddr.stvec, BigInt("80001000", 16))
+      expectRead(dut, CSRAddr.mcounteren, 0x7)
+      expectRead(dut, CSRAddr.scounteren, 0x5)
+      expectRead(dut, CSRAddr.pmpcfg0, BigInt("12345678", 16))
+      expectRead(dut, CSRAddr.pmpaddr0, BigInt("3fffffff", 16))
     }
   }
-  
-  it should "read and write mcause CSR" in {
+
+  it should "apply NutShell delegation and supervisor alias masks" in {
     test(new CSRFile) { dut =>
-      // Write to mcause
-      dut.io.write.valid.poke(true.B)
-      dut.io.write.bits.addr.poke(CSRAddr.mcause)
-      dut.io.write.bits.data.poke(0x8000000000000005L.U)  // Interrupt bit set, cause 5
-      dut.clock.step(1)
-      
-      // Read from mcause
-      dut.io.write.valid.poke(false.B)
-      dut.io.read(0).addr.poke(CSRAddr.mcause)
-      dut.clock.step(1)
-      dut.io.read(0).data.expect(0x8000000000000005L.U)
+      initInputs(dut)
+
+      writeCsr(dut, CSRAddr.mideleg, BigInt("ffffffffffffffff", 16))
+      writeCsr(dut, CSRAddr.medeleg, BigInt("ffffffffffffffff", 16))
+      writeCsr(dut, CSRAddr.mie, BigInt("ffffffffffffffff", 16))
+      writeCsr(dut, CSRAddr.sie, 0)
+      writeCsr(dut, CSRAddr.sip, BigInt("ffffffffffffffff", 16))
+
+      expectRead(dut, CSRAddr.mideleg, BigInt("222", 16))
+      expectRead(dut, CSRAddr.medeleg, BigInt("bbff", 16))
+      expectRead(dut, CSRAddr.sie, 0)
+      expectRead(dut, CSRAddr.sip, BigInt("222", 16))
+      expectRead(dut, CSRAddr.mip, BigInt("222", 16))
     }
   }
-  
-  it should "read and write supervisor-mode CSRs" in {
+
+  it should "only accept legal satp modes" in {
     test(new CSRFile) { dut =>
-      // Write to stvec
-      dut.io.write.valid.poke(true.B)
-      dut.io.write.bits.addr.poke(CSRAddr.stvec)
-      dut.io.write.bits.data.poke(0x80001000L.U)
-      dut.clock.step(1)
-      
-      // Read from stvec
-      dut.io.write.valid.poke(false.B)
-      dut.io.read(0).addr.poke(CSRAddr.stvec)
-      dut.clock.step(1)
-      dut.io.read(0).data.expect(0x80001000L.U)
+      initInputs(dut)
+
+      val satpSv39 = BigInt("8000000000012345", 16)
+      val satpIllegal = BigInt("90000000000abcde", 16)
+
+      writeCsr(dut, CSRAddr.satp, satpSv39)
+      expectRead(dut, CSRAddr.satp, satpSv39)
+
+      writeCsr(dut, CSRAddr.satp, satpIllegal)
+      expectRead(dut, CSRAddr.satp, satpSv39)
     }
   }
-  
-  it should "handle exception trap to machine mode" in {
+
+  it should "record machine traps and update mtval from the trap payload" in {
     test(new CSRFile) { dut =>
-      // Set up mtvec
-      dut.io.write.valid.poke(true.B)
-      dut.io.write.bits.addr.poke(CSRAddr.mtvec)
-      dut.io.write.bits.data.poke(0x80000000L.U)
-      dut.clock.step(1)
-      dut.io.write.valid.poke(false.B)
-      
-      // Trigger exception
+      initInputs(dut)
+
       dut.io.trap.valid.poke(true.B)
       dut.io.trap.bits.exception.poke(true.B)
       dut.io.trap.bits.interrupt.poke(false.B)
-      dut.io.trap.bits.cause.poke(2.U)  // Illegal instruction
-      dut.io.trap.bits.trapPC.poke(0x1000L.U)
-      dut.io.trap.bits.trapInst.poke(0.U)
+      dut.io.trap.bits.cause.poke(2.U) // illegal instruction
+      dut.io.trap.bits.trapPC.poke(0x1000.U)
+      dut.io.trap.bits.trapInst.poke("hfeedbeef".U)
+      dut.io.trap.bits.trapValue.poke(0.U)
       dut.clock.step(1)
-      
-      // Check that mepc was updated
       dut.io.trap.valid.poke(false.B)
-      dut.io.read(0).addr.poke(CSRAddr.mepc)
-      dut.clock.step(1)
-      dut.io.read(0).data.expect(0x1000L.U)
-      
-      // Check that mcause was updated
-      dut.io.read(0).addr.poke(CSRAddr.mcause)
-      dut.clock.step(1)
-      dut.io.read(0).data.expect(2.U)  // Exception cause 2
-      
-      // Check privilege mode is still M
+
+      expectRead(dut, CSRAddr.mepc, 0x1000)
+      expectRead(dut, CSRAddr.mcause, 2)
+      expectRead(dut, CSRAddr.mtval, BigInt("feedbeef", 16))
       dut.io.privMode.expect(PrivMode.M)
     }
   }
-  
-  it should "handle interrupt trap to machine mode" in {
+
+  it should "increment mcycle and minstret using commitCount" in {
     test(new CSRFile) { dut =>
-      // Trigger interrupt
-      dut.io.trap.valid.poke(true.B)
-      dut.io.trap.bits.exception.poke(false.B)
-      dut.io.trap.bits.interrupt.poke(true.B)
-      dut.io.trap.bits.cause.poke(7.U)  // Timer interrupt
-      dut.io.trap.bits.trapPC.poke(0x2000L.U)
-      dut.io.trap.bits.trapInst.poke(0.U)
+      initInputs(dut)
+
+      expectRead(dut, CSRAddr.mcycle, 0)
+      expectRead(dut, CSRAddr.minstret, 0)
+
+      dut.io.commitCount.poke(2.U)
       dut.clock.step(1)
-      
-      // Check that mepc was updated
-      dut.io.trap.valid.poke(false.B)
-      dut.io.read(0).addr.poke(CSRAddr.mepc)
+      expectRead(dut, CSRAddr.mcycle, 1)
+      expectRead(dut, CSRAddr.minstret, 2)
+
+      dut.io.commitCount.poke(1.U)
       dut.clock.step(1)
-      dut.io.read(0).data.expect(0x2000L.U)
-      
-      // Check that mcause was updated with interrupt bit set
-      dut.io.read(0).addr.poke(CSRAddr.mcause)
-      dut.clock.step(1)
-      // Interrupt bit (bit 63) should be set
-      val expectedCause = (1L << 63) | 7L
-      dut.io.read(0).data.expect(expectedCause.U)
+      expectRead(dut, CSRAddr.mcycle, 2)
+      expectRead(dut, CSRAddr.minstret, 3)
     }
   }
-  
-  it should "read and write mscratch" in {
+
+  it should "support multiple read ports and export difftest state" in {
     test(new CSRFile) { dut =>
-      // Write to mscratch
-      dut.io.write.valid.poke(true.B)
-      dut.io.write.bits.addr.poke(CSRAddr.mscratch)
-      dut.io.write.bits.data.poke(0xdeadbeefL.U)
+      initInputs(dut)
+
+      writeCsr(dut, CSRAddr.mepc, 0x1000)
+      writeCsr(dut, CSRAddr.sepc, 0x2000)
+
+      expectRead(dut, CSRAddr.mepc, 0x1000, port = 0)
+      expectRead(dut, CSRAddr.sepc, 0x2000, port = 1)
+
+      dut.io.commitCount.poke(1.U)
       dut.clock.step(1)
-      
-      // Read from mscratch
-      dut.io.write.valid.poke(false.B)
-      dut.io.read(0).addr.poke(CSRAddr.mscratch)
-      dut.clock.step(1)
-      dut.io.read(0).data.expect(0xdeadbeefL.U)
-    }
-  }
-  
-  it should "read and write sscratch" in {
-    test(new CSRFile) { dut =>
-      // Write to sscratch
-      dut.io.write.valid.poke(true.B)
-      dut.io.write.bits.addr.poke(CSRAddr.sscratch)
-      dut.io.write.bits.data.poke(0xcafebabeL.U)
-      dut.clock.step(1)
-      
-      // Read from sscratch
-      dut.io.write.valid.poke(false.B)
-      dut.io.read(0).addr.poke(CSRAddr.sscratch)
-      dut.clock.step(1)
-      dut.io.read(0).data.expect(0xcafebabeL.U)
-    }
-  }
-  
-  it should "support multiple read ports" in {
-    test(new CSRFile) { dut =>
-      // Write to two different CSRs
-      dut.io.write.valid.poke(true.B)
-      dut.io.write.bits.addr.poke(CSRAddr.mepc)
-      dut.io.write.bits.data.poke(0x1000L.U)
-      dut.clock.step(1)
-      
-      dut.io.write.bits.addr.poke(CSRAddr.sepc)
-      dut.io.write.bits.data.poke(0x2000L.U)
-      dut.clock.step(1)
-      
-      // Read from both ports simultaneously
-      dut.io.write.valid.poke(false.B)
-      dut.io.read(0).addr.poke(CSRAddr.mepc)
-      dut.io.read(1).addr.poke(CSRAddr.sepc)
-      dut.clock.step(1)
-      
-      dut.io.read(0).data.expect(0x1000L.U)
-      dut.io.read(1).data.expect(0x2000L.U)
-    }
-  }
-  
-  it should "export CSR state to difftest on commit" in {
-    test(new CSRFile) { dut =>
-      // Write some CSR values
-      dut.io.write.valid.poke(true.B)
-      dut.io.write.bits.addr.poke(CSRAddr.mepc)
-      dut.io.write.bits.data.poke(0x1000L.U)
-      dut.clock.step(1)
-      
-      // Trigger commit
-      dut.io.write.valid.poke(false.B)
-      dut.io.commitValid.poke(true.B)
-      dut.clock.step(1)
-      
-      // Check difftest output
-      dut.io.difftest.mepc.expect(0x1000L.U)
+
+      dut.io.difftest.mepc.expect(0x1000.U)
+      dut.io.difftest.sepc.expect(0x2000.U)
       dut.io.difftest.privilegeMode.expect(PrivMode.M)
     }
   }
 }
-

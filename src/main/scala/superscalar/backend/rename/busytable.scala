@@ -27,6 +27,7 @@ class BusyTableRenameReq(implicit p:Parameters) extends SSBundle
 
     // 目标寄存器用来置位目的寄存器
     val pdest = UInt(log2Ceil(ssParams.numPregs).W)
+    val pdest_valid = Bool()
 }
 
 class BusyTableWbReq (implicit p:Parameters) extends SSBundle {
@@ -58,7 +59,7 @@ class BusyTable()(implicit p: Parameters) extends SSModule {
     val table = RegInit(0.U(ssParams.numPregs.W))
 
     // allocMask 负责置位
-    val allocMask = io.allocReqs.map { req => Mux(req.valid, UIntToOH(req.bits.pdest), 0.U(log2Ceil(ssParams.numPregs).W)) }.reduce(_ | _)
+    val allocMask = io.allocReqs.map { req => Mux(req.valid && req.bits.pdest_valid, UIntToOH(req.bits.pdest), 0.U(log2Ceil(ssParams.numPregs).W)) }.reduce(_ | _)
 
     // wbMask 负责清零
     val wbMask = ~(io.wbReqs.map {req => Mux(req.valid, UIntToOH(req.bits.pdest), 0.U(log2Ceil(ssParams.numPregs).W))}.reduce(_ | _))
@@ -83,9 +84,10 @@ class BusyTable()(implicit p: Parameters) extends SSModule {
     dontTouch(readBypass2)
     dontTouch(readBypass3)
 
-    val allocBypass1 = VecInit(io.allocReqs.map(x => x.valid && x.bits.pdest === req.bits.prs1))
-    val allocBypass2 = VecInit(io.allocReqs.map(x => x.valid && x.bits.pdest === req.bits.prs2))
-    val allocBypass3 = VecInit(io.allocReqs.map(x => x.valid && x.bits.pdest === req.bits.prs3))
+    // TODO : 在重命名的情况这种应该不可能
+    val allocBypass1 = VecInit(io.allocReqs.map(x => x.valid && x.bits.pdest_valid && x.bits.pdest === req.bits.prs1))
+    val allocBypass2 = VecInit(io.allocReqs.map(x => x.valid && x.bits.pdest_valid && x.bits.pdest === req.bits.prs2))
+    val allocBypass3 = VecInit(io.allocReqs.map(x => x.valid && x.bits.pdest_valid && x.bits.pdest === req.bits.prs3))
 
     dontTouch(allocBypass1)
     dontTouch(allocBypass2)

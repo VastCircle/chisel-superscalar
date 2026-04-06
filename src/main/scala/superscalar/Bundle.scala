@@ -34,9 +34,8 @@ class RedirectBundle(implicit p: Parameters) extends SSBundle {
 
   val flushItself = Bool()
 
-
-
 }
+
 
 object RedirectBundle extends HasCircularQueuePtrHelper {
   def selectOldestRedirect(re: Seq[Valid[RedirectBundle]]): Vec[Bool] = {

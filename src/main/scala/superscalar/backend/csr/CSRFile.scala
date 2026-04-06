@@ -4,48 +4,86 @@ import chisel3._
 import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
-import freechips.rocketchip.rocket.{CSR => RocketCSR, PRV}
+import freechips.rocketchip.rocket.Causes
 import difftest._
 
 /**
  * CSR Address Constants
- * Based on RISC-V Privileged Specification
+ * Mirrors the CSR set implemented by NutShell's CSR mapping.
  */
 object CSRAddr {
-  // Machine-mode CSRs
-  val mstatus    = 0x300.U(12.W)
-  val misa       = 0x301.U(12.W)
-  val medeleg    = 0x302.U(12.W)
-  val mideleg    = 0x303.U(12.W)
-  val mie        = 0x304.U(12.W)
-  val mtvec      = 0x305.U(12.W)
-  val mscratch   = 0x340.U(12.W)
-  val mepc       = 0x341.U(12.W)
-  val mcause     = 0x342.U(12.W)
-  val mtval      = 0x343.U(12.W)
-  val mip        = 0x344.U(12.W)
-
-  val mhartid    = 0xF14.U(12.W)
-  
-  // Supervisor-mode CSRs
+  // Supervisor trap setup / handling
   val sstatus    = 0x100.U(12.W)
   val sie        = 0x104.U(12.W)
   val stvec      = 0x105.U(12.W)
+  val scounteren = 0x106.U(12.W)
   val sscratch   = 0x140.U(12.W)
   val sepc       = 0x141.U(12.W)
   val scause     = 0x142.U(12.W)
   val stval      = 0x143.U(12.W)
   val sip        = 0x144.U(12.W)
   val satp       = 0x180.U(12.W)
+
+  // Machine information
+  val mvendorid  = 0xF11.U(12.W)
+  val marchid    = 0xF12.U(12.W)
+  val mimpid     = 0xF13.U(12.W)
+  val mhartid    = 0xF14.U(12.W)
+
+  // Machine trap setup / handling
+  val mstatus    = 0x300.U(12.W)
+  val misa       = 0x301.U(12.W)
+  val medeleg    = 0x302.U(12.W)
+  val mideleg    = 0x303.U(12.W)
+  val mie        = 0x304.U(12.W)
+  val mtvec      = 0x305.U(12.W)
+  val mcounteren = 0x306.U(12.W)
+  val mscratch   = 0x340.U(12.W)
+  val mepc       = 0x341.U(12.W)
+  val mcause     = 0x342.U(12.W)
+  val mtval      = 0x343.U(12.W)
+  val mip        = 0x344.U(12.W)
+
+  // PMP
+  val pmpcfg0    = 0x3A0.U(12.W)
+  val pmpcfg1    = 0x3A1.U(12.W)
+  val pmpcfg2    = 0x3A2.U(12.W)
+  val pmpcfg3    = 0x3A3.U(12.W)
+  val pmpaddr0   = 0x3B0.U(12.W)
+  val pmpaddr1   = 0x3B1.U(12.W)
+  val pmpaddr2   = 0x3B2.U(12.W)
+  val pmpaddr3   = 0x3B3.U(12.W)
+
+  // Performance counters
+  val perfCounterBase  = 0xB00.U(12.W)
+  val perfCounterLast  = 0xB7F.U(12.W)
+  val perfCounterCount = 0x80
+  val mcycle           = 0xB00.U(12.W)
+  val minstret         = 0xB02.U(12.W)
+
+  private val implemented = Seq(
+    sstatus, sie, stvec, scounteren, sscratch, sepc, scause, stval, sip, satp,
+    mvendorid, marchid, mimpid, mhartid,
+    mstatus, misa, medeleg, mideleg, mie, mtvec, mcounteren, mscratch, mepc, mcause, mtval, mip,
+    pmpcfg0, pmpcfg1, pmpcfg2, pmpcfg3, pmpaddr0, pmpaddr1, pmpaddr2, pmpaddr3
+  )
+
+  def isPerfCounter(addr: UInt): Bool =
+    addr >= perfCounterBase && addr <= perfCounterLast
+
+  def perfCounterIdx(addr: UInt): UInt = addr(log2Ceil(perfCounterCount) - 1, 0)
+
+  def isImplemented(addr: UInt): Bool =
+    implemented.map(_ === addr).reduce(_ || _) || isPerfCounter(addr)
 }
 
 /**
  * Privilege Mode Constants
  */
 object PrivMode {
-  val U = 0.U(2.W)  // User mode
-  val S = 1.U(2.W)  // Supervisor mode
-  val M = 3.U(2.W)  // Machine mode
+  val U = 0.U(2.W)
+  val S = 1.U(2.W)
+  val M = 3.U(2.W)
 }
 
 /**
@@ -70,343 +108,383 @@ class TrapIO(implicit p: Parameters) extends SSBundle {
   val cause = UInt(ssParams.xlen.W)
   val trapPC = UInt(ssParams.vaddrBitsExtended.W)
   val trapInst = UInt(32.W)
+  val trapValue = UInt(ssParams.xlen.W)
 }
 
 /**
  * CSR File Module
- * Implements RISC-V Control and Status Registers
+ * Implements the CSR subset currently exposed by NutShell.
  */
-
 class CSRFile(implicit p: Parameters) extends SSModule {
+  require(ssParams.xlen == 64, "CSRFile currently assumes RV64 CSR encodings")
+
   val io = IO(new Bundle {
-    // Read ports (multiple read ports for parallel access)
-    val read = Vec(1, new CSRReadIO)
-    
-    // Write port (single write port for commit stage)
+    val read = Vec(2, new CSRReadIO)
     val write = Flipped(Valid(new CSRWriteIO))
-    
-    // Trap handling
+
     val trap = Input(Valid(new TrapIO))
-    val trapReturn = Input(Bool())  // mret/sret instruction
-    val trapReturnMode = Input(UInt(2.W))  // Which mode to return to
-    
-    // Current privilege mode output
+    val trapReturn = Input(Bool())
+    val trapReturnMode = Input(UInt(2.W))
+
     val privMode = Output(UInt(2.W))
-    
-    // Difftest export
+    val trapTarget = Output(UInt(ssParams.vaddrBitsExtended.W))
+    val trapReturnTarget = Output(UInt(ssParams.vaddrBitsExtended.W))
+
     val difftest = Output(new DiffCSRState)
-    
-    // Commit signal to trigger CSR state export
-    val commitValid = Input(Bool())
+
+    // Number of instructions committed in this cycle, used by minstret.
+    val commitCount = Input(UInt(log2Ceil(ssParams.commitWidth + 1).W))
   })
-  
-  // ========== Machine-mode CSRs ==========
-  
-  // mstatus - Machine Status Register
-  // Simplified implementation with key fields
-  val reg_mstatus = RegInit(0.U(ssParams.xlen.W))
-  val mstatus_mie  = reg_mstatus(3)   // Machine Interrupt Enable
-  val mstatus_mpie = reg_mstatus(7)   // Previous MIE
-  val mstatus_mpp  = reg_mstatus(12, 11)  // Previous Privilege Mode
-  val mstatus_sie  = reg_mstatus(1)   // Supervisor Interrupt Enable
-  val mstatus_spie = reg_mstatus(5)   // Previous SIE
-  val mstatus_spp  = reg_mstatus(8)   // Previous Privilege Mode (S-mode)
-  
-  // mtvec - Machine Trap Vector
-  val reg_mtvec = RegInit(0.U(ssParams.xlen.W))
-  
-  // mepc - Machine Exception Program Counter
-  val reg_mepc = RegInit(0.U(ssParams.xlen.W))
-  
-  // mcause - Machine Cause Register
-  val reg_mcause = RegInit(0.U(ssParams.xlen.W))
-  
-  // mtval - Machine Trap Value
-  val reg_mtval = RegInit(0.U(ssParams.xlen.W))
-  
-  // mip - Machine Interrupt Pending
-  val reg_mip = RegInit(0.U(ssParams.xlen.W))
-  
-  // mie - Machine Interrupt Enable
-  val reg_mie = RegInit(0.U(ssParams.xlen.W))
-  
-  // mscratch - Machine Scratch Register
-  val reg_mscratch = RegInit(0.U(ssParams.xlen.W))
-  
-  // mideleg - Machine Interrupt Delegation
-  val reg_mideleg = RegInit(0.U(ssParams.xlen.W))
-  
-  // medeleg - Machine Exception Delegation
-  val reg_medeleg = RegInit(0.U(ssParams.xlen.W))
-  
-  // ========== Supervisor-mode CSRs ==========
-  
-  // stvec - Supervisor Trap Vector
-  val reg_stvec = RegInit(0.U(ssParams.xlen.W))
-  
-  // sepc - Supervisor Exception Program Counter
-  val reg_sepc = RegInit(0.U(ssParams.xlen.W))
-  
-  // scause - Supervisor Cause Register
-  val reg_scause = RegInit(0.U(ssParams.xlen.W))
-  
-  // stval - Supervisor Trap Value
-  val reg_stval = RegInit(0.U(ssParams.xlen.W))
-  
-  // sscratch - Supervisor Scratch Register
-  val reg_sscratch = RegInit(0.U(ssParams.xlen.W))
-  
-  // satp - Supervisor Address Translation and Protection
-  val reg_satp = RegInit(0.U(ssParams.xlen.W))
 
-  val reg_mhartid = RegInit(ssParams.id.U(ssParams.xlen.W))  // 这个应该和coreid相关
-  
-  // ========== Privilege Mode ==========
-  val reg_privMode = RegInit(PrivMode.M)  // Start in Machine mode
+  private val xlen = ssParams.xlen
+  private val sstatusWriteMask = "h00000000000c6122".U(xlen.W)
+  private val sstatusReadMask = "h80000003000de122".U(xlen.W)
+  private val mstatusWriteMask = "h00000000007e7faa".U(xlen.W)
+  private val midelegWriteMask = "h222".U(xlen.W)
+  private val medelegWriteMask = "hbbff".U(xlen.W)
+  private val supervisorInterruptMask = "h222".U(xlen.W)
+  private val mipWriteMask = "h77f".U(xlen.W)
+  private val pmpaddrWriteMask = "h3fffffff".U(xlen.W)
+  private val satpModeBare = 0.U(4.W)
+  private val satpModeSv39 = 8.U(4.W)
+
+  private def maskWrite(oldData: UInt, newData: UInt, mask: UInt): UInt =
+    (newData & mask) | (oldData & ~mask)
+
+  private def updateSdFromFs(value: UInt): UInt =
+    Cat(value(14, 13) === "b11".U, value(xlen - 2, 0))
+
+  private def overwriteBits(oldData: UInt, hi: Int, lo: Int, value: UInt): UInt = {
+    val mask = (((BigInt(1) << (hi - lo + 1)) - 1) << lo).U(xlen.W)
+    (oldData & ~mask) | ((value << lo) & mask)
+  }
+
+  private def overwriteBit(oldData: UInt, idx: Int, value: Bool): UInt =
+    overwriteBits(oldData, idx, idx, value.asUInt)
+
+  // ========== Machine / supervisor CSR storage ==========
+  val reg_mvendorid = RegInit(0.U(xlen.W))
+  val reg_marchid = RegInit(0.U(xlen.W))
+  val reg_mimpid = RegInit(0.U(xlen.W))
+  val reg_mhartid = RegInit(ssParams.id.U(xlen.W))
+
+  val reg_mstatus = RegInit("ha00001800".U(xlen.W))
+  val reg_misa = RegInit("h8000000000141105".U(xlen.W))
+  val reg_medeleg = RegInit(0.U(xlen.W))
+  val reg_mideleg = RegInit(0.U(xlen.W))
+  val reg_mie = RegInit(0.U(xlen.W))
+  val reg_mtvec = RegInit(0.U(xlen.W))
+  val reg_mcounteren = RegInit(0.U(xlen.W))
+  val reg_mscratch = RegInit(0.U(xlen.W))
+  val reg_mepc = RegInit(0.U(xlen.W))
+  val reg_mcause = RegInit(0.U(xlen.W))
+  val reg_mtval = RegInit(0.U(xlen.W))
+  val reg_mip = RegInit(0.U(xlen.W))
+
+  val reg_stvec = RegInit(0.U(xlen.W))
+  val reg_scounteren = RegInit(0.U(xlen.W))
+  val reg_sscratch = RegInit(0.U(xlen.W))
+  val reg_sepc = RegInit(0.U(xlen.W))
+  val reg_scause = RegInit(0.U(xlen.W))
+  val reg_stval = RegInit(0.U(xlen.W))
+  val reg_satp = RegInit(0.U(xlen.W))
+
+  val reg_pmpcfg0 = RegInit(0.U(xlen.W))
+  val reg_pmpcfg1 = RegInit(0.U(xlen.W))
+  val reg_pmpcfg2 = RegInit(0.U(xlen.W))
+  val reg_pmpcfg3 = RegInit(0.U(xlen.W))
+  val reg_pmpaddr0 = RegInit(0.U(xlen.W))
+  val reg_pmpaddr1 = RegInit(0.U(xlen.W))
+  val reg_pmpaddr2 = RegInit(0.U(xlen.W))
+  val reg_pmpaddr3 = RegInit(0.U(xlen.W))
+
+  val perfCounters = RegInit(VecInit(Seq.fill(CSRAddr.perfCounterCount)(0.U(xlen.W))))
+  val perfCountersAfterWrite = WireInit(perfCounters)
+  val perfCountersNext = WireInit(perfCountersAfterWrite)
+  perfCountersNext(CSRAddr.perfCounterIdx(CSRAddr.mcycle)) := perfCountersAfterWrite(CSRAddr.perfCounterIdx(CSRAddr.mcycle)) + 1.U
+  perfCountersNext(CSRAddr.perfCounterIdx(CSRAddr.minstret)) := perfCountersAfterWrite(CSRAddr.perfCounterIdx(CSRAddr.minstret)) + io.commitCount
+  perfCounters := perfCountersNext
+
+  // ========== Privilege mode ==========
+  val reg_privMode = RegInit(PrivMode.M)
   io.privMode := reg_privMode
-  
-  // ========== CSR Read Logic ==========
-  for (i <- 0 until 1) {
-    val readData = WireDefault(0.U(ssParams.xlen.W))
-    
-    switch (io.read(i).addr) {
-      // Machine-mode CSRs
-      is (CSRAddr.mstatus)  { readData := reg_mstatus }
-      is (CSRAddr.mtvec)    { readData := reg_mtvec }
-      is (CSRAddr.mepc)     { readData := reg_mepc }
-      is (CSRAddr.mcause)   { readData := reg_mcause }
-      is (CSRAddr.mtval)    { readData := reg_mtval }
-      is (CSRAddr.mip)      { readData := reg_mip }
-      is (CSRAddr.mie)      { readData := reg_mie }
-      is (CSRAddr.mscratch) { readData := reg_mscratch }
-      is (CSRAddr.mideleg)  { readData := reg_mideleg }
-      is (CSRAddr.medeleg)  { readData := reg_medeleg }
-      is (CSRAddr.mhartid)  { readData := reg_mhartid }
 
+  // ========== CSR read path ==========
+  val sieMask = supervisorInterruptMask & reg_mideleg
+  val sipMask = supervisorInterruptMask & reg_mideleg
 
-      // Supervisor-mode CSRs
-      is (CSRAddr.sstatus) {
-        // sstatus is a restricted view of mstatus
-        val sstatus_mask = "h80000003000de162".U(ssParams.xlen.W)
-        readData := reg_mstatus & sstatus_mask
-      }
-      is (CSRAddr.stvec)    { readData := reg_stvec }
-      is (CSRAddr.sepc)     { readData := reg_sepc }
-      is (CSRAddr.scause)   { readData := reg_scause }
-      is (CSRAddr.stval)    { readData := reg_stval }
-      is (CSRAddr.sscratch) { readData := reg_sscratch }
-      is (CSRAddr.satp)     { readData := reg_satp }
-      is (CSRAddr.sip) {
-        // sip is a restricted view of mip
-        val sip_mask = "h222".U(ssParams.xlen.W)
-        readData := reg_mip & sip_mask
-      }
-      is (CSRAddr.sie) {
-        // sie is a restricted view of mie
-        val sie_mask = "h222".U(ssParams.xlen.W)
-        readData := reg_mie & sie_mask
+  for (i <- 0 until io.read.length) {
+    val addr = io.read(i).addr
+    val readData = WireDefault(0.U(xlen.W))
+
+    when (CSRAddr.isPerfCounter(addr)) {
+      readData := perfCounters(CSRAddr.perfCounterIdx(addr))
+    } .otherwise {
+      switch (addr) {
+        is (CSRAddr.sstatus)    { readData := reg_mstatus & sstatusReadMask }
+        is (CSRAddr.sie)        { readData := reg_mie & sieMask }
+        is (CSRAddr.stvec)      { readData := reg_stvec }
+        is (CSRAddr.scounteren) { readData := reg_scounteren }
+        is (CSRAddr.sscratch)   { readData := reg_sscratch }
+        is (CSRAddr.sepc)       { readData := reg_sepc }
+        is (CSRAddr.scause)     { readData := reg_scause }
+        is (CSRAddr.stval)      { readData := reg_stval }
+        is (CSRAddr.sip)        { readData := reg_mip & sipMask }
+        is (CSRAddr.satp)       { readData := reg_satp }
+
+        is (CSRAddr.mvendorid)  { readData := reg_mvendorid }
+        is (CSRAddr.marchid)    { readData := reg_marchid }
+        is (CSRAddr.mimpid)     { readData := reg_mimpid }
+        is (CSRAddr.mhartid)    { readData := reg_mhartid }
+
+        is (CSRAddr.mstatus)    { readData := reg_mstatus }
+        is (CSRAddr.misa)       { readData := reg_misa }
+        is (CSRAddr.medeleg)    { readData := reg_medeleg }
+        is (CSRAddr.mideleg)    { readData := reg_mideleg }
+        is (CSRAddr.mie)        { readData := reg_mie }
+        is (CSRAddr.mtvec)      { readData := reg_mtvec }
+        is (CSRAddr.mcounteren) { readData := reg_mcounteren }
+        is (CSRAddr.mscratch)   { readData := reg_mscratch }
+        is (CSRAddr.mepc)       { readData := reg_mepc }
+        is (CSRAddr.mcause)     { readData := reg_mcause }
+        is (CSRAddr.mtval)      { readData := reg_mtval }
+        is (CSRAddr.mip)        { readData := reg_mip }
+
+        is (CSRAddr.pmpcfg0)    { readData := reg_pmpcfg0 }
+        is (CSRAddr.pmpcfg1)    { readData := reg_pmpcfg1 }
+        is (CSRAddr.pmpcfg2)    { readData := reg_pmpcfg2 }
+        is (CSRAddr.pmpcfg3)    { readData := reg_pmpcfg3 }
+        is (CSRAddr.pmpaddr0)   { readData := reg_pmpaddr0 }
+        is (CSRAddr.pmpaddr1)   { readData := reg_pmpaddr1 }
+        is (CSRAddr.pmpaddr2)   { readData := reg_pmpaddr2 }
+        is (CSRAddr.pmpaddr3)   { readData := reg_pmpaddr3 }
       }
     }
-    
+
     io.read(i).data := readData
   }
-  
-  // ========== CSR Write Logic ==========
-  when (io.write.valid) {
-    val writeAddr = io.write.bits.addr
-    val writeData = io.write.bits.data
-    
-    // Check privilege level for access control
-    val csrPriv = writeAddr(9, 8)  // Privilege level encoded in CSR address
-    val hasAccess = reg_privMode >= csrPriv
-    
-    when (hasAccess) {
+
+  // ========== CSR write path ==========
+  val writeAddr = io.write.bits.addr
+  val writeData = io.write.bits.data
+  val writePerfCounter = CSRAddr.isPerfCounter(writeAddr)
+  val writeHasAccess = reg_privMode >= writeAddr(9, 8)
+  val writeSatpLegalMode = writeData(63, 60) === satpModeBare || writeData(63, 60) === satpModeSv39
+
+  when (io.write.valid && writeHasAccess && !io.trap.valid && !io.trapReturn) {
+    when (writePerfCounter) {
+      perfCountersAfterWrite(CSRAddr.perfCounterIdx(writeAddr)) := writeData
+    } .otherwise {
       switch (writeAddr) {
-        // Machine-mode CSRs
-        is (CSRAddr.mstatus) {
-          // Only write legal fields of mstatus
-          val mstatus_mask = "h807ff9bb".U(ssParams.xlen.W)
-          reg_mstatus := (writeData & mstatus_mask) | (reg_mstatus & ~mstatus_mask)
-        }
-        is (CSRAddr.mtvec)    { reg_mtvec := writeData }
-        is (CSRAddr.mepc)     { reg_mepc := writeData & ~1.U(ssParams.xlen.W) }  // Clear bit 0
-        is (CSRAddr.mcause)   { reg_mcause := writeData }
-        is (CSRAddr.mtval)    { reg_mtval := writeData }
-        is (CSRAddr.mip)      { reg_mip := writeData }
-        is (CSRAddr.mie)      { reg_mie := writeData }
-        is (CSRAddr.mscratch) { reg_mscratch := writeData }
-        is (CSRAddr.mideleg)  { reg_mideleg := writeData }
-        is (CSRAddr.medeleg)  { reg_medeleg := writeData }
-        
-        // Supervisor-mode CSRs
         is (CSRAddr.sstatus) {
-          // sstatus writes affect mstatus
-          val sstatus_mask = "h80000003000de162".U(ssParams.xlen.W)
-          reg_mstatus := (writeData & sstatus_mask) | (reg_mstatus & ~sstatus_mask)
-        }
-        is (CSRAddr.stvec)    { reg_stvec := writeData }
-        is (CSRAddr.sepc)     { reg_sepc := writeData & ~1.U(ssParams.xlen.W) }  // Clear bit 0
-        is (CSRAddr.scause)   { reg_scause := writeData }
-        is (CSRAddr.stval)    { reg_stval := writeData }
-        is (CSRAddr.sscratch) { reg_sscratch := writeData }
-        is (CSRAddr.satp)     { reg_satp := writeData }
-        is (CSRAddr.sip) {
-          // sip writes affect mip
-          val sip_mask = "h222".U(ssParams.xlen.W)
-          reg_mip := (writeData & sip_mask) | (reg_mip & ~sip_mask)
+          reg_mstatus := updateSdFromFs(maskWrite(reg_mstatus, writeData, sstatusWriteMask))
         }
         is (CSRAddr.sie) {
-          // sie writes affect mie
-          val sie_mask = "h222".U(ssParams.xlen.W)
-          reg_mie := (writeData & sie_mask) | (reg_mie & ~sie_mask)
+          reg_mie := maskWrite(reg_mie, writeData, sieMask)
+        }
+        is (CSRAddr.stvec) {
+          reg_stvec := writeData
+        }
+        is (CSRAddr.scounteren) {
+          reg_scounteren := writeData
+        }
+        is (CSRAddr.sscratch) {
+          reg_sscratch := writeData
+        }
+        is (CSRAddr.sepc) {
+          reg_sepc := writeData
+        }
+        is (CSRAddr.scause) {
+          reg_scause := writeData
+        }
+        is (CSRAddr.stval) {
+          reg_stval := writeData
+        }
+        is (CSRAddr.sip) {
+          reg_mip := maskWrite(reg_mip, writeData, sipMask)
+        }
+        is (CSRAddr.satp) {
+          when (writeSatpLegalMode) {
+            reg_satp := writeData
+          }
+        }
+
+        is (CSRAddr.mstatus) {
+          reg_mstatus := updateSdFromFs(maskWrite(reg_mstatus, writeData, mstatusWriteMask))
+        }
+        is (CSRAddr.medeleg) {
+          reg_medeleg := maskWrite(reg_medeleg, writeData, medelegWriteMask)
+        }
+        is (CSRAddr.mideleg) {
+          reg_mideleg := maskWrite(reg_mideleg, writeData, midelegWriteMask)
+        }
+        is (CSRAddr.mie) {
+          reg_mie := writeData
+        }
+        is (CSRAddr.mtvec) {
+          reg_mtvec := writeData
+        }
+        is (CSRAddr.mcounteren) {
+          reg_mcounteren := writeData
+        }
+        is (CSRAddr.mscratch) {
+          reg_mscratch := writeData
+        }
+        is (CSRAddr.mepc) {
+          reg_mepc := writeData
+        }
+        is (CSRAddr.mcause) {
+          reg_mcause := writeData
+        }
+        is (CSRAddr.mtval) {
+          reg_mtval := writeData
+        }
+        is (CSRAddr.mip) {
+          reg_mip := maskWrite(reg_mip, writeData, mipWriteMask)
+        }
+
+        is (CSRAddr.pmpcfg0) {
+          reg_pmpcfg0 := writeData
+        }
+        is (CSRAddr.pmpcfg1) {
+          reg_pmpcfg1 := writeData
+        }
+        is (CSRAddr.pmpcfg2) {
+          reg_pmpcfg2 := writeData
+        }
+        is (CSRAddr.pmpcfg3) {
+          reg_pmpcfg3 := writeData
+        }
+        is (CSRAddr.pmpaddr0) {
+          reg_pmpaddr0 := maskWrite(reg_pmpaddr0, writeData, pmpaddrWriteMask)
+        }
+        is (CSRAddr.pmpaddr1) {
+          reg_pmpaddr1 := maskWrite(reg_pmpaddr1, writeData, pmpaddrWriteMask)
+        }
+        is (CSRAddr.pmpaddr2) {
+          reg_pmpaddr2 := maskWrite(reg_pmpaddr2, writeData, pmpaddrWriteMask)
+        }
+        is (CSRAddr.pmpaddr3) {
+          reg_pmpaddr3 := maskWrite(reg_pmpaddr3, writeData, pmpaddrWriteMask)
         }
       }
     }
   }
-  
-  // ========== Exception/Interrupt Handling ==========
+
+  // ========== Trap handling ==========
+  val trapCause = io.trap.bits.cause
+  val trapCauseIdx = trapCause(log2Ceil(xlen) - 1, 0)
+  val trapDelegatedToS = reg_privMode < PrivMode.M && (
+    (io.trap.bits.interrupt && reg_mideleg(trapCauseIdx)) ||
+    (!io.trap.bits.interrupt && reg_medeleg(trapCauseIdx))
+  )
+  val trapValue = WireDefault(0.U(xlen.W))
+  when (!io.trap.bits.interrupt) {
+    trapValue := MuxLookup(trapCause, 0.U(xlen.W))(Seq(
+      Causes.misaligned_fetch.U(xlen.W)    -> io.trap.bits.trapPC,
+      Causes.fetch_access.U(xlen.W)        -> io.trap.bits.trapPC,
+      Causes.illegal_instruction.U(xlen.W) -> io.trap.bits.trapInst,
+      Causes.breakpoint.U(xlen.W)          -> io.trap.bits.trapPC,
+      Causes.misaligned_load.U(xlen.W)     -> io.trap.bits.trapValue,
+      Causes.load_access.U(xlen.W)         -> io.trap.bits.trapValue,
+      Causes.misaligned_store.U(xlen.W)    -> io.trap.bits.trapValue,
+      Causes.store_access.U(xlen.W)        -> io.trap.bits.trapValue,
+      Causes.fetch_page_fault.U(xlen.W)    -> io.trap.bits.trapPC,
+      Causes.load_page_fault.U(xlen.W)     -> io.trap.bits.trapValue,
+      Causes.store_page_fault.U(xlen.W)    -> io.trap.bits.trapValue
+    ))
+  }
+
+  io.trapTarget := Mux(trapDelegatedToS, reg_stvec, reg_mtvec)(ssParams.vaddrBitsExtended - 1, 0)
+  io.trapReturnTarget := Mux(io.trapReturnMode === PrivMode.S, reg_sepc, reg_mepc)(ssParams.vaddrBitsExtended - 1, 0)
+
   when (io.trap.valid) {
-    val isInterrupt = io.trap.bits.interrupt
     val cause = io.trap.bits.cause
-    val trapPC = io.trap.bits.trapPC
-    
-    // Determine if trap should be delegated to S-mode
-    val delegateToS = reg_privMode <= PrivMode.S && (
-      (isInterrupt && reg_mideleg(cause(3, 0))) ||
-      (!isInterrupt && reg_medeleg(cause(3, 0)))
-    )
-    
-    when (delegateToS) {
-      // Trap to S-mode
-      // Set interrupt bit (bit 63) and cause code
-      val interruptBit = Mux(isInterrupt, 1.U(1.W), 0.U(1.W))
-      reg_scause := Cat(interruptBit, cause(62, 0))
-      reg_sepc := trapPC
-      reg_stval := io.trap.bits.trapPC  // Simplified: use PC as trap value
-      
-      // Update sstatus (via mstatus)
-      val new_mstatus = WireDefault(reg_mstatus)
-      new_mstatus := Cat(
-        reg_mstatus(ssParams.xlen - 1, 9),
-        reg_privMode(0),  // SPP = current privilege mode
-        reg_mstatus(7, 6),
-        mstatus_sie,      // SPIE = current SIE
-        reg_mstatus(4, 2),
-        0.U(1.W),         // SIE = 0 (disable interrupts)
-        reg_mstatus(0)
+    val interruptBit = io.trap.bits.interrupt.asUInt
+
+    when (trapDelegatedToS) {
+      reg_scause := Cat(interruptBit, cause(xlen - 2, 0))
+      reg_sepc := io.trap.bits.trapPC
+      reg_stval := trapValue
+
+      reg_mstatus := overwriteBit(
+        overwriteBit(
+          overwriteBit(reg_mstatus, 8, reg_privMode(0)),
+          5,
+          reg_mstatus(1).asBool
+        ),
+        1,
+        false.B
       )
-      reg_mstatus := new_mstatus
-      
-      // Update privilege mode
       reg_privMode := PrivMode.S
     } .otherwise {
-      // Trap to M-mode
-      // Set interrupt bit (bit 63) and cause code
-      val interruptBit = Mux(isInterrupt, 1.U(1.W), 0.U(1.W))
-      reg_mcause := Cat(interruptBit, cause(62, 0))
-      reg_mepc := trapPC
-      reg_mtval := io.trap.bits.trapPC  // Simplified: use PC as trap value
-      
-      // Update mstatus
-      val new_mstatus = WireDefault(reg_mstatus)
-      new_mstatus := Cat(
-        reg_mstatus(ssParams.xlen - 1, 13),
-        reg_privMode,     // MPP = current privilege mode
-        reg_mstatus(10, 8),
-        mstatus_mie,      // MPIE = current MIE
-        reg_mstatus(6, 4),
-        0.U(1.W),         // MIE = 0 (disable interrupts)
-        reg_mstatus(2, 0)
+      reg_mcause := Cat(interruptBit, cause(xlen - 2, 0))
+      reg_mepc := io.trap.bits.trapPC
+      // reg_mtval := trapValue
+      reg_mtval := 0.U // TODO :对齐一下nutshell的nemu
+
+      reg_mstatus := overwriteBit(
+        overwriteBit(
+          overwriteBits(reg_mstatus, 12, 11, reg_privMode),
+          7,
+          reg_mstatus(3).asBool
+        ),
+        3,
+        false.B
       )
-      reg_mstatus := new_mstatus
-      
-      // Update privilege mode
       reg_privMode := PrivMode.M
     }
-  }
-  
-  // ========== Trap Return Handling (mret/sret) ==========
-  when (io.trapReturn) {
+  } .elsewhen (io.trapReturn) {
     when (io.trapReturnMode === PrivMode.M) {
-      // mret: return from M-mode trap
-      val new_mstatus = WireDefault(reg_mstatus)
-      new_mstatus := Cat(
-        reg_mstatus(ssParams.xlen - 1, 13),
-        PrivMode.U,       // MPP = U (least privilege)
-        reg_mstatus(10, 8),
-        1.U(1.W),         // MPIE = 1
-        reg_mstatus(6, 4),
-        mstatus_mpie,     // MIE = MPIE
-        reg_mstatus(2, 0)
+      reg_mstatus := overwriteBit(
+        overwriteBit(
+          overwriteBits(reg_mstatus, 12, 11, PrivMode.U),
+          7,
+          true.B
+        ),
+        3,
+        reg_mstatus(7).asBool
       )
-      reg_mstatus := new_mstatus
-      
-      // Return to previous privilege mode
-      reg_privMode := mstatus_mpp
+      reg_privMode := reg_mstatus(12, 11)
     } .elsewhen (io.trapReturnMode === PrivMode.S) {
-      // sret: return from S-mode trap
-      val new_mstatus = WireDefault(reg_mstatus)
-      new_mstatus := Cat(
-        reg_mstatus(ssParams.xlen - 1, 9),
-        0.U(1.W),         // SPP = U
-        reg_mstatus(7, 6),
-        1.U(1.W),         // SPIE = 1
-        reg_mstatus(4, 2),
-        mstatus_spie,     // SIE = SPIE
-        reg_mstatus(0)
+      reg_mstatus := overwriteBit(
+        overwriteBit(
+          overwriteBit(reg_mstatus, 8, false.B),
+          5,
+          true.B
+        ),
+        1,
+        reg_mstatus(5).asBool
       )
-      reg_mstatus := new_mstatus
-      
-      // Return to previous privilege mode (U or S)
-      reg_privMode := Mux(mstatus_spp, PrivMode.S, PrivMode.U)
+      reg_privMode := Mux(reg_mstatus(8).asBool, PrivMode.S, PrivMode.U)
     }
   }
-  
-  // ========== Difftest CSR State Export ==========
-  // Export CSR state when any instruction commits
-  val diffCSRState = DifftestModule(new DiffCSRState, delay = 1, dontCare = false)
-  
-  // Always connect CSR state to difftest probe
-  // The probe will only be sampled when commit occurs
-  diffCSRState.privilegeMode := reg_privMode
-  diffCSRState.mstatus := reg_mstatus
-  diffCSRState.sstatus := reg_mstatus & "h80000003000de162".U(ssParams.xlen.W)
-  diffCSRState.mepc := reg_mepc
-  diffCSRState.sepc := reg_sepc
-  diffCSRState.mtval := reg_mtval
-  diffCSRState.stval := reg_stval
-  diffCSRState.mtvec := reg_mtvec
-  diffCSRState.stvec := reg_stvec
-  diffCSRState.mcause := reg_mcause
-  diffCSRState.scause := reg_scause
-  diffCSRState.satp := reg_satp
-  diffCSRState.mip := reg_mip
-  diffCSRState.mie := reg_mie
-  diffCSRState.mscratch := reg_mscratch
-  diffCSRState.sscratch := reg_sscratch
-  diffCSRState.mideleg := reg_mideleg
-  diffCSRState.medeleg := reg_medeleg
-  diffCSRState.coreid := 0.U  // Single core for now
-  
-  // Also export to io.difftest for external access
-  io.difftest.privilegeMode := reg_privMode
-  io.difftest.mstatus := reg_mstatus
-  io.difftest.sstatus := reg_mstatus & "h80000003000de162".U(ssParams.xlen.W)
-  io.difftest.mepc := reg_mepc
-  io.difftest.sepc := reg_sepc
-  io.difftest.mtval := reg_mtval
-  io.difftest.stval := reg_stval
-  io.difftest.mtvec := reg_mtvec
-  io.difftest.stvec := reg_stvec
-  io.difftest.mcause := reg_mcause
-  io.difftest.scause := reg_scause
-  io.difftest.satp := reg_satp
-  io.difftest.mip := reg_mip
-  io.difftest.mie := reg_mie
-  io.difftest.mscratch := reg_mscratch
-  io.difftest.sscratch := reg_sscratch
-  io.difftest.mideleg := reg_mideleg
-  io.difftest.medeleg := reg_medeleg
-  io.difftest.coreid := 0.U  // Single core for now
-}
 
+  // ========== Difftest export ==========
+  val diffCSRState = DifftestModule(new DiffCSRState, delay = 1, dontCare = false)
+
+  private def connectDiffState(state: DiffCSRState): Unit = {
+    state.coreid := 0.U
+    state.privilegeMode := reg_privMode
+    state.mstatus := reg_mstatus
+    state.sstatus := reg_mstatus & sstatusReadMask
+    state.mepc := reg_mepc
+    state.sepc := reg_sepc
+    state.mtval := reg_mtval
+    state.stval := reg_stval
+    state.mtvec := reg_mtvec
+    state.stvec := reg_stvec
+    state.mcause := reg_mcause
+    state.scause := reg_scause
+    state.satp := reg_satp
+    state.mip := reg_mip
+    state.mie := reg_mie
+    state.mscratch := reg_mscratch
+    state.sscratch := reg_sscratch
+    state.mideleg := reg_mideleg
+    state.medeleg := reg_medeleg
+  }
+
+  connectDiffState(diffCSRState)
+  connectDiffState(io.difftest)
+}

@@ -201,9 +201,12 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
     }.tail
 
 
+    val archTableAfterCommit = WireDefault(arch_table)
+
     io.commit_req.foreach { req =>
       when(req.valid && req.bits.rfWen && !req.bits.is_walk && req.bits.ldst =/= 0.U) {
         arch_table(req.bits.ldst) := req.bits.pdst
+        archTableAfterCommit(req.bits.ldst) := req.bits.pdst
       }
     }
 
@@ -278,8 +281,8 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
         // deqPtr := deqPtr + matchedSnapshotIdx
         enqPtr := deqPtr + matchedSnapshotIdx + 1.U
       }.otherwise{
-        map_table := arch_table
-        // enqPtr := deqPtr + 1.U
+        map_table := archTableAfterCommit
+        enqPtr := deqPtr
       }
 
     io.snapshot_resp.valid := hasMatch
