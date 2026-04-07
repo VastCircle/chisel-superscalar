@@ -367,13 +367,14 @@ class Rename(implicit p: Parameters) extends SSModule {
       }
 
 
-      out_uop.bits.prs1 :=  prs1_bypass
-      out_uop.bits.prs2 :=  prs2_bypass
-      out_uop.bits.prs3 :=  prs3_bypass
+      out_uop.bits.prs1 :=  Mux(uop.lrs1 === 0.U, 0.U, prs1_bypass)
+      out_uop.bits.prs2 :=  Mux(uop.lrs2 === 0.U, 0.U, prs2_bypass)
+      out_uop.bits.prs3 :=  Mux(uop.lrs3 === 0.U, 0.U, prs3_bypass)
 
       // 更新目标寄存器的物理寄存器
-      out_uop.bits.pdst := t1_freeListResp(index).pdst
+      out_uop.bits.pdst := Mux(uop.ldst === 0.U, 0.U, t1_freeListResp(index).pdst)
       out_uop.bits.old_pdst := old_dest_bypass
+
 
       // 更新源操作数的就绪状态
       out_uop.bits.prs1_ready := busyTable.io.ready_resps(index).prs1_ready || uop.lrs1_rtype =/= RT_FIX

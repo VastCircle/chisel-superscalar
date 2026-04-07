@@ -6,7 +6,7 @@ import chisel3.util._
 class BoothMul3Stage(val width: Int = 64) extends Module {
   val proW  = 2 * width
   val groups = (width + 2) / 2 // 64位 radix-4 需要 33 组
-  val ppW = width + 1          // 基础部分积有效位宽 = 65 bits
+  val ppW = width + 2          // 保留独立符号位，避免无符号高位部分积被误判为负数
 
   val io = IO(new Bundle {
     val a         = Input(UInt(width.W))
@@ -39,9 +39,9 @@ class BoothMul3Stage(val width: Int = 64) extends Module {
     val y2 = yAt(2 * i + 1)
     val code = Cat(y2, y1, y0)
 
-    // 仅扩展 1 位符号位，得到 65 位的操作数
-    val aSignBit = Mux(io.a_signed, io.a(width - 1), 0.U(1.W))
-    val plus1U = Cat(aSignBit, io.a) 
+    // 扩展 2 位符号位，保证 +2A 在无符号场景下仍有独立的符号位
+    val aSignBits = Fill(2, Mux(io.a_signed, io.a(width - 1), false.B))
+    val plus1U = Cat(aSignBits, io.a) 
     
     // 乘 2：65 位数据左移 1 位，截断溢出位
     val plus2U = (plus1U << 1.U)(ppW - 1, 0)

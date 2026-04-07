@@ -178,6 +178,10 @@ class SRT16Divider(val width: Int = 64) extends Module {
   val absB = Mux(inSB, (~inDivisor) + 1.U, inDivisor)
   val lzCount = PriorityEncoder(Reverse(absB))
 
+  def applySign(value: UInt, negative: Bool): UInt = {
+    Mux(negative, (~value) + 1.U, value)
+  }
+
   when(io.flush) {
     state := sIdle
   }.otherwise {
@@ -189,18 +193,27 @@ class SRT16Divider(val width: Int = 64) extends Module {
           val isOvf  = inIsSigned && (dividend === (1.U << (width-1))) && (inDivisor.andR)
 
           val sA = inIsSigned && dividend(width-1)
+          val qNeg = sA ^ inSB
           
-          signQ := sA ^ inSB
+          signQ := qNeg
           signR := sA
           divByZero := isZero
           overflow  := isOvf
 
           val aAbs = Mux(sA, (~dividend) + 1.U, dividend)
+          val largeDivisor = absB(width-1)
+          val largeQuotient = aAbs >= absB
+          val largeQuotientMag = Mux(largeQuotient, 1.U(width.W), 0.U(width.W))
+          val largeRemainderMag = Mux(largeQuotient, aAbs - absB, aAbs)
 
           when(isZero || isOvf) {
             // 将原被除数绝对值暂存，供异常时恢复原符号使用
             prSum := aAbs
             state := sDone 
+          }.elsewhen(largeDivisor) {
+            finalQuotient  := applySign(largeQuotientMag, qNeg)
+            finalRemainder := applySign(largeRemainderMag, sA)
+            state := sDone
           }.otherwise {
             // 保存操作数并进入规范化阶段
             prSum := aAbs

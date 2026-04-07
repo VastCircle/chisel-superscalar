@@ -21,6 +21,10 @@ class BruUnit(implicit p: Parameters) extends SSModule
 {
   val io = IO(new ExuIO)
 
+  def Sext (x: UInt, length: Int): UInt = {
+    if (x.getWidth == length) return x
+    else return Cat(Fill(length-x.getWidth, x(x.getWidth-1)), x)
+  }
 
   val fu_type = WireInit(0.U.asTypeOf(io.fu_type))
 
@@ -39,15 +43,20 @@ class BruUnit(implicit p: Parameters) extends SSModule
   val alu = Module(new ALU())
   
   // ========== 操作数选择 ==========
+// 1. 对 PC 进行有符号扩展（防止高位虚拟地址如 0xffff... 被补 0 破坏）
+  val pc_ext = Wire(SInt(ssParams.xlen.W))
+  pc_ext := uop.pc.asSInt
+
   val op1_data = MuxLookup(uop.op1_sel, 0.U)(Seq(
     OP1_RS1  -> rs1_data,
-    OP1_PC   -> uop.pc,
+    OP1_PC   -> pc_ext.asUInt,
     OP1_ZERO -> 0.U
   ))
   
+
   val op2_data = MuxLookup(uop.op2_sel, 0.U)(Seq(
     OP2_RS2  -> rs2_data,
-    OP2_IMM  -> imm,
+    OP2_IMM  -> Sext(imm, ssParams.xlen),
     OP2_NEXT -> 4.U, // 对于jalr 和 jal 来说
     OP2_ZERO -> 0.U
   ))

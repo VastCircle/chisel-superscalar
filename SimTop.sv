@@ -18012,18 +18012,34 @@ module Rename(	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7
   reg  [6:0]  t1_freeListResp_reg_r_pdst;	// Utility/src/main/scala/utility/Hold.scala:67:31
   wire [6:0]  t1_freeListResp_reg_0_pdst =
     t1_fires_0 ? _freeList_io_resp_0_pdst : t1_freeListResp_reg_r_pdst;	// Utility/src/main/scala/utility/Hold.scala:67:{8,31}, src/main/scala/superscalar/backend/rename/Rename.scala:125:37, :136:26
-  wire [6:0]  prs1_bypass =
-    t1_reqs_1_lrs1 == t1_reqs_0_ldst & _old_dest_bypass_T_1
-      ? t1_freeListResp_reg_0_pdst
-      : t1_mapReadResp_1_r_prs1;	// Utility/src/main/scala/utility/Hold.scala:67:8, src/main/scala/superscalar/backend/rename/Rename.scala:189:16, :256:71, :275:25, :355:{12,22,42}
-  wire [6:0]  prs2_bypass =
-    t1_reqs_1_lrs2 == t1_reqs_0_ldst & _old_dest_bypass_T_1
-      ? t1_freeListResp_reg_0_pdst
-      : t1_mapReadResp_1_r_prs2;	// Utility/src/main/scala/utility/Hold.scala:67:8, src/main/scala/superscalar/backend/rename/Rename.scala:189:16, :256:71, :275:25, :359:{12,22,42}
-  wire [6:0]  prs3_bypass =
-    t1_reqs_1_lrs3 == t1_reqs_0_ldst & _old_dest_bypass_T_1
-      ? t1_freeListResp_reg_0_pdst
-      : t1_mapReadResp_1_r_prs3;	// Utility/src/main/scala/utility/Hold.scala:67:8, src/main/scala/superscalar/backend/rename/Rename.scala:189:16, :256:71, :275:25, :362:{12,22,42}
+  wire [6:0]  io_toDispatch_0_bits_prs1_0 =
+    t1_reqs_0_lrs1 == 5'h0 ? 7'h0 : t1_mapReadResp_0_r_prs1;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :189:16, :275:25, :370:{32,42}
+  wire [6:0]  io_toDispatch_0_bits_prs2_0 =
+    t1_reqs_0_lrs2 == 5'h0 ? 7'h0 : t1_mapReadResp_0_r_prs2;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :189:16, :275:25, :370:32, :371:{32,42}
+  wire [6:0]  io_toDispatch_0_bits_prs3_0 =
+    t1_reqs_0_lrs3 == 5'h0 ? 7'h0 : t1_mapReadResp_0_r_prs3;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :189:16, :275:25, :370:32, :372:{32,42}
+  wire [6:0]  io_toDispatch_0_bits_pdst_0 =
+    t1_reqs_0_ldst == 5'h0 ? 7'h0 : _freeList_io_resp_0_pdst;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :136:26, :189:16, :370:32, :375:{31,41}
+  wire [6:0]  io_toDispatch_1_bits_prs1_0 =
+    t1_reqs_1_lrs1 == 5'h0
+      ? 7'h0
+      : t1_reqs_1_lrs1 == t1_reqs_0_ldst & _old_dest_bypass_T_1
+          ? t1_freeListResp_reg_0_pdst
+          : t1_mapReadResp_1_r_prs1;	// Utility/src/main/scala/utility/Hold.scala:67:8, src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :189:16, :256:71, :275:25, :355:{12,22,42}, :370:{32,42}
+  wire [6:0]  io_toDispatch_1_bits_prs2_0 =
+    t1_reqs_1_lrs2 == 5'h0
+      ? 7'h0
+      : t1_reqs_1_lrs2 == t1_reqs_0_ldst & _old_dest_bypass_T_1
+          ? t1_freeListResp_reg_0_pdst
+          : t1_mapReadResp_1_r_prs2;	// Utility/src/main/scala/utility/Hold.scala:67:8, src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :189:16, :256:71, :275:25, :359:{12,22,42}, :370:32, :371:{32,42}
+  wire [6:0]  io_toDispatch_1_bits_prs3_0 =
+    t1_reqs_1_lrs3 == 5'h0
+      ? 7'h0
+      : t1_reqs_1_lrs3 == t1_reqs_0_ldst & _old_dest_bypass_T_1
+          ? t1_freeListResp_reg_0_pdst
+          : t1_mapReadResp_1_r_prs3;	// Utility/src/main/scala/utility/Hold.scala:67:8, src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :189:16, :256:71, :275:25, :362:{12,22,42}, :370:32, :372:{32,42}
+  wire [6:0]  io_toDispatch_1_bits_pdst_0 =
+    t1_reqs_1_ldst == 5'h0 ? 7'h0 : _freeList_io_resp_1_pdst;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :136:26, :189:16, :370:32, :375:{31,41}
   always @(posedge clock) begin	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7
     if (reset) begin	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7
       t1_valids_0 <= 1'h0;	// src/main/scala/superscalar/backend/rename/Rename.scala:112:16, :135:26, :178:28
@@ -18431,16 +18447,16 @@ module Rename(	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7
     .clock                           (clock),
     .reset                           (reset),
     .io_allocReqs_0_valid            (t1_fires_0),	// src/main/scala/superscalar/backend/rename/Rename.scala:125:37
-    .io_allocReqs_0_bits_prs1        (t1_mapReadResp_0_r_prs1),	// src/main/scala/superscalar/backend/rename/Rename.scala:275:25
-    .io_allocReqs_0_bits_prs2        (t1_mapReadResp_0_r_prs2),	// src/main/scala/superscalar/backend/rename/Rename.scala:275:25
-    .io_allocReqs_0_bits_prs3        (t1_mapReadResp_0_r_prs3),	// src/main/scala/superscalar/backend/rename/Rename.scala:275:25
-    .io_allocReqs_0_bits_pdest       (_freeList_io_resp_0_pdst),	// src/main/scala/superscalar/backend/rename/Rename.scala:136:26
+    .io_allocReqs_0_bits_prs1        (io_toDispatch_0_bits_prs1_0),	// src/main/scala/superscalar/backend/rename/Rename.scala:370:32
+    .io_allocReqs_0_bits_prs2        (io_toDispatch_0_bits_prs2_0),	// src/main/scala/superscalar/backend/rename/Rename.scala:371:32
+    .io_allocReqs_0_bits_prs3        (io_toDispatch_0_bits_prs3_0),	// src/main/scala/superscalar/backend/rename/Rename.scala:372:32
+    .io_allocReqs_0_bits_pdest       (io_toDispatch_0_bits_pdst_0),	// src/main/scala/superscalar/backend/rename/Rename.scala:375:31
     .io_allocReqs_0_bits_pdest_valid (_old_dest_bypass_T_1 & (|t1_reqs_0_ldst)),	// src/main/scala/superscalar/backend/rename/Rename.scala:189:16, :256:{45,71}, :330:65
     .io_allocReqs_1_valid            (t1_fires_1),	// src/main/scala/superscalar/backend/rename/Rename.scala:125:37
-    .io_allocReqs_1_bits_prs1        (prs1_bypass),	// src/main/scala/superscalar/backend/rename/Rename.scala:355:12
-    .io_allocReqs_1_bits_prs2        (prs2_bypass),	// src/main/scala/superscalar/backend/rename/Rename.scala:359:12
-    .io_allocReqs_1_bits_prs3        (prs3_bypass),	// src/main/scala/superscalar/backend/rename/Rename.scala:362:12
-    .io_allocReqs_1_bits_pdest       (_freeList_io_resp_1_pdst),	// src/main/scala/superscalar/backend/rename/Rename.scala:136:26
+    .io_allocReqs_1_bits_prs1        (io_toDispatch_1_bits_prs1_0),	// src/main/scala/superscalar/backend/rename/Rename.scala:370:32
+    .io_allocReqs_1_bits_prs2        (io_toDispatch_1_bits_prs2_0),	// src/main/scala/superscalar/backend/rename/Rename.scala:371:32
+    .io_allocReqs_1_bits_prs3        (io_toDispatch_1_bits_prs3_0),	// src/main/scala/superscalar/backend/rename/Rename.scala:372:32
+    .io_allocReqs_1_bits_pdest       (io_toDispatch_1_bits_pdst_0),	// src/main/scala/superscalar/backend/rename/Rename.scala:375:31
     .io_allocReqs_1_bits_pdest_valid
       (_busyTable_io_allocReqs_1_bits_pdest_valid_T & (|t1_reqs_1_ldst)),	// src/main/scala/superscalar/backend/rename/Rename.scala:189:16, :256:{45,71}, :330:65
     .io_wbReqs_0_valid               (io_writeback_0_valid),
@@ -18509,15 +18525,15 @@ module Rename(	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7
   assign io_toDispatch_0_bits_stq_ptr_value = t1_reqs_0_stq_ptr_value;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :189:16
   assign io_toDispatch_0_bits_ldq_ptr_flag = t1_reqs_0_ldq_ptr_flag;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :189:16
   assign io_toDispatch_0_bits_ldq_ptr_value = t1_reqs_0_ldq_ptr_value;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :189:16
-  assign io_toDispatch_0_bits_pdst = _freeList_io_resp_0_pdst;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :136:26
-  assign io_toDispatch_0_bits_prs1 = t1_mapReadResp_0_r_prs1;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :275:25
-  assign io_toDispatch_0_bits_prs2 = t1_mapReadResp_0_r_prs2;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :275:25
-  assign io_toDispatch_0_bits_prs3 = t1_mapReadResp_0_r_prs3;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :275:25
+  assign io_toDispatch_0_bits_pdst = io_toDispatch_0_bits_pdst_0;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :375:31
+  assign io_toDispatch_0_bits_prs1 = io_toDispatch_0_bits_prs1_0;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :370:32
+  assign io_toDispatch_0_bits_prs2 = io_toDispatch_0_bits_prs2_0;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :371:32
+  assign io_toDispatch_0_bits_prs3 = io_toDispatch_0_bits_prs3_0;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :372:32
   assign io_toDispatch_0_bits_old_pdst = t1_mapReadResp_0_r_old_pdst;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :275:25
   assign io_toDispatch_0_bits_prs1_ready =
-    _busyTable_io_ready_resps_0_prs1_ready | (|t1_reqs_0_lrs1_rtype);	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :137:27, :189:16, :379:{77,95}
+    _busyTable_io_ready_resps_0_prs1_ready | (|t1_reqs_0_lrs1_rtype);	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :137:27, :189:16, :380:{77,95}
   assign io_toDispatch_0_bits_prs2_ready =
-    _busyTable_io_ready_resps_0_prs2_ready | (|t1_reqs_0_lrs2_rtype);	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :137:27, :189:16, :380:{77,95}
+    _busyTable_io_ready_resps_0_prs2_ready | (|t1_reqs_0_lrs2_rtype);	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :137:27, :189:16, :381:{77,95}
   assign io_toDispatch_0_bits_mem_cmd = t1_reqs_0_mem_cmd;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :189:16
   assign io_toDispatch_0_bits_mem_size = t1_reqs_0_mem_size;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :189:16
   assign io_toDispatch_0_bits_mem_signed = t1_reqs_0_mem_signed;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :189:16
@@ -18579,18 +18595,18 @@ module Rename(	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7
   assign io_toDispatch_1_bits_stq_ptr_value = t1_reqs_1_stq_ptr_value;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :189:16
   assign io_toDispatch_1_bits_ldq_ptr_flag = t1_reqs_1_ldq_ptr_flag;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :189:16
   assign io_toDispatch_1_bits_ldq_ptr_value = t1_reqs_1_ldq_ptr_value;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :189:16
-  assign io_toDispatch_1_bits_pdst = _freeList_io_resp_1_pdst;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :136:26
-  assign io_toDispatch_1_bits_prs1 = prs1_bypass;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :355:12
-  assign io_toDispatch_1_bits_prs2 = prs2_bypass;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :359:12
-  assign io_toDispatch_1_bits_prs3 = prs3_bypass;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :362:12
+  assign io_toDispatch_1_bits_pdst = io_toDispatch_1_bits_pdst_0;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :375:31
+  assign io_toDispatch_1_bits_prs1 = io_toDispatch_1_bits_prs1_0;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :370:32
+  assign io_toDispatch_1_bits_prs2 = io_toDispatch_1_bits_prs2_0;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :371:32
+  assign io_toDispatch_1_bits_prs3 = io_toDispatch_1_bits_prs3_0;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :372:32
   assign io_toDispatch_1_bits_old_pdst =
     t1_reqs_1_ldst == t1_reqs_0_ldst & _old_dest_bypass_T_1
       ? t1_freeListResp_reg_0_pdst
       : t1_mapReadResp_1_r_old_pdst;	// Utility/src/main/scala/utility/Hold.scala:67:8, src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :189:16, :256:71, :275:25, :366:{12,22,42}
   assign io_toDispatch_1_bits_prs1_ready =
-    _busyTable_io_ready_resps_1_prs1_ready | (|t1_reqs_1_lrs1_rtype);	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :137:27, :189:16, :379:{77,95}
+    _busyTable_io_ready_resps_1_prs1_ready | (|t1_reqs_1_lrs1_rtype);	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :137:27, :189:16, :380:{77,95}
   assign io_toDispatch_1_bits_prs2_ready =
-    _busyTable_io_ready_resps_1_prs2_ready | (|t1_reqs_1_lrs2_rtype);	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :137:27, :189:16, :380:{77,95}
+    _busyTable_io_ready_resps_1_prs2_ready | (|t1_reqs_1_lrs2_rtype);	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :137:27, :189:16, :381:{77,95}
   assign io_toDispatch_1_bits_mem_cmd = t1_reqs_1_mem_cmd;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :189:16
   assign io_toDispatch_1_bits_mem_size = t1_reqs_1_mem_size;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :189:16
   assign io_toDispatch_1_bits_mem_signed = t1_reqs_1_mem_signed;	// src/main/scala/superscalar/backend/rename/Rename.scala:110:7, :189:16
@@ -57737,7 +57753,10 @@ module BruUnit(	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
   wire             imm_i0 =
     (io_req_bits_uop_imm_sel == 3'h1 | io_req_bits_uop_imm_sel == 3'h0) & imm_ip[8];	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:351:17, :357:56, :360:{21,27,36,44}
   wire [3:0][63:0] _GEN =
-    {{64'h0}, {{24'h0, io_req_bits_uop_pc}}, {64'h0}, {io_req_bits_prs1_data}};	// src/main/scala/superscalar/backend/exu/BruUnit.scala:42:45
+    {{64'h0},
+     {{{24{io_req_bits_uop_pc[39]}}, io_req_bits_uop_pc}},
+     {64'h0},
+     {io_req_bits_prs1_data}};	// src/main/scala/superscalar/backend/exu/BruUnit.scala:48:10, :50:45
   wire             branch_taken =
     io_req_bits_uop_br_type == 4'h8 | io_req_bits_uop_br_type == 4'h7
     | (io_req_bits_uop_br_type == 4'h4
@@ -57751,11 +57770,11 @@ module BruUnit(	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
                      : io_req_bits_uop_br_type == 4'h1
                          ? io_req_bits_prs1_data != io_req_bits_prs2_data
                          : io_req_bits_uop_br_type == 4'h2
-                           & io_req_bits_prs1_data == io_req_bits_prs2_data);	// src/main/scala/superscalar/backend/exu/BruUnit.scala:63:53, :65:24, :66:24, :67:31, :68:31, :69:24, :70:24
+                           & io_req_bits_prs1_data == io_req_bits_prs2_data);	// src/main/scala/superscalar/backend/exu/BruUnit.scala:72:53, :74:24, :75:24, :76:31, :77:31, :78:24, :79:24
   wire [20:0]      target_offset =
-    {imm_i30_20[0], imm_i19_12, imm_i11, imm_i10_5, imm_i4_1, imm_i0};	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:354:21, :355:21, :356:21, :358:21, :359:21, :360:21, src/main/scala/superscalar/backend/exu/BruUnit.scala:76:{26,33}
+    {imm_i30_20[0], imm_i19_12, imm_i11, imm_i10_5, imm_i4_1, imm_i0};	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:354:21, :355:21, :356:21, :358:21, :359:21, :360:21, src/main/scala/superscalar/backend/exu/BruUnit.scala:85:{26,33}
   wire             _io_writeBack_bits_redirect_bits_cfi_type_T =
-    io_req_bits_uop_br_type == 4'h8;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:63:53, :83:21
+    io_req_bits_uop_br_type == 4'h8;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:72:53, :92:21
   wire [39:0]      target_pc =
     _io_writeBack_bits_redirect_bits_cfi_type_T
       ? io_req_bits_prs1_data[39:0] + {{19{target_offset[20]}}, target_offset}
@@ -57769,11 +57788,11 @@ module BruUnit(	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
                imm_i10_5,
                imm_i4_1,
                imm_i0}
-          : io_req_bits_uop_pc + 40'h4;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:351:17, :353:18, :354:21, :355:21, :356:21, :358:21, :359:21, :360:21, src/main/scala/superscalar/backend/exu/BruUnit.scala:63:53, :76:33, :78:23, :81:19, :83:{21,31}, :84:{15,31,55}, :85:{28,36,60}, :87:{15,33}, :90:{15,25}
+          : io_req_bits_uop_pc + 40'h4;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:351:17, :353:18, :354:21, :355:21, :356:21, :358:21, :359:21, :360:21, src/main/scala/superscalar/backend/exu/BruUnit.scala:72:53, :85:33, :87:23, :90:19, :92:{21,31}, :93:{15,31,55}, :94:{28,36,60}, :96:{15,33}, :99:{15,25}
   wire             mispredicted =
     branch_taken != io_req_bits_uop_pred_taken | branch_taken
-    & target_pc != io_req_bits_uop_pred_target;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:63:53, :78:23, :96:{36,56}, :97:{43,57}
-  RocketALU alu (	// src/main/scala/superscalar/backend/exu/BruUnit.scala:39:19
+    & target_pc != io_req_bits_uop_pred_target;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:72:53, :87:23, :105:{36,56}, :106:{43,57}
+  RocketALU alu (	// src/main/scala/superscalar/backend/exu/BruUnit.scala:43:19
     .io_dw  (io_req_bits_uop_fcn_dw),
     .io_fn  (io_req_bits_uop_fcn_op),
     .io_in2
@@ -57782,16 +57801,15 @@ module BruUnit(	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
          : io_req_bits_uop_op2_sel == 3'h3
              ? 64'h4
              : io_req_bits_uop_op2_sel == 3'h1
-                 ? {32'h0,
-                    imm_ip[19],
+                 ? {{33{imm_ip[19]}},
                     imm_i30_20,
                     imm_i19_12,
                     imm_i11,
                     imm_i10_5,
                     imm_i4_1,
                     imm_i0}
-                 : io_req_bits_uop_op2_sel == 3'h0 ? io_req_bits_prs2_data : 64'h0),	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:351:17, :353:18, :354:{21,27}, :355:21, :356:21, :357:44, :358:21, :359:21, :360:{21,27,44}, src/main/scala/superscalar/backend/exu/BruUnit.scala:42:45, :48:45
-    .io_in1 (_GEN[io_req_bits_uop_op1_sel]),	// src/main/scala/superscalar/backend/exu/BruUnit.scala:42:45
+                 : io_req_bits_uop_op2_sel == 3'h0 ? io_req_bits_prs2_data : 64'h0),	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:351:17, :353:18, :354:{21,27}, :355:21, :356:21, :357:44, :358:21, :359:21, :360:{21,27,44}, src/main/scala/superscalar/backend/exu/BruUnit.scala:26:20, :50:45, :57:45
+    .io_in1 (_GEN[io_req_bits_uop_op1_sel]),	// src/main/scala/superscalar/backend/exu/BruUnit.scala:50:45
     .io_out (io_writeBack_bits_data)
   );
   assign io_writeBack_valid = io_req_valid;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
@@ -57866,19 +57884,19 @@ module BruUnit(	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
   assign io_writeBack_bits_uop_fcn_dw = io_req_bits_uop_fcn_dw;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
   assign io_writeBack_bits_uop_fcn_op = io_req_bits_uop_fcn_op;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
   assign io_writeBack_bits_pdest = io_req_bits_uop_pdst;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
-  assign io_writeBack_bits_rfWen = io_req_bits_uop_dst_rtype != 2'h2;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7, :42:45, :132:44
+  assign io_writeBack_bits_rfWen = io_req_bits_uop_dst_rtype != 2'h2;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7, :50:45, :141:44
   assign io_writeBack_bits_robPtr_flag = io_req_bits_uop_rob_ptr_flag;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
   assign io_writeBack_bits_robPtr_value = io_req_bits_uop_rob_ptr_value;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
   assign io_writeBack_bits_redirect_valid =
-    io_req_valid & (mispredicted | (|(target_pc[1:0])));	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7, :78:23, :96:56, :102:{36,43}, :114:{45,62}
+    io_req_valid & (mispredicted | (|(target_pc[1:0])));	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7, :87:23, :105:56, :111:{36,43}, :123:{45,62}
   assign io_writeBack_bits_redirect_bits_ftqPtr_flag = io_req_bits_uop_ftqPtr_flag;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
   assign io_writeBack_bits_redirect_bits_ftqPtr_value = io_req_bits_uop_ftqPtr_value;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
-  assign io_writeBack_bits_redirect_bits_mispredict = mispredicted;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7, :96:56
-  assign io_writeBack_bits_redirect_bits_taken = branch_taken;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7, :63:53
+  assign io_writeBack_bits_redirect_bits_mispredict = mispredicted;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7, :105:56
+  assign io_writeBack_bits_redirect_bits_taken = branch_taken;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7, :72:53
   assign io_writeBack_bits_redirect_bits_cfi_type =
     _io_writeBack_bits_redirect_bits_cfi_type_T
       ? 3'h3
-      : io_req_bits_uop_br_type == 4'h7 ? 3'h2 : 3'h1;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:354:27, :357:44, :360:27, src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7, :63:53, :83:21, :120:50, :121:{51,64}
+      : io_req_bits_uop_br_type == 4'h7 ? 3'h2 : 3'h1;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:354:27, :357:44, :360:27, src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7, :72:53, :92:21, :129:50, :130:{51,64}
   assign io_writeBack_bits_redirect_bits_uop_valid = io_req_bits_uop_valid;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
   assign io_writeBack_bits_redirect_bits_uop_pc = io_req_bits_uop_pc;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
   assign io_writeBack_bits_redirect_bits_uop_inst = io_req_bits_uop_inst;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
@@ -57954,8 +57972,8 @@ module BruUnit(	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
   assign io_writeBack_bits_redirect_bits_uop_frs3_en = io_req_bits_uop_frs3_en;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
   assign io_writeBack_bits_redirect_bits_uop_fcn_dw = io_req_bits_uop_fcn_dw;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
   assign io_writeBack_bits_redirect_bits_uop_fcn_op = io_req_bits_uop_fcn_op;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
-  assign io_writeBack_bits_redirect_bits_cfi_idx = io_req_bits_uop_pc[2:1];	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7, :104:23, :117:43
-  assign io_writeBack_bits_redirect_bits_target = target_pc;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7, :78:23
+  assign io_writeBack_bits_redirect_bits_cfi_idx = io_req_bits_uop_pc[2:1];	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7, :113:23, :126:43
+  assign io_writeBack_bits_redirect_bits_target = target_pc;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7, :87:23
   assign io_writeBack_bits_redirect_bits_robPtr_flag = io_req_bits_uop_rob_ptr_flag;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
   assign io_writeBack_bits_redirect_bits_robPtr_value = io_req_bits_uop_rob_ptr_value;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
   assign io_writeBack_bits_redirect_bits_ldqPtr_flag = io_req_bits_uop_ldq_ptr_flag;	// src/main/scala/superscalar/backend/exu/BruUnit.scala:19:7
@@ -59887,402 +59905,436 @@ module BoothMul3Stage(	// src/main/scala/superscalar/backend/exu/mul.scala:6:7
   output [127:0] io_p	// src/main/scala/superscalar/backend/exu/mul.scala:11:14
 );
 
-  reg [64:0]  ppReg_0_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_0_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_0_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_1_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_1_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_1_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_2_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_2_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_2_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_3_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_3_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_3_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_4_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_4_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_4_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_5_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_5_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_5_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_6_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_6_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_6_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_7_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_7_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_7_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_8_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_8_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_8_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_9_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_9_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_9_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_10_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_10_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_10_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_11_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_11_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_11_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_12_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_12_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_12_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_13_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_13_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_13_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_14_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_14_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_14_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_15_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_15_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_15_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_16_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_16_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_16_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_17_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_17_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_17_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_18_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_18_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_18_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_19_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_19_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_19_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_20_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_20_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_20_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_21_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_21_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_21_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_22_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_22_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_22_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_23_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_23_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_23_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_24_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_24_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_24_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_25_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_25_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_25_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_26_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_26_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_26_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_27_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_27_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_27_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_28_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_28_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_28_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_29_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_29_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_29_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_30_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_30_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_30_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_31_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_31_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_31_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
-  reg [64:0]  ppReg_32_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
+  reg [65:0]  ppReg_32_r;	// src/main/scala/superscalar/backend/exu/mul.scala:75:26
   reg         carryReg_32_r;	// src/main/scala/superscalar/backend/exu/mul.scala:76:29
   reg [127:0] sum2Reg;	// src/main/scala/superscalar/backend/exu/mul.scala:163:26
   reg [127:0] carry2Reg;	// src/main/scala/superscalar/backend/exu/mul.scala:164:28
   reg [127:0] pReg;	// src/main/scala/superscalar/backend/exu/mul.scala:173:23
   always @(posedge clock) begin	// src/main/scala/superscalar/backend/exu/mul.scala:6:7
     if (io_fire_0) begin	// src/main/scala/superscalar/backend/exu/mul.scala:11:14
-      automatic logic [64:0]      plus1U = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_1 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_2 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_3 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_4 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_5 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_6 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_7 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_8 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_9 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_10 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_11 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_12 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_13 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_14 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_15 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_16 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_17 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_18 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_19 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_20 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_21 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_22 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_23 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_24 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_25 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_26 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_27 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_28 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_29 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_30 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [64:0]      plus1U_31 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
+      automatic logic             _aSignBits_T_1 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U = {{2{_aSignBits_T_1}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_3 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_1 = {{2{_aSignBits_T_3}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_5 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_2 = {{2{_aSignBits_T_5}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_7 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_3 = {{2{_aSignBits_T_7}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_9 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_4 = {{2{_aSignBits_T_9}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_11 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_5 = {{2{_aSignBits_T_11}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_13 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_6 = {{2{_aSignBits_T_13}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_15 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_7 = {{2{_aSignBits_T_15}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_17 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_8 = {{2{_aSignBits_T_17}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_19 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_9 = {{2{_aSignBits_T_19}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_21 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_10 = {{2{_aSignBits_T_21}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_23 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_11 = {{2{_aSignBits_T_23}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_25 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_12 = {{2{_aSignBits_T_25}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_27 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_13 = {{2{_aSignBits_T_27}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_29 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_14 = {{2{_aSignBits_T_29}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_31 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_15 = {{2{_aSignBits_T_31}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_33 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_16 = {{2{_aSignBits_T_33}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_35 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_17 = {{2{_aSignBits_T_35}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_37 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_18 = {{2{_aSignBits_T_37}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_39 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_19 = {{2{_aSignBits_T_39}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_41 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_20 = {{2{_aSignBits_T_41}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_43 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_21 = {{2{_aSignBits_T_43}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_45 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_22 = {{2{_aSignBits_T_45}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_47 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_23 = {{2{_aSignBits_T_47}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_49 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_24 = {{2{_aSignBits_T_49}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_51 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_25 = {{2{_aSignBits_T_51}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_53 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_26 = {{2{_aSignBits_T_53}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_55 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_27 = {{2{_aSignBits_T_55}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_57 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_28 = {{2{_aSignBits_T_57}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_59 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_29 = {{2{_aSignBits_T_59}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_61 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_30 = {{2{_aSignBits_T_61}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic             _aSignBits_T_63 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_31 = {{2{_aSignBits_T_63}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
       automatic logic [2:0]       code_32 =
         {io_b_signed & io_b[63], io_b_signed & io_b[63], io_b[63]};	// src/main/scala/superscalar/backend/exu/mul.scala:30:10, :32:11, :40:19
-      automatic logic [64:0]      plus1U_32 = {io_a_signed & io_a[63], io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{23,41}, :44:21
-      automatic logic [3:0][64:0] _GEN = {{~plus1U}, {{~io_a, 1'h1}}, {plus1U}, {65'h0}};	// src/main/scala/superscalar/backend/exu/mul.scala:44:21, :47:33, :50:17, :51:17, :59:19
+      automatic logic             _aSignBits_T_65 = io_a_signed & io_a[63];	// src/main/scala/superscalar/backend/exu/mul.scala:43:{32,50}
+      automatic logic [65:0]      plus1U_32 = {{2{_aSignBits_T_65}}, io_a};	// src/main/scala/superscalar/backend/exu/mul.scala:43:{25,32}, :44:21
+      automatic logic [3:0][65:0] _GEN =
+        {{~plus1U}, {{~_aSignBits_T_1, ~io_a, 1'h1}}, {plus1U}, {66'h0}};	// src/main/scala/superscalar/backend/exu/mul.scala:43:32, :44:21, :47:33, :50:17, :51:17, :59:19
       ppReg_0_r <= _GEN[io_b[1:0]];	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :59:19, :75:26
       carryReg_0_r <= io_b[1:0] == 2'h2 | (&(io_b[1:0]));	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,60,69}, :76:29
       ppReg_1_r <=
         io_b[3:1] == 3'h6 | io_b[3:1] == 3'h5
           ? ~plus1U_1
           : io_b[3:1] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_3, ~io_a, 1'h1}
               : io_b[3:1] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[3:1] == 3'h2 | io_b[3:1] == 3'h1 ? plus1U_1 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_3, io_a, 1'h0}
+                  : io_b[3:1] == 3'h2 | io_b[3:1] == 3'h1 ? plus1U_1 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_1_r <= io_b[3:1] == 3'h4 | io_b[3:1] == 3'h5 | io_b[3:1] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_2_r <=
         io_b[5:3] == 3'h6 | io_b[5:3] == 3'h5
           ? ~plus1U_2
           : io_b[5:3] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_5, ~io_a, 1'h1}
               : io_b[5:3] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[5:3] == 3'h2 | io_b[5:3] == 3'h1 ? plus1U_2 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_5, io_a, 1'h0}
+                  : io_b[5:3] == 3'h2 | io_b[5:3] == 3'h1 ? plus1U_2 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_2_r <= io_b[5:3] == 3'h4 | io_b[5:3] == 3'h5 | io_b[5:3] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_3_r <=
         io_b[7:5] == 3'h6 | io_b[7:5] == 3'h5
           ? ~plus1U_3
           : io_b[7:5] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_7, ~io_a, 1'h1}
               : io_b[7:5] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[7:5] == 3'h2 | io_b[7:5] == 3'h1 ? plus1U_3 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_7, io_a, 1'h0}
+                  : io_b[7:5] == 3'h2 | io_b[7:5] == 3'h1 ? plus1U_3 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_3_r <= io_b[7:5] == 3'h4 | io_b[7:5] == 3'h5 | io_b[7:5] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_4_r <=
         io_b[9:7] == 3'h6 | io_b[9:7] == 3'h5
           ? ~plus1U_4
           : io_b[9:7] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_9, ~io_a, 1'h1}
               : io_b[9:7] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[9:7] == 3'h2 | io_b[9:7] == 3'h1 ? plus1U_4 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_9, io_a, 1'h0}
+                  : io_b[9:7] == 3'h2 | io_b[9:7] == 3'h1 ? plus1U_4 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_4_r <= io_b[9:7] == 3'h4 | io_b[9:7] == 3'h5 | io_b[9:7] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_5_r <=
         io_b[11:9] == 3'h6 | io_b[11:9] == 3'h5
           ? ~plus1U_5
           : io_b[11:9] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_11, ~io_a, 1'h1}
               : io_b[11:9] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[11:9] == 3'h2 | io_b[11:9] == 3'h1 ? plus1U_5 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_11, io_a, 1'h0}
+                  : io_b[11:9] == 3'h2 | io_b[11:9] == 3'h1 ? plus1U_5 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_5_r <= io_b[11:9] == 3'h4 | io_b[11:9] == 3'h5 | io_b[11:9] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_6_r <=
         io_b[13:11] == 3'h6 | io_b[13:11] == 3'h5
           ? ~plus1U_6
           : io_b[13:11] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_13, ~io_a, 1'h1}
               : io_b[13:11] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[13:11] == 3'h2 | io_b[13:11] == 3'h1 ? plus1U_6 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_13, io_a, 1'h0}
+                  : io_b[13:11] == 3'h2 | io_b[13:11] == 3'h1 ? plus1U_6 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_6_r <= io_b[13:11] == 3'h4 | io_b[13:11] == 3'h5 | io_b[13:11] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_7_r <=
         io_b[15:13] == 3'h6 | io_b[15:13] == 3'h5
           ? ~plus1U_7
           : io_b[15:13] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_15, ~io_a, 1'h1}
               : io_b[15:13] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[15:13] == 3'h2 | io_b[15:13] == 3'h1 ? plus1U_7 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_15, io_a, 1'h0}
+                  : io_b[15:13] == 3'h2 | io_b[15:13] == 3'h1 ? plus1U_7 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_7_r <= io_b[15:13] == 3'h4 | io_b[15:13] == 3'h5 | io_b[15:13] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_8_r <=
         io_b[17:15] == 3'h6 | io_b[17:15] == 3'h5
           ? ~plus1U_8
           : io_b[17:15] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_17, ~io_a, 1'h1}
               : io_b[17:15] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[17:15] == 3'h2 | io_b[17:15] == 3'h1 ? plus1U_8 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_17, io_a, 1'h0}
+                  : io_b[17:15] == 3'h2 | io_b[17:15] == 3'h1 ? plus1U_8 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_8_r <= io_b[17:15] == 3'h4 | io_b[17:15] == 3'h5 | io_b[17:15] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_9_r <=
         io_b[19:17] == 3'h6 | io_b[19:17] == 3'h5
           ? ~plus1U_9
           : io_b[19:17] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_19, ~io_a, 1'h1}
               : io_b[19:17] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[19:17] == 3'h2 | io_b[19:17] == 3'h1 ? plus1U_9 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_19, io_a, 1'h0}
+                  : io_b[19:17] == 3'h2 | io_b[19:17] == 3'h1 ? plus1U_9 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_9_r <= io_b[19:17] == 3'h4 | io_b[19:17] == 3'h5 | io_b[19:17] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_10_r <=
         io_b[21:19] == 3'h6 | io_b[21:19] == 3'h5
           ? ~plus1U_10
           : io_b[21:19] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_21, ~io_a, 1'h1}
               : io_b[21:19] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[21:19] == 3'h2 | io_b[21:19] == 3'h1 ? plus1U_10 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_21, io_a, 1'h0}
+                  : io_b[21:19] == 3'h2 | io_b[21:19] == 3'h1 ? plus1U_10 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_10_r <= io_b[21:19] == 3'h4 | io_b[21:19] == 3'h5 | io_b[21:19] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_11_r <=
         io_b[23:21] == 3'h6 | io_b[23:21] == 3'h5
           ? ~plus1U_11
           : io_b[23:21] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_23, ~io_a, 1'h1}
               : io_b[23:21] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[23:21] == 3'h2 | io_b[23:21] == 3'h1 ? plus1U_11 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_23, io_a, 1'h0}
+                  : io_b[23:21] == 3'h2 | io_b[23:21] == 3'h1 ? plus1U_11 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_11_r <= io_b[23:21] == 3'h4 | io_b[23:21] == 3'h5 | io_b[23:21] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_12_r <=
         io_b[25:23] == 3'h6 | io_b[25:23] == 3'h5
           ? ~plus1U_12
           : io_b[25:23] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_25, ~io_a, 1'h1}
               : io_b[25:23] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[25:23] == 3'h2 | io_b[25:23] == 3'h1 ? plus1U_12 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_25, io_a, 1'h0}
+                  : io_b[25:23] == 3'h2 | io_b[25:23] == 3'h1 ? plus1U_12 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_12_r <= io_b[25:23] == 3'h4 | io_b[25:23] == 3'h5 | io_b[25:23] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_13_r <=
         io_b[27:25] == 3'h6 | io_b[27:25] == 3'h5
           ? ~plus1U_13
           : io_b[27:25] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_27, ~io_a, 1'h1}
               : io_b[27:25] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[27:25] == 3'h2 | io_b[27:25] == 3'h1 ? plus1U_13 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_27, io_a, 1'h0}
+                  : io_b[27:25] == 3'h2 | io_b[27:25] == 3'h1 ? plus1U_13 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_13_r <= io_b[27:25] == 3'h4 | io_b[27:25] == 3'h5 | io_b[27:25] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_14_r <=
         io_b[29:27] == 3'h6 | io_b[29:27] == 3'h5
           ? ~plus1U_14
           : io_b[29:27] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_29, ~io_a, 1'h1}
               : io_b[29:27] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[29:27] == 3'h2 | io_b[29:27] == 3'h1 ? plus1U_14 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_29, io_a, 1'h0}
+                  : io_b[29:27] == 3'h2 | io_b[29:27] == 3'h1 ? plus1U_14 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_14_r <= io_b[29:27] == 3'h4 | io_b[29:27] == 3'h5 | io_b[29:27] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_15_r <=
         io_b[31:29] == 3'h6 | io_b[31:29] == 3'h5
           ? ~plus1U_15
           : io_b[31:29] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_31, ~io_a, 1'h1}
               : io_b[31:29] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[31:29] == 3'h2 | io_b[31:29] == 3'h1 ? plus1U_15 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_31, io_a, 1'h0}
+                  : io_b[31:29] == 3'h2 | io_b[31:29] == 3'h1 ? plus1U_15 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_15_r <= io_b[31:29] == 3'h4 | io_b[31:29] == 3'h5 | io_b[31:29] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_16_r <=
         io_b[33:31] == 3'h6 | io_b[33:31] == 3'h5
           ? ~plus1U_16
           : io_b[33:31] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_33, ~io_a, 1'h1}
               : io_b[33:31] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[33:31] == 3'h2 | io_b[33:31] == 3'h1 ? plus1U_16 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_33, io_a, 1'h0}
+                  : io_b[33:31] == 3'h2 | io_b[33:31] == 3'h1 ? plus1U_16 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_16_r <= io_b[33:31] == 3'h4 | io_b[33:31] == 3'h5 | io_b[33:31] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_17_r <=
         io_b[35:33] == 3'h6 | io_b[35:33] == 3'h5
           ? ~plus1U_17
           : io_b[35:33] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_35, ~io_a, 1'h1}
               : io_b[35:33] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[35:33] == 3'h2 | io_b[35:33] == 3'h1 ? plus1U_17 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_35, io_a, 1'h0}
+                  : io_b[35:33] == 3'h2 | io_b[35:33] == 3'h1 ? plus1U_17 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_17_r <= io_b[35:33] == 3'h4 | io_b[35:33] == 3'h5 | io_b[35:33] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_18_r <=
         io_b[37:35] == 3'h6 | io_b[37:35] == 3'h5
           ? ~plus1U_18
           : io_b[37:35] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_37, ~io_a, 1'h1}
               : io_b[37:35] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[37:35] == 3'h2 | io_b[37:35] == 3'h1 ? plus1U_18 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_37, io_a, 1'h0}
+                  : io_b[37:35] == 3'h2 | io_b[37:35] == 3'h1 ? plus1U_18 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_18_r <= io_b[37:35] == 3'h4 | io_b[37:35] == 3'h5 | io_b[37:35] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_19_r <=
         io_b[39:37] == 3'h6 | io_b[39:37] == 3'h5
           ? ~plus1U_19
           : io_b[39:37] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_39, ~io_a, 1'h1}
               : io_b[39:37] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[39:37] == 3'h2 | io_b[39:37] == 3'h1 ? plus1U_19 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_39, io_a, 1'h0}
+                  : io_b[39:37] == 3'h2 | io_b[39:37] == 3'h1 ? plus1U_19 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_19_r <= io_b[39:37] == 3'h4 | io_b[39:37] == 3'h5 | io_b[39:37] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_20_r <=
         io_b[41:39] == 3'h6 | io_b[41:39] == 3'h5
           ? ~plus1U_20
           : io_b[41:39] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_41, ~io_a, 1'h1}
               : io_b[41:39] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[41:39] == 3'h2 | io_b[41:39] == 3'h1 ? plus1U_20 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_41, io_a, 1'h0}
+                  : io_b[41:39] == 3'h2 | io_b[41:39] == 3'h1 ? plus1U_20 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_20_r <= io_b[41:39] == 3'h4 | io_b[41:39] == 3'h5 | io_b[41:39] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_21_r <=
         io_b[43:41] == 3'h6 | io_b[43:41] == 3'h5
           ? ~plus1U_21
           : io_b[43:41] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_43, ~io_a, 1'h1}
               : io_b[43:41] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[43:41] == 3'h2 | io_b[43:41] == 3'h1 ? plus1U_21 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_43, io_a, 1'h0}
+                  : io_b[43:41] == 3'h2 | io_b[43:41] == 3'h1 ? plus1U_21 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_21_r <= io_b[43:41] == 3'h4 | io_b[43:41] == 3'h5 | io_b[43:41] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_22_r <=
         io_b[45:43] == 3'h6 | io_b[45:43] == 3'h5
           ? ~plus1U_22
           : io_b[45:43] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_45, ~io_a, 1'h1}
               : io_b[45:43] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[45:43] == 3'h2 | io_b[45:43] == 3'h1 ? plus1U_22 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_45, io_a, 1'h0}
+                  : io_b[45:43] == 3'h2 | io_b[45:43] == 3'h1 ? plus1U_22 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_22_r <= io_b[45:43] == 3'h4 | io_b[45:43] == 3'h5 | io_b[45:43] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_23_r <=
         io_b[47:45] == 3'h6 | io_b[47:45] == 3'h5
           ? ~plus1U_23
           : io_b[47:45] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_47, ~io_a, 1'h1}
               : io_b[47:45] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[47:45] == 3'h2 | io_b[47:45] == 3'h1 ? plus1U_23 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_47, io_a, 1'h0}
+                  : io_b[47:45] == 3'h2 | io_b[47:45] == 3'h1 ? plus1U_23 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_23_r <= io_b[47:45] == 3'h4 | io_b[47:45] == 3'h5 | io_b[47:45] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_24_r <=
         io_b[49:47] == 3'h6 | io_b[49:47] == 3'h5
           ? ~plus1U_24
           : io_b[49:47] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_49, ~io_a, 1'h1}
               : io_b[49:47] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[49:47] == 3'h2 | io_b[49:47] == 3'h1 ? plus1U_24 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_49, io_a, 1'h0}
+                  : io_b[49:47] == 3'h2 | io_b[49:47] == 3'h1 ? plus1U_24 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_24_r <= io_b[49:47] == 3'h4 | io_b[49:47] == 3'h5 | io_b[49:47] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_25_r <=
         io_b[51:49] == 3'h6 | io_b[51:49] == 3'h5
           ? ~plus1U_25
           : io_b[51:49] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_51, ~io_a, 1'h1}
               : io_b[51:49] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[51:49] == 3'h2 | io_b[51:49] == 3'h1 ? plus1U_25 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_51, io_a, 1'h0}
+                  : io_b[51:49] == 3'h2 | io_b[51:49] == 3'h1 ? plus1U_25 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_25_r <= io_b[51:49] == 3'h4 | io_b[51:49] == 3'h5 | io_b[51:49] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_26_r <=
         io_b[53:51] == 3'h6 | io_b[53:51] == 3'h5
           ? ~plus1U_26
           : io_b[53:51] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_53, ~io_a, 1'h1}
               : io_b[53:51] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[53:51] == 3'h2 | io_b[53:51] == 3'h1 ? plus1U_26 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_53, io_a, 1'h0}
+                  : io_b[53:51] == 3'h2 | io_b[53:51] == 3'h1 ? plus1U_26 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_26_r <= io_b[53:51] == 3'h4 | io_b[53:51] == 3'h5 | io_b[53:51] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_27_r <=
         io_b[55:53] == 3'h6 | io_b[55:53] == 3'h5
           ? ~plus1U_27
           : io_b[55:53] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_55, ~io_a, 1'h1}
               : io_b[55:53] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[55:53] == 3'h2 | io_b[55:53] == 3'h1 ? plus1U_27 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_55, io_a, 1'h0}
+                  : io_b[55:53] == 3'h2 | io_b[55:53] == 3'h1 ? plus1U_27 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_27_r <= io_b[55:53] == 3'h4 | io_b[55:53] == 3'h5 | io_b[55:53] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_28_r <=
         io_b[57:55] == 3'h6 | io_b[57:55] == 3'h5
           ? ~plus1U_28
           : io_b[57:55] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_57, ~io_a, 1'h1}
               : io_b[57:55] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[57:55] == 3'h2 | io_b[57:55] == 3'h1 ? plus1U_28 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_57, io_a, 1'h0}
+                  : io_b[57:55] == 3'h2 | io_b[57:55] == 3'h1 ? plus1U_28 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_28_r <= io_b[57:55] == 3'h4 | io_b[57:55] == 3'h5 | io_b[57:55] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_29_r <=
         io_b[59:57] == 3'h6 | io_b[59:57] == 3'h5
           ? ~plus1U_29
           : io_b[59:57] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_59, ~io_a, 1'h1}
               : io_b[59:57] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[59:57] == 3'h2 | io_b[59:57] == 3'h1 ? plus1U_29 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_59, io_a, 1'h0}
+                  : io_b[59:57] == 3'h2 | io_b[59:57] == 3'h1 ? plus1U_29 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_29_r <= io_b[59:57] == 3'h4 | io_b[59:57] == 3'h5 | io_b[59:57] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_30_r <=
         io_b[61:59] == 3'h6 | io_b[61:59] == 3'h5
           ? ~plus1U_30
           : io_b[61:59] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_61, ~io_a, 1'h1}
               : io_b[61:59] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[61:59] == 3'h2 | io_b[61:59] == 3'h1 ? plus1U_30 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_61, io_a, 1'h0}
+                  : io_b[61:59] == 3'h2 | io_b[61:59] == 3'h1 ? plus1U_30 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_30_r <= io_b[61:59] == 3'h4 | io_b[61:59] == 3'h5 | io_b[61:59] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_31_r <=
         io_b[63:61] == 3'h6 | io_b[63:61] == 3'h5
           ? ~plus1U_31
           : io_b[63:61] == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_63, ~io_a, 1'h1}
               : io_b[63:61] == 3'h3
-                  ? {io_a, 1'h0}
-                  : io_b[63:61] == 3'h2 | io_b[63:61] == 3'h1 ? plus1U_31 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_63, io_a, 1'h0}
+                  : io_b[63:61] == 3'h2 | io_b[63:61] == 3'h1 ? plus1U_31 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_31_r <= io_b[63:61] == 3'h4 | io_b[63:61] == 3'h5 | io_b[63:61] == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
       ppReg_32_r <=
         code_32 == 3'h6 | code_32 == 3'h5
           ? ~plus1U_32
           : code_32 == 3'h4
-              ? {~io_a, 1'h1}
+              ? {~_aSignBits_T_65, ~io_a, 1'h1}
               : code_32 == 3'h3
-                  ? {io_a, 1'h0}
-                  : code_32 == 3'h2 | code_32 == 3'h1 ? plus1U_32 : 65'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
+                  ? {_aSignBits_T_65, io_a, 1'h0}
+                  : code_32 == 3'h2 | code_32 == 3'h1 ? plus1U_32 : 66'h0;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :43:32, :44:21, :47:33, :50:17, :51:17, :54:{23,46,69}, :59:19, :75:26
       carryReg_32_r <= code_32 == 3'h4 | code_32 == 3'h5 | code_32 == 3'h6;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :54:{23,46,60,69}, :76:29
     end
     if (io_fire_1) begin	// src/main/scala/superscalar/backend/exu/mul.scala:11:14
@@ -60355,7 +60407,7 @@ module BoothMul3Stage(	// src/main/scala/superscalar/backend/exu/mul.scala:6:7
       automatic logic [126:0] _GEN_37;	// src/main/scala/superscalar/backend/exu/mul.scala:92:53
       automatic logic [126:0] _cin_T_46;	// src/main/scala/superscalar/backend/exu/mul.scala:114:35
       automatic logic [127:0] s_7;	// src/main/scala/superscalar/backend/exu/mul.scala:115:22
-      automatic logic [126:0] _GEN_38;	// src/main/scala/superscalar/backend/exu/mul.scala:92:53
+      automatic logic [126:0] _GEN_38;	// src/main/scala/superscalar/backend/exu/mul.scala:94:28
       automatic logic [126:0] _GEN_39;	// src/main/scala/superscalar/backend/exu/mul.scala:114:53
       automatic logic [126:0] _carry_T_46;	// src/main/scala/superscalar/backend/exu/mul.scala:116:41
       automatic logic [127:0] s1_8;	// src/main/scala/superscalar/backend/exu/mul.scala:113:20
@@ -60414,98 +60466,98 @@ module BoothMul3Stage(	// src/main/scala/superscalar/backend/exu/mul.scala:6:7
       automatic logic [126:0] _GEN_63;	// src/main/scala/superscalar/backend/exu/mul.scala:101:31
       automatic logic [126:0] _GEN_64;	// src/main/scala/superscalar/backend/exu/mul.scala:114:53
       s1 =
-        {{63{ppReg_0_r[64]}}, ppReg_0_r} ^ {{61{ppReg_1_r[64]}}, ppReg_1_r, 2'h0}
-        ^ {{59{ppReg_2_r[64]}}, ppReg_2_r, 4'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:59:19, :75:26, :86:18, :92:{28,33,53}, :113:20
-      _GEN_0 = {{62{ppReg_0_r[64]}}, ppReg_0_r};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:28
-      _GEN_1 = {{60{ppReg_1_r[64]}}, ppReg_1_r, 2'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:59:19, :75:26, :86:18, :92:53
-      _GEN_2 = {{58{ppReg_2_r[64]}}, ppReg_2_r, 4'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
+        {{62{ppReg_0_r[65]}}, ppReg_0_r} ^ {{60{ppReg_1_r[65]}}, ppReg_1_r, 2'h0}
+        ^ {{58{ppReg_2_r[65]}}, ppReg_2_r, 4'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:43:25, :75:26, :86:18, :92:{28,33,53}, :113:20
+      _GEN_0 = {{61{ppReg_0_r[65]}}, ppReg_0_r};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:28
+      _GEN_1 = {{59{ppReg_1_r[65]}}, ppReg_1_r, 2'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:43:25, :75:26, :86:18, :92:53
+      _GEN_2 = {{57{ppReg_2_r[65]}}, ppReg_2_r, 4'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
       _cin_T_4 = _GEN_0 & _GEN_1 | _GEN_0 & _GEN_2 | _GEN_1 & _GEN_2;	// src/main/scala/superscalar/backend/exu/mul.scala:92:{28,53}, :114:{20,30,35,40}
-      s = s1 ^ {{57{ppReg_3_r[64]}}, ppReg_3_r, 6'h0} ^ {_cin_T_4, 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :75:26, :86:18, :92:{33,53}, :113:20, :114:{35,53}, :115:22
-      _GEN_3 = {{56{ppReg_3_r[64]}}, ppReg_3_r, 6'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
+      s = s1 ^ {{56{ppReg_3_r[65]}}, ppReg_3_r, 6'h0} ^ {_cin_T_4, 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :75:26, :86:18, :92:{33,53}, :113:20, :114:{35,53}, :115:22
+      _GEN_3 = {{55{ppReg_3_r[65]}}, ppReg_3_r, 6'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
       _GEN_4 = {_cin_T_4[125:0], 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :114:{35,53}
       _carry_T_4 = s1[126:0] & _GEN_3 | s1[126:0] & _GEN_4 | _GEN_3 & _GEN_4;	// src/main/scala/superscalar/backend/exu/mul.scala:92:53, :113:20, :114:53, :116:{23,34,41,46}
       s1_1 =
-        {{55{ppReg_4_r[64]}}, ppReg_4_r, 8'h0} ^ {{53{ppReg_5_r[64]}}, ppReg_5_r, 10'h0}
-        ^ {{51{ppReg_6_r[64]}}, ppReg_6_r, 12'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}, :113:20
-      _GEN_5 = {{54{ppReg_4_r[64]}}, ppReg_4_r, 8'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
-      _GEN_6 = {{52{ppReg_5_r[64]}}, ppReg_5_r, 10'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
-      _GEN_7 = {{50{ppReg_6_r[64]}}, ppReg_6_r, 12'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
+        {{54{ppReg_4_r[65]}}, ppReg_4_r, 8'h0} ^ {{52{ppReg_5_r[65]}}, ppReg_5_r, 10'h0}
+        ^ {{50{ppReg_6_r[65]}}, ppReg_6_r, 12'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}, :113:20
+      _GEN_5 = {{53{ppReg_4_r[65]}}, ppReg_4_r, 8'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
+      _GEN_6 = {{51{ppReg_5_r[65]}}, ppReg_5_r, 10'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
+      _GEN_7 = {{49{ppReg_6_r[65]}}, ppReg_6_r, 12'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
       _cin_T_10 = _GEN_5 & _GEN_6 | _GEN_5 & _GEN_7 | _GEN_6 & _GEN_7;	// src/main/scala/superscalar/backend/exu/mul.scala:92:53, :114:{20,30,35,40}
-      s_1 = s1_1 ^ {{49{ppReg_7_r[64]}}, ppReg_7_r, 14'h0} ^ {_cin_T_10, 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :75:26, :86:18, :92:{33,53}, :113:20, :114:{35,53}, :115:22
-      _GEN_8 = {{48{ppReg_7_r[64]}}, ppReg_7_r, 14'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
+      s_1 = s1_1 ^ {{48{ppReg_7_r[65]}}, ppReg_7_r, 14'h0} ^ {_cin_T_10, 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :75:26, :86:18, :92:{33,53}, :113:20, :114:{35,53}, :115:22
+      _GEN_8 = {{47{ppReg_7_r[65]}}, ppReg_7_r, 14'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
       _GEN_9 = {_cin_T_10[125:0], 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :114:{35,53}
       _carry_T_10 = s1_1[126:0] & _GEN_8 | s1_1[126:0] & _GEN_9 | _GEN_8 & _GEN_9;	// src/main/scala/superscalar/backend/exu/mul.scala:92:53, :113:20, :114:53, :116:{23,34,41,46}
       s1_2 =
-        {{47{ppReg_8_r[64]}}, ppReg_8_r, 16'h0} ^ {{45{ppReg_9_r[64]}}, ppReg_9_r, 18'h0}
-        ^ {{43{ppReg_10_r[64]}}, ppReg_10_r, 20'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}, :113:20
-      _GEN_10 = {{46{ppReg_8_r[64]}}, ppReg_8_r, 16'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
-      _GEN_11 = {{44{ppReg_9_r[64]}}, ppReg_9_r, 18'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
-      _GEN_12 = {{42{ppReg_10_r[64]}}, ppReg_10_r, 20'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
+        {{46{ppReg_8_r[65]}}, ppReg_8_r, 16'h0} ^ {{44{ppReg_9_r[65]}}, ppReg_9_r, 18'h0}
+        ^ {{42{ppReg_10_r[65]}}, ppReg_10_r, 20'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}, :113:20
+      _GEN_10 = {{45{ppReg_8_r[65]}}, ppReg_8_r, 16'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
+      _GEN_11 = {{43{ppReg_9_r[65]}}, ppReg_9_r, 18'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
+      _GEN_12 = {{41{ppReg_10_r[65]}}, ppReg_10_r, 20'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
       _cin_T_16 = _GEN_10 & _GEN_11 | _GEN_10 & _GEN_12 | _GEN_11 & _GEN_12;	// src/main/scala/superscalar/backend/exu/mul.scala:92:53, :114:{20,30,35,40}
-      s_2 = s1_2 ^ {{41{ppReg_11_r[64]}}, ppReg_11_r, 22'h0} ^ {_cin_T_16, 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :75:26, :86:18, :92:{33,53}, :113:20, :114:{35,53}, :115:22
-      _GEN_13 = {{40{ppReg_11_r[64]}}, ppReg_11_r, 22'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
+      s_2 = s1_2 ^ {{40{ppReg_11_r[65]}}, ppReg_11_r, 22'h0} ^ {_cin_T_16, 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :75:26, :86:18, :92:{33,53}, :113:20, :114:{35,53}, :115:22
+      _GEN_13 = {{39{ppReg_11_r[65]}}, ppReg_11_r, 22'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
       _GEN_14 = {_cin_T_16[125:0], 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :114:{35,53}
       _carry_T_16 = s1_2[126:0] & _GEN_13 | s1_2[126:0] & _GEN_14 | _GEN_13 & _GEN_14;	// src/main/scala/superscalar/backend/exu/mul.scala:92:53, :113:20, :114:53, :116:{23,34,41,46}
       s1_3 =
-        {{39{ppReg_12_r[64]}}, ppReg_12_r, 24'h0}
-        ^ {{37{ppReg_13_r[64]}}, ppReg_13_r, 26'h0}
-        ^ {{35{ppReg_14_r[64]}}, ppReg_14_r, 28'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}, :113:20
-      _GEN_15 = {{38{ppReg_12_r[64]}}, ppReg_12_r, 24'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
-      _GEN_16 = {{36{ppReg_13_r[64]}}, ppReg_13_r, 26'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
-      _GEN_17 = {{34{ppReg_14_r[64]}}, ppReg_14_r, 28'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
+        {{38{ppReg_12_r[65]}}, ppReg_12_r, 24'h0}
+        ^ {{36{ppReg_13_r[65]}}, ppReg_13_r, 26'h0}
+        ^ {{34{ppReg_14_r[65]}}, ppReg_14_r, 28'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}, :113:20
+      _GEN_15 = {{37{ppReg_12_r[65]}}, ppReg_12_r, 24'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
+      _GEN_16 = {{35{ppReg_13_r[65]}}, ppReg_13_r, 26'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
+      _GEN_17 = {{33{ppReg_14_r[65]}}, ppReg_14_r, 28'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
       _cin_T_22 = _GEN_15 & _GEN_16 | _GEN_15 & _GEN_17 | _GEN_16 & _GEN_17;	// src/main/scala/superscalar/backend/exu/mul.scala:92:53, :114:{20,30,35,40}
-      s_3 = s1_3 ^ {{33{ppReg_15_r[64]}}, ppReg_15_r, 30'h0} ^ {_cin_T_22, 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :75:26, :86:18, :92:{33,53}, :113:20, :114:{35,53}, :115:22
-      _GEN_18 = {{32{ppReg_15_r[64]}}, ppReg_15_r, 30'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
+      s_3 = s1_3 ^ {{32{ppReg_15_r[65]}}, ppReg_15_r, 30'h0} ^ {_cin_T_22, 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :75:26, :86:18, :92:{33,53}, :113:20, :114:{35,53}, :115:22
+      _GEN_18 = {{31{ppReg_15_r[65]}}, ppReg_15_r, 30'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
       _GEN_19 = {_cin_T_22[125:0], 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :114:{35,53}
       _carry_T_22 = s1_3[126:0] & _GEN_18 | s1_3[126:0] & _GEN_19 | _GEN_18 & _GEN_19;	// src/main/scala/superscalar/backend/exu/mul.scala:92:53, :113:20, :114:53, :116:{23,34,41,46}
       s1_4 =
-        {{31{ppReg_16_r[64]}}, ppReg_16_r, 32'h0}
-        ^ {{29{ppReg_17_r[64]}}, ppReg_17_r, 34'h0}
-        ^ {{27{ppReg_18_r[64]}}, ppReg_18_r, 36'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}, :113:20
-      _GEN_20 = {{30{ppReg_16_r[64]}}, ppReg_16_r, 32'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
-      _GEN_21 = {{28{ppReg_17_r[64]}}, ppReg_17_r, 34'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
-      _GEN_22 = {{26{ppReg_18_r[64]}}, ppReg_18_r, 36'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
+        {{30{ppReg_16_r[65]}}, ppReg_16_r, 32'h0}
+        ^ {{28{ppReg_17_r[65]}}, ppReg_17_r, 34'h0}
+        ^ {{26{ppReg_18_r[65]}}, ppReg_18_r, 36'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}, :113:20
+      _GEN_20 = {{29{ppReg_16_r[65]}}, ppReg_16_r, 32'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
+      _GEN_21 = {{27{ppReg_17_r[65]}}, ppReg_17_r, 34'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
+      _GEN_22 = {{25{ppReg_18_r[65]}}, ppReg_18_r, 36'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
       _cin_T_28 = _GEN_20 & _GEN_21 | _GEN_20 & _GEN_22 | _GEN_21 & _GEN_22;	// src/main/scala/superscalar/backend/exu/mul.scala:92:53, :114:{20,30,35,40}
-      s_4 = s1_4 ^ {{25{ppReg_19_r[64]}}, ppReg_19_r, 38'h0} ^ {_cin_T_28, 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :75:26, :86:18, :92:{33,53}, :113:20, :114:{35,53}, :115:22
-      _GEN_23 = {{24{ppReg_19_r[64]}}, ppReg_19_r, 38'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
+      s_4 = s1_4 ^ {{24{ppReg_19_r[65]}}, ppReg_19_r, 38'h0} ^ {_cin_T_28, 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :75:26, :86:18, :92:{33,53}, :113:20, :114:{35,53}, :115:22
+      _GEN_23 = {{23{ppReg_19_r[65]}}, ppReg_19_r, 38'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
       _GEN_24 = {_cin_T_28[125:0], 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :114:{35,53}
       _carry_T_28 = s1_4[126:0] & _GEN_23 | s1_4[126:0] & _GEN_24 | _GEN_23 & _GEN_24;	// src/main/scala/superscalar/backend/exu/mul.scala:92:53, :113:20, :114:53, :116:{23,34,41,46}
       s1_5 =
-        {{23{ppReg_20_r[64]}}, ppReg_20_r, 40'h0}
-        ^ {{21{ppReg_21_r[64]}}, ppReg_21_r, 42'h0}
-        ^ {{19{ppReg_22_r[64]}}, ppReg_22_r, 44'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}, :113:20
-      _GEN_25 = {{22{ppReg_20_r[64]}}, ppReg_20_r, 40'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
-      _GEN_26 = {{20{ppReg_21_r[64]}}, ppReg_21_r, 42'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
-      _GEN_27 = {{18{ppReg_22_r[64]}}, ppReg_22_r, 44'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
+        {{22{ppReg_20_r[65]}}, ppReg_20_r, 40'h0}
+        ^ {{20{ppReg_21_r[65]}}, ppReg_21_r, 42'h0}
+        ^ {{18{ppReg_22_r[65]}}, ppReg_22_r, 44'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}, :113:20
+      _GEN_25 = {{21{ppReg_20_r[65]}}, ppReg_20_r, 40'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
+      _GEN_26 = {{19{ppReg_21_r[65]}}, ppReg_21_r, 42'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
+      _GEN_27 = {{17{ppReg_22_r[65]}}, ppReg_22_r, 44'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
       _cin_T_34 = _GEN_25 & _GEN_26 | _GEN_25 & _GEN_27 | _GEN_26 & _GEN_27;	// src/main/scala/superscalar/backend/exu/mul.scala:92:53, :114:{20,30,35,40}
-      s_5 = s1_5 ^ {{17{ppReg_23_r[64]}}, ppReg_23_r, 46'h0} ^ {_cin_T_34, 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :75:26, :86:18, :92:{33,53}, :113:20, :114:{35,53}, :115:22
-      _GEN_28 = {{16{ppReg_23_r[64]}}, ppReg_23_r, 46'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
+      s_5 = s1_5 ^ {{16{ppReg_23_r[65]}}, ppReg_23_r, 46'h0} ^ {_cin_T_34, 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :75:26, :86:18, :92:{33,53}, :113:20, :114:{35,53}, :115:22
+      _GEN_28 = {{15{ppReg_23_r[65]}}, ppReg_23_r, 46'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
       _GEN_29 = {_cin_T_34[125:0], 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :114:{35,53}
       _carry_T_34 = s1_5[126:0] & _GEN_28 | s1_5[126:0] & _GEN_29 | _GEN_28 & _GEN_29;	// src/main/scala/superscalar/backend/exu/mul.scala:92:53, :113:20, :114:53, :116:{23,34,41,46}
       s1_6 =
-        {{15{ppReg_24_r[64]}}, ppReg_24_r, 48'h0}
-        ^ {{13{ppReg_25_r[64]}}, ppReg_25_r, 50'h0}
-        ^ {{11{ppReg_26_r[64]}}, ppReg_26_r, 52'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}, :113:20
-      _GEN_30 = {{14{ppReg_24_r[64]}}, ppReg_24_r, 48'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
-      _GEN_31 = {{12{ppReg_25_r[64]}}, ppReg_25_r, 50'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
-      _GEN_32 = {{10{ppReg_26_r[64]}}, ppReg_26_r, 52'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
+        {{14{ppReg_24_r[65]}}, ppReg_24_r, 48'h0}
+        ^ {{12{ppReg_25_r[65]}}, ppReg_25_r, 50'h0}
+        ^ {{10{ppReg_26_r[65]}}, ppReg_26_r, 52'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}, :113:20
+      _GEN_30 = {{13{ppReg_24_r[65]}}, ppReg_24_r, 48'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
+      _GEN_31 = {{11{ppReg_25_r[65]}}, ppReg_25_r, 50'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
+      _GEN_32 = {{9{ppReg_26_r[65]}}, ppReg_26_r, 52'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
       _cin_T_40 = _GEN_30 & _GEN_31 | _GEN_30 & _GEN_32 | _GEN_31 & _GEN_32;	// src/main/scala/superscalar/backend/exu/mul.scala:92:53, :114:{20,30,35,40}
-      s_6 = s1_6 ^ {{9{ppReg_27_r[64]}}, ppReg_27_r, 54'h0} ^ {_cin_T_40, 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :75:26, :86:18, :92:{33,53}, :113:20, :114:{35,53}, :115:22
-      _GEN_33 = {{8{ppReg_27_r[64]}}, ppReg_27_r, 54'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
+      s_6 = s1_6 ^ {{8{ppReg_27_r[65]}}, ppReg_27_r, 54'h0} ^ {_cin_T_40, 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :75:26, :86:18, :92:{33,53}, :113:20, :114:{35,53}, :115:22
+      _GEN_33 = {{7{ppReg_27_r[65]}}, ppReg_27_r, 54'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
       _GEN_34 = {_cin_T_40[125:0], 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :114:{35,53}
       _carry_T_40 = s1_6[126:0] & _GEN_33 | s1_6[126:0] & _GEN_34 | _GEN_33 & _GEN_34;	// src/main/scala/superscalar/backend/exu/mul.scala:92:53, :113:20, :114:53, :116:{23,34,41,46}
       s1_7 =
-        {{7{ppReg_28_r[64]}}, ppReg_28_r, 56'h0}
-        ^ {{5{ppReg_29_r[64]}}, ppReg_29_r, 58'h0}
-        ^ {{3{ppReg_30_r[64]}}, ppReg_30_r, 60'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}, :113:20
-      _GEN_35 = {{6{ppReg_28_r[64]}}, ppReg_28_r, 56'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
-      _GEN_36 = {{4{ppReg_29_r[64]}}, ppReg_29_r, 58'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
-      _GEN_37 = {{2{ppReg_30_r[64]}}, ppReg_30_r, 60'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:53
+        {{6{ppReg_28_r[65]}}, ppReg_28_r, 56'h0}
+        ^ {{4{ppReg_29_r[65]}}, ppReg_29_r, 58'h0}
+        ^ {{2{ppReg_30_r[65]}}, ppReg_30_r, 60'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}, :113:20
+      _GEN_35 = {{5{ppReg_28_r[65]}}, ppReg_28_r, 56'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
+      _GEN_36 = {{3{ppReg_29_r[65]}}, ppReg_29_r, 58'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
+      _GEN_37 = {ppReg_30_r[65], ppReg_30_r, 60'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :86:18, :92:{33,53}
       _cin_T_46 = _GEN_35 & _GEN_36 | _GEN_35 & _GEN_37 | _GEN_36 & _GEN_37;	// src/main/scala/superscalar/backend/exu/mul.scala:92:53, :114:{20,30,35,40}
-      s_7 = s1_7 ^ {ppReg_31_r[64], ppReg_31_r, 62'h0} ^ {_cin_T_46, 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :75:26, :86:18, :92:53, :113:20, :114:{35,53}, :115:22
-      _GEN_38 = {ppReg_31_r, 62'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :92:53
+      s_7 = s1_7 ^ {ppReg_31_r, 62'h0} ^ {_cin_T_46, 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :75:26, :92:33, :94:28, :113:20, :114:{35,53}, :115:22
+      _GEN_38 = {ppReg_31_r[64:0], 62'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:75:26, :92:33, :94:28
       _GEN_39 = {_cin_T_46[125:0], 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :114:{35,53}
-      _carry_T_46 = s1_7[126:0] & _GEN_38 | s1_7[126:0] & _GEN_39 | _GEN_38 & _GEN_39;	// src/main/scala/superscalar/backend/exu/mul.scala:92:53, :113:20, :114:53, :116:{23,34,41,46}
+      _carry_T_46 = s1_7[126:0] & _GEN_38 | s1_7[126:0] & _GEN_39 | _GEN_38 & _GEN_39;	// src/main/scala/superscalar/backend/exu/mul.scala:94:28, :113:20, :114:53, :116:{23,34,41,46}
       s1_8 = s ^ {_carry_T_4, 1'h0} ^ s_1;	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :113:20, :115:22, :116:{41,61}
       _GEN_40 = {_carry_T_4[125:0], 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :116:{41,61}
       _cin_T_52 = s[126:0] & _GEN_40 | s[126:0] & s_1[126:0] | _GEN_40 & s_1[126:0];	// src/main/scala/superscalar/backend/exu/mul.scala:114:{20,30,35,40}, :115:22, :116:61
@@ -60627,7 +60679,7 @@ module BoothMul3Stage(	// src/main/scala/superscalar/backend/exu/mul.scala:6:7
          1'h0,
          carryReg_1_r,
          1'h0,
-         carryReg_0_r};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :76:29, :92:53, :101:31
+         carryReg_0_r};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :76:29, :92:33, :101:31
       _GEN_64 = {_cin_T_94[125:0], 1'h0};	// src/main/scala/superscalar/backend/exu/mul.scala:40:19, :114:{35,53}
       sum2Reg <=
         s1_15
@@ -60708,98 +60760,99 @@ module BoothMul3Stage(	// src/main/scala/superscalar/backend/exu/mul.scala:6:7
       `FIRRTL_BEFORE_INITIAL	// src/main/scala/superscalar/backend/exu/mul.scala:6:7
     `endif // FIRRTL_BEFORE_INITIAL
     initial begin	// src/main/scala/superscalar/backend/exu/mul.scala:6:7
-      automatic logic [31:0] _RANDOM[0:80];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7
+      automatic logic [31:0] _RANDOM[0:81];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7
       `ifdef INIT_RANDOM_PROLOG_	// src/main/scala/superscalar/backend/exu/mul.scala:6:7
         `INIT_RANDOM_PROLOG_	// src/main/scala/superscalar/backend/exu/mul.scala:6:7
       `endif // INIT_RANDOM_PROLOG_
       `ifdef RANDOMIZE_REG_INIT	// src/main/scala/superscalar/backend/exu/mul.scala:6:7
-        for (logic [6:0] i = 7'h0; i < 7'h51; i += 7'h1) begin
+        for (logic [6:0] i = 7'h0; i < 7'h52; i += 7'h1) begin
           _RANDOM[i] = `RANDOM;	// src/main/scala/superscalar/backend/exu/mul.scala:6:7
         end	// src/main/scala/superscalar/backend/exu/mul.scala:6:7
-        ppReg_0_r = {_RANDOM[7'h0], _RANDOM[7'h1], _RANDOM[7'h2][0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_0_r = _RANDOM[7'h2][1];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_1_r = {_RANDOM[7'h2][31:2], _RANDOM[7'h3], _RANDOM[7'h4][2:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_1_r = _RANDOM[7'h4][3];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_2_r = {_RANDOM[7'h4][31:4], _RANDOM[7'h5], _RANDOM[7'h6][4:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_2_r = _RANDOM[7'h6][5];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_3_r = {_RANDOM[7'h6][31:6], _RANDOM[7'h7], _RANDOM[7'h8][6:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_3_r = _RANDOM[7'h8][7];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_4_r = {_RANDOM[7'h8][31:8], _RANDOM[7'h9], _RANDOM[7'hA][8:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_4_r = _RANDOM[7'hA][9];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_5_r = {_RANDOM[7'hA][31:10], _RANDOM[7'hB], _RANDOM[7'hC][10:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_5_r = _RANDOM[7'hC][11];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_6_r = {_RANDOM[7'hC][31:12], _RANDOM[7'hD], _RANDOM[7'hE][12:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_6_r = _RANDOM[7'hE][13];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_7_r = {_RANDOM[7'hE][31:14], _RANDOM[7'hF], _RANDOM[7'h10][14:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_7_r = _RANDOM[7'h10][15];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_8_r = {_RANDOM[7'h10][31:16], _RANDOM[7'h11], _RANDOM[7'h12][16:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_8_r = _RANDOM[7'h12][17];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_9_r = {_RANDOM[7'h12][31:18], _RANDOM[7'h13], _RANDOM[7'h14][18:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_9_r = _RANDOM[7'h14][19];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_10_r = {_RANDOM[7'h14][31:20], _RANDOM[7'h15], _RANDOM[7'h16][20:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_10_r = _RANDOM[7'h16][21];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_11_r = {_RANDOM[7'h16][31:22], _RANDOM[7'h17], _RANDOM[7'h18][22:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_11_r = _RANDOM[7'h18][23];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_12_r = {_RANDOM[7'h18][31:24], _RANDOM[7'h19], _RANDOM[7'h1A][24:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_12_r = _RANDOM[7'h1A][25];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_13_r = {_RANDOM[7'h1A][31:26], _RANDOM[7'h1B], _RANDOM[7'h1C][26:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_13_r = _RANDOM[7'h1C][27];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_14_r = {_RANDOM[7'h1C][31:28], _RANDOM[7'h1D], _RANDOM[7'h1E][28:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_14_r = _RANDOM[7'h1E][29];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_15_r = {_RANDOM[7'h1E][31:30], _RANDOM[7'h1F], _RANDOM[7'h20][30:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_15_r = _RANDOM[7'h20][31];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_16_r = {_RANDOM[7'h21], _RANDOM[7'h22], _RANDOM[7'h23][0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_16_r = _RANDOM[7'h23][1];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_17_r = {_RANDOM[7'h23][31:2], _RANDOM[7'h24], _RANDOM[7'h25][2:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_17_r = _RANDOM[7'h25][3];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_18_r = {_RANDOM[7'h25][31:4], _RANDOM[7'h26], _RANDOM[7'h27][4:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_18_r = _RANDOM[7'h27][5];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_19_r = {_RANDOM[7'h27][31:6], _RANDOM[7'h28], _RANDOM[7'h29][6:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_19_r = _RANDOM[7'h29][7];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_20_r = {_RANDOM[7'h29][31:8], _RANDOM[7'h2A], _RANDOM[7'h2B][8:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_20_r = _RANDOM[7'h2B][9];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_21_r = {_RANDOM[7'h2B][31:10], _RANDOM[7'h2C], _RANDOM[7'h2D][10:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_21_r = _RANDOM[7'h2D][11];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_22_r = {_RANDOM[7'h2D][31:12], _RANDOM[7'h2E], _RANDOM[7'h2F][12:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_22_r = _RANDOM[7'h2F][13];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_23_r = {_RANDOM[7'h2F][31:14], _RANDOM[7'h30], _RANDOM[7'h31][14:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_23_r = _RANDOM[7'h31][15];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_24_r = {_RANDOM[7'h31][31:16], _RANDOM[7'h32], _RANDOM[7'h33][16:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_24_r = _RANDOM[7'h33][17];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_25_r = {_RANDOM[7'h33][31:18], _RANDOM[7'h34], _RANDOM[7'h35][18:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_25_r = _RANDOM[7'h35][19];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_26_r = {_RANDOM[7'h35][31:20], _RANDOM[7'h36], _RANDOM[7'h37][20:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_26_r = _RANDOM[7'h37][21];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_27_r = {_RANDOM[7'h37][31:22], _RANDOM[7'h38], _RANDOM[7'h39][22:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_27_r = _RANDOM[7'h39][23];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_28_r = {_RANDOM[7'h39][31:24], _RANDOM[7'h3A], _RANDOM[7'h3B][24:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_28_r = _RANDOM[7'h3B][25];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_29_r = {_RANDOM[7'h3B][31:26], _RANDOM[7'h3C], _RANDOM[7'h3D][26:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_29_r = _RANDOM[7'h3D][27];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_30_r = {_RANDOM[7'h3D][31:28], _RANDOM[7'h3E], _RANDOM[7'h3F][28:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_30_r = _RANDOM[7'h3F][29];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_31_r = {_RANDOM[7'h3F][31:30], _RANDOM[7'h40], _RANDOM[7'h41][30:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_31_r = _RANDOM[7'h41][31];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
-        ppReg_32_r = {_RANDOM[7'h42], _RANDOM[7'h43], _RANDOM[7'h44][0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
-        carryReg_32_r = _RANDOM[7'h44][1];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_0_r = {_RANDOM[7'h0], _RANDOM[7'h1], _RANDOM[7'h2][1:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_0_r = _RANDOM[7'h2][2];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_1_r = {_RANDOM[7'h2][31:3], _RANDOM[7'h3], _RANDOM[7'h4][4:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_1_r = _RANDOM[7'h4][5];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_2_r = {_RANDOM[7'h4][31:6], _RANDOM[7'h5], _RANDOM[7'h6][7:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_2_r = _RANDOM[7'h6][8];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_3_r = {_RANDOM[7'h6][31:9], _RANDOM[7'h7], _RANDOM[7'h8][10:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_3_r = _RANDOM[7'h8][11];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_4_r = {_RANDOM[7'h8][31:12], _RANDOM[7'h9], _RANDOM[7'hA][13:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_4_r = _RANDOM[7'hA][14];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_5_r = {_RANDOM[7'hA][31:15], _RANDOM[7'hB], _RANDOM[7'hC][16:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_5_r = _RANDOM[7'hC][17];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_6_r = {_RANDOM[7'hC][31:18], _RANDOM[7'hD], _RANDOM[7'hE][19:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_6_r = _RANDOM[7'hE][20];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_7_r = {_RANDOM[7'hE][31:21], _RANDOM[7'hF], _RANDOM[7'h10][22:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_7_r = _RANDOM[7'h10][23];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_8_r = {_RANDOM[7'h10][31:24], _RANDOM[7'h11], _RANDOM[7'h12][25:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_8_r = _RANDOM[7'h12][26];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_9_r = {_RANDOM[7'h12][31:27], _RANDOM[7'h13], _RANDOM[7'h14][28:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_9_r = _RANDOM[7'h14][29];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_10_r = {_RANDOM[7'h14][31:30], _RANDOM[7'h15], _RANDOM[7'h16]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_10_r = _RANDOM[7'h17][0];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :76:29
+        ppReg_11_r = {_RANDOM[7'h17][31:1], _RANDOM[7'h18], _RANDOM[7'h19][2:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        carryReg_11_r = _RANDOM[7'h19][3];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_12_r = {_RANDOM[7'h19][31:4], _RANDOM[7'h1A], _RANDOM[7'h1B][5:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_12_r = _RANDOM[7'h1B][6];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_13_r = {_RANDOM[7'h1B][31:7], _RANDOM[7'h1C], _RANDOM[7'h1D][8:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_13_r = _RANDOM[7'h1D][9];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_14_r = {_RANDOM[7'h1D][31:10], _RANDOM[7'h1E], _RANDOM[7'h1F][11:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_14_r = _RANDOM[7'h1F][12];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_15_r = {_RANDOM[7'h1F][31:13], _RANDOM[7'h20], _RANDOM[7'h21][14:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_15_r = _RANDOM[7'h21][15];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_16_r = {_RANDOM[7'h21][31:16], _RANDOM[7'h22], _RANDOM[7'h23][17:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_16_r = _RANDOM[7'h23][18];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_17_r = {_RANDOM[7'h23][31:19], _RANDOM[7'h24], _RANDOM[7'h25][20:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_17_r = _RANDOM[7'h25][21];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_18_r = {_RANDOM[7'h25][31:22], _RANDOM[7'h26], _RANDOM[7'h27][23:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_18_r = _RANDOM[7'h27][24];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_19_r = {_RANDOM[7'h27][31:25], _RANDOM[7'h28], _RANDOM[7'h29][26:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_19_r = _RANDOM[7'h29][27];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_20_r = {_RANDOM[7'h29][31:28], _RANDOM[7'h2A], _RANDOM[7'h2B][29:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_20_r = _RANDOM[7'h2B][30];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_21_r =
+          {_RANDOM[7'h2B][31], _RANDOM[7'h2C], _RANDOM[7'h2D], _RANDOM[7'h2E][0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_21_r = _RANDOM[7'h2E][1];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_22_r = {_RANDOM[7'h2E][31:2], _RANDOM[7'h2F], _RANDOM[7'h30][3:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_22_r = _RANDOM[7'h30][4];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_23_r = {_RANDOM[7'h30][31:5], _RANDOM[7'h31], _RANDOM[7'h32][6:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_23_r = _RANDOM[7'h32][7];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_24_r = {_RANDOM[7'h32][31:8], _RANDOM[7'h33], _RANDOM[7'h34][9:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_24_r = _RANDOM[7'h34][10];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_25_r = {_RANDOM[7'h34][31:11], _RANDOM[7'h35], _RANDOM[7'h36][12:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_25_r = _RANDOM[7'h36][13];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_26_r = {_RANDOM[7'h36][31:14], _RANDOM[7'h37], _RANDOM[7'h38][15:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_26_r = _RANDOM[7'h38][16];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_27_r = {_RANDOM[7'h38][31:17], _RANDOM[7'h39], _RANDOM[7'h3A][18:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_27_r = _RANDOM[7'h3A][19];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_28_r = {_RANDOM[7'h3A][31:20], _RANDOM[7'h3B], _RANDOM[7'h3C][21:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_28_r = _RANDOM[7'h3C][22];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_29_r = {_RANDOM[7'h3C][31:23], _RANDOM[7'h3D], _RANDOM[7'h3E][24:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_29_r = _RANDOM[7'h3E][25];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_30_r = {_RANDOM[7'h3E][31:26], _RANDOM[7'h3F], _RANDOM[7'h40][27:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_30_r = _RANDOM[7'h40][28];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_31_r = {_RANDOM[7'h40][31:29], _RANDOM[7'h41], _RANDOM[7'h42][30:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_31_r = _RANDOM[7'h42][31];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
+        ppReg_32_r = {_RANDOM[7'h43], _RANDOM[7'h44], _RANDOM[7'h45][1:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26
+        carryReg_32_r = _RANDOM[7'h45][2];	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :76:29
         sum2Reg =
-          {_RANDOM[7'h44][31:2],
-           _RANDOM[7'h45],
+          {_RANDOM[7'h45][31:3],
            _RANDOM[7'h46],
            _RANDOM[7'h47],
-           _RANDOM[7'h48][1:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :163:26
+           _RANDOM[7'h48],
+           _RANDOM[7'h49][2:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :75:26, :163:26
         carry2Reg =
-          {_RANDOM[7'h48][31:2],
-           _RANDOM[7'h49],
+          {_RANDOM[7'h49][31:3],
            _RANDOM[7'h4A],
            _RANDOM[7'h4B],
-           _RANDOM[7'h4C][1:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :163:26, :164:28
+           _RANDOM[7'h4C],
+           _RANDOM[7'h4D][2:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :163:26, :164:28
         pReg =
-          {_RANDOM[7'h4C][31:2],
-           _RANDOM[7'h4D],
+          {_RANDOM[7'h4D][31:3],
            _RANDOM[7'h4E],
            _RANDOM[7'h4F],
-           _RANDOM[7'h50][1:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :164:28, :173:23
+           _RANDOM[7'h50],
+           _RANDOM[7'h51][2:0]};	// src/main/scala/superscalar/backend/exu/mul.scala:6:7, :164:28, :173:23
       `endif // RANDOMIZE_REG_INIT
     end // initial
     `ifdef FIRRTL_AFTER_INITIAL	// src/main/scala/superscalar/backend/exu/mul.scala:6:7
@@ -60879,21 +60932,21 @@ module SRT16Divider(	// src/main/scala/superscalar/backend/exu/div.scala:6:7
       automatic logic            _GEN_4;	// src/main/scala/superscalar/backend/exu/div.scala:152:16
       automatic logic            _GEN_5;	// src/main/scala/superscalar/backend/exu/div.scala:153:16
       automatic logic [66:0]     term2;	// src/main/scala/superscalar/backend/exu/div.scala:151:{26,34}, :152:26
-      automatic logic            inSB;	// src/main/scala/superscalar/backend/exu/div.scala:176:25
+      automatic logic            inSB = io_in_bits_isSigned & io_in_bits_divisor[63];	// src/main/scala/superscalar/backend/exu/div.scala:176:{25,37}
       automatic logic [63:0]     absB;	// src/main/scala/superscalar/backend/exu/div.scala:178:17
       automatic logic            _GEN_6;	// src/main/scala/chisel3/util/Decoupled.scala:51:35
-      automatic logic            isZero;	// src/main/scala/superscalar/backend/exu/div.scala:188:35
-      automatic logic            isOvf;	// src/main/scala/superscalar/backend/exu/div.scala:189:72
-      automatic logic            sA;	// src/main/scala/superscalar/backend/exu/div.scala:191:31
-      automatic logic            _GEN_7;	// src/main/scala/superscalar/backend/exu/div.scala:30:22, :184:19, :186:26, :193:17
-      automatic logic            _GEN_8;	// src/main/scala/superscalar/backend/exu/div.scala:200:23
-      automatic logic            _GEN_9;	// src/main/scala/superscalar/backend/exu/div.scala:184:19
-      automatic logic [129:0]    _dNorm_T;	// src/main/scala/superscalar/backend/exu/div.scala:218:27
-      automatic logic            _GEN_10;	// src/main/scala/superscalar/backend/exu/div.scala:45:22, :181:18, :184:19
-      automatic logic            _GEN_11;	// src/main/scala/superscalar/backend/exu/div.scala:184:19
-      automatic logic            _GEN_12;	// src/main/scala/superscalar/backend/exu/div.scala:40:24, :184:19, :234:31, :235:19
-      automatic logic            _GEN_13;	// src/main/scala/superscalar/backend/exu/div.scala:184:19
-      automatic logic            _GEN_14;	// src/main/scala/superscalar/backend/exu/div.scala:184:19
+      automatic logic            isZero;	// src/main/scala/superscalar/backend/exu/div.scala:192:35
+      automatic logic            isOvf;	// src/main/scala/superscalar/backend/exu/div.scala:193:72
+      automatic logic            sA;	// src/main/scala/superscalar/backend/exu/div.scala:195:31
+      automatic logic            qNeg;	// src/main/scala/superscalar/backend/exu/div.scala:196:25
+      automatic logic            _GEN_7;	// src/main/scala/superscalar/backend/exu/div.scala:30:22, :188:19, :190:26, :198:17
+      automatic logic            _GEN_8;	// src/main/scala/superscalar/backend/exu/div.scala:209:23
+      automatic logic            _GEN_9;	// src/main/scala/superscalar/backend/exu/div.scala:44:22, :209:33, :213:36, :220:19
+      automatic logic            _GEN_10;	// src/main/scala/superscalar/backend/exu/div.scala:188:19
+      automatic logic [129:0]    _dNorm_T;	// src/main/scala/superscalar/backend/exu/div.scala:231:27
+      automatic logic            _GEN_11;	// src/main/scala/superscalar/backend/exu/div.scala:45:22, :185:18, :188:19
+      automatic logic            _GEN_12;	// src/main/scala/superscalar/backend/exu/div.scala:188:19
+      automatic logic            _GEN_13;	// src/main/scala/superscalar/backend/exu/div.scala:40:24, :188:19, :247:31, :248:19
       _q1_prTop7_T = prSum[127:121] + prCarry[127:121];	// src/main/scala/superscalar/backend/exu/div.scala:40:24, :41:24, :59:28, :117:33, :118:33, :120:26, :121:26
       _q2_T = dReg[61:59] == 3'h0;	// src/main/scala/superscalar/backend/exu/div.scala:44:22, :63:20, :77:34, :122:21
       q1_m1 =
@@ -60901,7 +60954,7 @@ module SRT16Divider(	// src/main/scala/superscalar/backend/exu/div.scala:6:7
           ? 7'h4
           : dReg[61:59] == 3'h4 | dReg[61:59] == 3'h5 | dReg[61:59] == 3'h6
               ? 7'h6
-              : {3'h0, &(dReg[61:59]), 3'h0};	// src/main/scala/superscalar/backend/exu/div.scala:44:22, :60:22, :63:20, :64:20, :65:20, :66:20, :67:20, :68:20, :69:20, :70:20, :71:20, :75:34, :76:34, :77:34, :79:34, :122:21, :241:17
+              : {3'h0, &(dReg[61:59]), 3'h0};	// src/main/scala/superscalar/backend/exu/div.scala:44:22, :60:22, :63:20, :64:20, :65:20, :66:20, :67:20, :68:20, :69:20, :70:20, :71:20, :75:34, :76:34, :77:34, :79:34, :122:21, :254:17
       q1_m2 = _GEN[dReg[61:59]];	// src/main/scala/superscalar/backend/exu/div.scala:44:22, :61:22, :63:20, :64:31, :65:31, :66:31, :67:31, :68:31, :69:{20,31}, :70:{20,31}, :71:31, :122:21
       q1 =
         $signed(_q1_prTop7_T) >= $signed(q1_m2)
@@ -60930,7 +60983,7 @@ module SRT16Divider(	// src/main/scala/superscalar/backend/exu/div.scala:6:7
           ? 7'h4
           : dReg[61:59] == 3'h4 | dReg[61:59] == 3'h5 | dReg[61:59] == 3'h6
               ? 7'h6
-              : {3'h0, &(dReg[61:59]), 3'h0};	// src/main/scala/superscalar/backend/exu/div.scala:44:22, :60:22, :63:20, :64:20, :65:20, :66:20, :67:20, :68:20, :69:20, :70:20, :71:20, :75:34, :76:34, :77:34, :79:34, :122:21, :241:17
+              : {3'h0, &(dReg[61:59]), 3'h0};	// src/main/scala/superscalar/backend/exu/div.scala:44:22, :60:22, :63:20, :64:20, :65:20, :66:20, :67:20, :68:20, :69:20, :70:20, :71:20, :75:34, :76:34, :77:34, :79:34, :122:21, :254:17
       q2_m2 = _GEN[dReg[61:59]];	// src/main/scala/superscalar/backend/exu/div.scala:44:22, :61:22, :63:20, :64:31, :65:31, :66:31, :67:31, :68:31, :69:{20,31}, :70:{20,31}, :71:31, :122:21
       q2 =
         $signed(_q2_prTop7_T) >= $signed(q2_m2)
@@ -60947,107 +61000,152 @@ module SRT16Divider(	// src/main/scala/superscalar/backend/exu/div.scala:6:7
         _GEN_3
           ? ~d2Reg + 67'h1
           : _GEN_4 ? ~dReg + 67'h1 : _GEN_5 ? 67'h0 : (&q2) ? dReg : d2Reg;	// src/main/scala/superscalar/backend/exu/div.scala:44:22, :45:22, :75:{30,34}, :76:30, :128:46, :151:{11,26,34,38,46}, :152:{16,26,34,38,45}, :153:{16,26,34}, :154:{16,26,34}, :155:34
-      inSB = io_in_bits_isSigned & io_in_bits_divisor[63];	// src/main/scala/superscalar/backend/exu/div.scala:176:{25,37}
-      absB = inSB ? ~io_in_bits_divisor + 64'h1 : io_in_bits_divisor;	// src/main/scala/superscalar/backend/exu/div.scala:176:25, :178:{17,25,37}
+      absB = inSB ? ~io_in_bits_divisor + 64'h1 : io_in_bits_divisor;	// src/main/scala/superscalar/backend/exu/div.scala:176:25, :178:{17,25,37}, :206:37
       _GEN_6 = ~(|state) & io_in_valid;	// src/main/scala/chisel3/util/Decoupled.scala:51:35, src/main/scala/superscalar/backend/exu/div.scala:24:22, :166:25
-      isZero = io_in_bits_divisor == 64'h0;	// src/main/scala/superscalar/backend/exu/div.scala:49:22, :188:35
+      isZero = io_in_bits_divisor == 64'h0;	// src/main/scala/superscalar/backend/exu/div.scala:49:22, :192:35
       isOvf =
         io_in_bits_isSigned & io_in_bits_dividend == 64'h8000000000000000
-        & (&io_in_bits_divisor);	// src/main/scala/superscalar/backend/exu/div.scala:189:{48,57,72,86}
-      sA = io_in_bits_isSigned & io_in_bits_dividend[63];	// src/main/scala/superscalar/backend/exu/div.scala:191:{31,42}
-      _GEN_7 = ~(|state) & _GEN_6;	// src/main/scala/chisel3/util/Decoupled.scala:51:35, src/main/scala/superscalar/backend/exu/div.scala:24:22, :30:22, :166:25, :184:19, :186:26, :193:17
-      _GEN_8 = isZero | isOvf;	// src/main/scala/superscalar/backend/exu/div.scala:188:35, :189:72, :200:23
-      _GEN_9 = state == 3'h1;	// src/main/scala/superscalar/backend/exu/div.scala:24:22, :76:34, :184:19
-      _dNorm_T = {63'h0, dReg} << shiftAmt;	// src/main/scala/superscalar/backend/exu/div.scala:34:26, :44:22, :218:27
-      _GEN_10 = io_flush | ~(|state);	// src/main/scala/superscalar/backend/exu/div.scala:24:22, :45:22, :166:25, :181:18, :184:19
-      _GEN_11 = state == 3'h2;	// src/main/scala/superscalar/backend/exu/div.scala:24:22, :75:34, :184:19
-      _GEN_12 = _GEN_11 & (|iterCount);	// src/main/scala/superscalar/backend/exu/div.scala:25:26, :40:24, :184:19, :234:{24,31}, :235:19
-      _GEN_13 = state == 3'h3;	// src/main/scala/superscalar/backend/exu/div.scala:24:22, :184:19, :241:17
-      _GEN_14 = state == 3'h4;	// src/main/scala/superscalar/backend/exu/div.scala:24:22, :63:20, :184:19
+        & (&io_in_bits_divisor);	// src/main/scala/superscalar/backend/exu/div.scala:193:{48,57,72,86}
+      sA = io_in_bits_isSigned & io_in_bits_dividend[63];	// src/main/scala/superscalar/backend/exu/div.scala:195:{31,42}
+      qNeg = sA ^ inSB;	// src/main/scala/superscalar/backend/exu/div.scala:176:25, :195:31, :196:25
+      _GEN_7 = ~(|state) & _GEN_6;	// src/main/scala/chisel3/util/Decoupled.scala:51:35, src/main/scala/superscalar/backend/exu/div.scala:24:22, :30:22, :166:25, :188:19, :190:26, :198:17
+      _GEN_8 = isZero | isOvf;	// src/main/scala/superscalar/backend/exu/div.scala:192:35, :193:72, :209:23
+      _GEN_9 = _GEN_8 | absB[63];	// src/main/scala/superscalar/backend/exu/div.scala:44:22, :178:17, :204:34, :209:{23,33}, :213:36, :220:19
+      _GEN_10 = state == 3'h1;	// src/main/scala/superscalar/backend/exu/div.scala:24:22, :76:34, :188:19
+      _dNorm_T = {63'h0, dReg} << shiftAmt;	// src/main/scala/superscalar/backend/exu/div.scala:34:26, :44:22, :231:27
+      _GEN_11 = io_flush | ~(|state);	// src/main/scala/superscalar/backend/exu/div.scala:24:22, :45:22, :166:25, :185:18, :188:19
+      _GEN_12 = state == 3'h2;	// src/main/scala/superscalar/backend/exu/div.scala:24:22, :75:34, :188:19
+      _GEN_13 = _GEN_12 & (|iterCount);	// src/main/scala/superscalar/backend/exu/div.scala:25:26, :40:24, :188:19, :247:{24,31}, :248:19
       if (io_flush)	// src/main/scala/superscalar/backend/exu/div.scala:7:14
         state <= 3'h0;	// src/main/scala/superscalar/backend/exu/div.scala:24:22, :77:34
       else if (|state) begin	// src/main/scala/superscalar/backend/exu/div.scala:24:22, :166:25
-        if (_GEN_9) begin	// src/main/scala/superscalar/backend/exu/div.scala:184:19
-          automatic logic [193:0] _prSum_T;	// src/main/scala/superscalar/backend/exu/div.scala:224:26
+        automatic logic _GEN_14;	// src/main/scala/superscalar/backend/exu/div.scala:188:19
+        automatic logic _GEN_15;	// src/main/scala/superscalar/backend/exu/div.scala:188:19
+        _GEN_14 = state == 3'h3;	// src/main/scala/superscalar/backend/exu/div.scala:24:22, :188:19, :254:17
+        _GEN_15 = state == 3'h4;	// src/main/scala/superscalar/backend/exu/div.scala:24:22, :63:20, :188:19
+        if (_GEN_10) begin	// src/main/scala/superscalar/backend/exu/div.scala:188:19
+          automatic logic [193:0] _prSum_T;	// src/main/scala/superscalar/backend/exu/div.scala:237:26
           state <= 3'h2;	// src/main/scala/superscalar/backend/exu/div.scala:24:22, :75:34
-          _prSum_T = {63'h0, prSum} << shiftAmt;	// src/main/scala/superscalar/backend/exu/div.scala:34:26, :40:24, :218:27, :224:26
-          prSum <= _prSum_T[130:0];	// src/main/scala/superscalar/backend/exu/div.scala:40:24, :224:{17,26}
-          dReg <= {4'h0, _dNorm_T[62:0]};	// src/main/scala/superscalar/backend/exu/div.scala:44:22, :179:40, :218:{27,39}, :219:15
+          _prSum_T = {63'h0, prSum} << shiftAmt;	// src/main/scala/superscalar/backend/exu/div.scala:34:26, :40:24, :231:27, :237:26
+          prSum <= _prSum_T[130:0];	// src/main/scala/superscalar/backend/exu/div.scala:40:24, :237:{17,26}
+          dReg <= {4'h0, _dNorm_T[62:0]};	// src/main/scala/superscalar/backend/exu/div.scala:44:22, :179:40, :231:{27,39}, :232:15
         end
-        else begin	// src/main/scala/superscalar/backend/exu/div.scala:184:19
-          if (_GEN_11) begin	// src/main/scala/superscalar/backend/exu/div.scala:184:19
-            if (~(|iterCount))	// src/main/scala/superscalar/backend/exu/div.scala:25:26, :234:24
-              state <= 3'h3;	// src/main/scala/superscalar/backend/exu/div.scala:24:22, :241:17
+        else begin	// src/main/scala/superscalar/backend/exu/div.scala:188:19
+          if (_GEN_12) begin	// src/main/scala/superscalar/backend/exu/div.scala:188:19
+            if (~(|iterCount))	// src/main/scala/superscalar/backend/exu/div.scala:25:26, :247:24
+              state <= 3'h3;	// src/main/scala/superscalar/backend/exu/div.scala:24:22, :254:17
           end
-          else if (_GEN_13)	// src/main/scala/superscalar/backend/exu/div.scala:184:19
+          else if (_GEN_14)	// src/main/scala/superscalar/backend/exu/div.scala:188:19
             state <= 3'h4;	// src/main/scala/superscalar/backend/exu/div.scala:24:22, :63:20
-          else if (_GEN_14 & io_out_ready & io_out_valid_0)	// src/main/scala/superscalar/backend/exu/div.scala:24:22, :167:26, :184:19, :269:27, :270:17
+          else if (_GEN_15 & io_out_ready & io_out_valid_0)	// src/main/scala/superscalar/backend/exu/div.scala:24:22, :167:26, :188:19, :282:27, :283:17
             state <= 3'h0;	// src/main/scala/superscalar/backend/exu/div.scala:24:22, :77:34
-          if (_GEN_12)	// src/main/scala/superscalar/backend/exu/div.scala:40:24, :184:19, :234:31, :235:19
+          if (_GEN_13)	// src/main/scala/superscalar/backend/exu/div.scala:40:24, :188:19, :247:31, :248:19
             prSum <=
               {{s, prSum[61:60]} ^ {_c_T_4, 1'h0, prCarry[61:60]} ^ term2,
                prSum[59:0],
                4'h0};	// src/main/scala/superscalar/backend/exu/div.scala:30:22, :40:24, :41:24, :85:29, :86:49, :142:32, :143:32, :151:{26,34}, :152:26, :157:{40,60}, :158:{19,37}, :179:40
         end
+        if (~(_GEN_10 | _GEN_12)) begin	// src/main/scala/superscalar/backend/exu/div.scala:169:31, :188:19
+          if (_GEN_14) begin	// src/main/scala/superscalar/backend/exu/div.scala:188:19
+            automatic logic [66:0] _rawRem_T_2;	// src/main/scala/superscalar/backend/exu/div.scala:259:37
+            automatic logic [63:0] cq;	// src/main/scala/superscalar/backend/exu/div.scala:262:21
+            automatic logic [63:0] cr;	// src/main/scala/superscalar/backend/exu/div.scala:265:25
+            _rawRem_T_2 = prSum[130:64] + prCarry[130:64];	// src/main/scala/superscalar/backend/exu/div.scala:40:24, :41:24, :259:{27,37,46}
+            cq = _rawRem_T_2[66] ? qmReg : qReg;	// src/main/scala/superscalar/backend/exu/div.scala:49:22, :50:22, :259:37, :260:30, :262:21
+            cr =
+              (_rawRem_T_2[66] ? _rawRem_T_2[63:0] + dReg[63:0] : _rawRem_T_2[63:0])
+              >> shiftAmt;	// src/main/scala/superscalar/backend/exu/div.scala:34:26, :44:22, :259:37, :260:30, :263:{25,43}, :265:25
+            finalQuotient <= signQ ? ~cq + 64'h1 : cq;	// src/main/scala/superscalar/backend/exu/div.scala:30:22, :169:31, :206:37, :262:21, :267:{30,39,44}
+            finalRemainder <= signR ? ~cr + 64'h1 : cr;	// src/main/scala/superscalar/backend/exu/div.scala:31:22, :170:31, :206:37, :265:25, :268:{30,39,44}
+          end
+          else if (_GEN_15) begin	// src/main/scala/superscalar/backend/exu/div.scala:188:19
+            if (divByZero) begin	// src/main/scala/superscalar/backend/exu/div.scala:32:26
+              finalQuotient <= 64'hFFFFFFFFFFFFFFFF;	// src/main/scala/superscalar/backend/exu/div.scala:169:31, :179:40
+              finalRemainder <= signR ? ~(prSum[63:0]) + 64'h1 : prSum[63:0];	// src/main/scala/superscalar/backend/exu/div.scala:31:22, :40:24, :170:31, :206:37, :276:32, :277:{32,41,53}
+            end
+            else if (overflow) begin	// src/main/scala/superscalar/backend/exu/div.scala:33:26
+              finalQuotient <= 64'h8000000000000000;	// src/main/scala/superscalar/backend/exu/div.scala:169:31, :193:57
+              finalRemainder <= 64'h0;	// src/main/scala/superscalar/backend/exu/div.scala:49:22, :170:31
+            end
+          end
+        end
       end
       else begin	// src/main/scala/superscalar/backend/exu/div.scala:166:25
-        if (_GEN_6) begin	// src/main/scala/chisel3/util/Decoupled.scala:51:35
-          state <= _GEN_8 ? 3'h4 : 3'h1;	// src/main/scala/superscalar/backend/exu/div.scala:24:22, :63:20, :76:34, :200:{23,33}, :203:19, :210:19
-          prSum <= {67'h0, sA ? ~io_in_bits_dividend + 64'h1 : io_in_bits_dividend};	// src/main/scala/superscalar/backend/exu/div.scala:40:24, :44:22, :178:37, :191:31, :198:{25,31,42}, :202:19
+        automatic logic [63:0] aAbs;	// src/main/scala/superscalar/backend/exu/div.scala:203:25
+        aAbs = sA ? ~io_in_bits_dividend + 64'h1 : io_in_bits_dividend;	// src/main/scala/superscalar/backend/exu/div.scala:195:31, :203:{25,31,42}, :206:37
+        if (_GEN_6)	// src/main/scala/chisel3/util/Decoupled.scala:51:35
+          state <= _GEN_9 ? 3'h4 : 3'h1;	// src/main/scala/superscalar/backend/exu/div.scala:24:22, :44:22, :63:20, :76:34, :209:33, :212:19, :213:36, :216:19, :220:19, :223:19
+        if (_GEN_6 & (_GEN_8 | ~(absB[63])))	// src/main/scala/chisel3/util/Decoupled.scala:51:35, src/main/scala/superscalar/backend/exu/div.scala:40:24, :169:31, :178:17, :190:26, :204:34, :209:{23,33}, :211:19, :213:36
+          prSum <= {67'h0, aAbs};	// src/main/scala/superscalar/backend/exu/div.scala:40:24, :44:22, :203:25, :211:19
+        if (~_GEN_6 | _GEN_9) begin	// src/main/scala/chisel3/util/Decoupled.scala:51:35, src/main/scala/superscalar/backend/exu/div.scala:44:22, :169:31, :190:26, :209:33, :213:36, :220:19
         end
-        if (~_GEN_6 | _GEN_8) begin	// src/main/scala/chisel3/util/Decoupled.scala:51:35, src/main/scala/superscalar/backend/exu/div.scala:44:22, :186:26, :200:{23,33}
+        else	// src/main/scala/superscalar/backend/exu/div.scala:44:22, :190:26, :209:33
+          dReg <= {3'h0, absB};	// src/main/scala/superscalar/backend/exu/div.scala:44:22, :77:34, :178:17, :220:19
+        if (~_GEN_6 | _GEN_8 | ~(absB[63])) begin	// src/main/scala/chisel3/util/Decoupled.scala:51:35, src/main/scala/superscalar/backend/exu/div.scala:169:31, :170:31, :178:17, :190:26, :204:34, :209:{23,33}, :213:36
         end
-        else	// src/main/scala/superscalar/backend/exu/div.scala:44:22, :186:26, :200:33
-          dReg <= {3'h0, absB};	// src/main/scala/superscalar/backend/exu/div.scala:44:22, :77:34, :178:17, :207:19
+        else begin	// src/main/scala/superscalar/backend/exu/div.scala:170:31, :190:26, :209:33
+          automatic logic        largeQuotient;	// src/main/scala/superscalar/backend/exu/div.scala:205:36
+          automatic logic [63:0] _largeRemainderMag_T;	// src/main/scala/superscalar/backend/exu/div.scala:207:59
+          largeQuotient = aAbs >= absB;	// src/main/scala/superscalar/backend/exu/div.scala:178:17, :203:25, :205:36
+          _largeRemainderMag_T = aAbs - absB;	// src/main/scala/superscalar/backend/exu/div.scala:178:17, :203:25, :207:59
+          finalQuotient <=
+            qNeg
+              ? {63'h7FFFFFFFFFFFFFFF, ~largeQuotient} + 64'h1
+              : {63'h0, largeQuotient};	// src/main/scala/superscalar/backend/exu/div.scala:169:31, :182:{8,20,28}, :196:25, :205:36, :206:37, :231:27
+          finalRemainder <=
+            sA
+              ? ~(largeQuotient ? _largeRemainderMag_T : aAbs) + 64'h1
+              : largeQuotient ? _largeRemainderMag_T : io_in_bits_dividend;	// src/main/scala/superscalar/backend/exu/div.scala:170:31, :182:{8,20,28}, :195:31, :203:25, :205:36, :206:37, :207:{38,59}
+        end
       end
-      if (~_GEN_10) begin	// src/main/scala/superscalar/backend/exu/div.scala:45:22, :181:18, :184:19
-        if (_GEN_9) begin	// src/main/scala/superscalar/backend/exu/div.scala:184:19
+      if (~_GEN_11) begin	// src/main/scala/superscalar/backend/exu/div.scala:45:22, :185:18, :188:19
+        if (_GEN_10) begin	// src/main/scala/superscalar/backend/exu/div.scala:188:19
           iterCount <= 5'h10;	// src/main/scala/superscalar/backend/exu/div.scala:6:7, :25:26
           prCarry <= 131'h0;	// src/main/scala/superscalar/backend/exu/div.scala:40:24, :41:24
           qReg <= 64'h0;	// src/main/scala/superscalar/backend/exu/div.scala:49:22
           qmReg <= 64'h0;	// src/main/scala/superscalar/backend/exu/div.scala:49:22, :50:22
         end
-        else if (_GEN_12) begin	// src/main/scala/superscalar/backend/exu/div.scala:40:24, :184:19, :234:31, :235:19
-          automatic logic [61:0] _GEN_15;	// src/main/scala/superscalar/backend/exu/div.scala:100:35
-          automatic logic [61:0] _GEN_16;	// src/main/scala/superscalar/backend/exu/div.scala:100:14
+        else if (_GEN_13) begin	// src/main/scala/superscalar/backend/exu/div.scala:40:24, :188:19, :247:31, :248:19
+          automatic logic [61:0] _GEN_16;	// src/main/scala/superscalar/backend/exu/div.scala:100:35
+          automatic logic [61:0] _GEN_17;	// src/main/scala/superscalar/backend/exu/div.scala:100:14
           automatic logic [61:0] qMid;	// src/main/scala/superscalar/backend/exu/div.scala:97:25, :98:14, :99:31
-          automatic logic [65:0] _GEN_17;	// src/main/scala/superscalar/backend/exu/div.scala:142:32, :157:40
-          automatic logic [65:0] _GEN_18;	// src/main/scala/superscalar/backend/exu/div.scala:143:32, :157:60
-          automatic logic [63:0] _GEN_19;	// src/main/scala/superscalar/backend/exu/div.scala:98:35
-          _GEN_15 = {qReg[59:0], 2'h0};	// src/main/scala/superscalar/backend/exu/div.scala:49:22, :100:35, :117:28
-          _GEN_16 = {qReg[59:0], 2'h1};	// src/main/scala/superscalar/backend/exu/div.scala:49:22, :98:42, :100:{14,35}
+          automatic logic [65:0] _GEN_18;	// src/main/scala/superscalar/backend/exu/div.scala:142:32, :157:40
+          automatic logic [65:0] _GEN_19;	// src/main/scala/superscalar/backend/exu/div.scala:143:32, :157:60
+          automatic logic [63:0] _GEN_20;	// src/main/scala/superscalar/backend/exu/div.scala:98:35
+          _GEN_16 = {qReg[59:0], 2'h0};	// src/main/scala/superscalar/backend/exu/div.scala:49:22, :100:35, :117:28
+          _GEN_17 = {qReg[59:0], 2'h1};	// src/main/scala/superscalar/backend/exu/div.scala:49:22, :98:42, :100:{14,35}
           qMid =
             _GEN_0
               ? {qReg[59:0], 2'h2}
-              : _GEN_1 ? _GEN_16 : _GEN_2 ? _GEN_15 : {qmReg[59:0], 1'h1, &q1};	// src/main/scala/superscalar/backend/exu/div.scala:49:22, :50:22, :63:20, :75:{30,34}, :76:30, :97:25, :98:14, :99:31, :100:{14,35}, :101:31, :102:14, :103:34, :104:14, :106:14, :128:11, :129:16, :130:16, :131:16
-          _GEN_17 = {s[63:0], prSum[61:60]};	// src/main/scala/superscalar/backend/exu/div.scala:40:24, :85:29, :142:32, :157:40
-          _GEN_18 = {_c_T_4[62:0], 1'h0, prCarry[61:60]};	// src/main/scala/superscalar/backend/exu/div.scala:30:22, :41:24, :86:49, :143:32, :157:60
-          _GEN_19 = {qMid, 2'h1};	// src/main/scala/superscalar/backend/exu/div.scala:97:25, :98:{14,35,42}, :99:31
-          iterCount <= iterCount - 5'h1;	// src/main/scala/superscalar/backend/exu/div.scala:25:26, :239:34
+              : _GEN_1 ? _GEN_17 : _GEN_2 ? _GEN_16 : {qmReg[59:0], 1'h1, &q1};	// src/main/scala/superscalar/backend/exu/div.scala:49:22, :50:22, :63:20, :75:{30,34}, :76:30, :97:25, :98:14, :99:31, :100:{14,35}, :101:31, :102:14, :103:34, :104:14, :106:14, :128:11, :129:16, :130:16, :131:16
+          _GEN_18 = {s[63:0], prSum[61:60]};	// src/main/scala/superscalar/backend/exu/div.scala:40:24, :85:29, :142:32, :157:40
+          _GEN_19 = {_c_T_4[62:0], 1'h0, prCarry[61:60]};	// src/main/scala/superscalar/backend/exu/div.scala:30:22, :41:24, :86:49, :143:32, :157:60
+          _GEN_20 = {qMid, 2'h1};	// src/main/scala/superscalar/backend/exu/div.scala:97:25, :98:{14,35,42}, :99:31
+          iterCount <= iterCount - 5'h1;	// src/main/scala/superscalar/backend/exu/div.scala:25:26, :252:34
           prCarry <=
-            {_GEN_17 & _GEN_18 | _GEN_17 & term2[65:0] | _GEN_18 & term2[65:0],
+            {_GEN_18 & _GEN_19 | _GEN_18 & term2[65:0] | _GEN_19 & term2[65:0],
              1'h0,
              prCarry[59:0],
              4'h0};	// src/main/scala/superscalar/backend/exu/div.scala:30:22, :41:24, :86:{21,41,49,60}, :142:32, :143:32, :151:{26,34}, :152:26, :157:{40,60}, :159:{19,37}, :179:40
           if (_GEN_3) begin	// src/main/scala/superscalar/backend/exu/div.scala:151:11
             qReg <= {qMid, 2'h2};	// src/main/scala/superscalar/backend/exu/div.scala:49:22, :63:20, :97:25, :98:14, :99:31
-            qmReg <= _GEN_19;	// src/main/scala/superscalar/backend/exu/div.scala:50:22, :98:35
+            qmReg <= _GEN_20;	// src/main/scala/superscalar/backend/exu/div.scala:50:22, :98:35
           end
           else begin	// src/main/scala/superscalar/backend/exu/div.scala:151:11
-            automatic logic [63:0] _GEN_20;	// src/main/scala/superscalar/backend/exu/div.scala:100:35
-            _GEN_20 = {qMid, 2'h0};	// src/main/scala/superscalar/backend/exu/div.scala:97:25, :98:14, :99:31, :100:35, :117:28
+            automatic logic [63:0] _GEN_21;	// src/main/scala/superscalar/backend/exu/div.scala:100:35
+            _GEN_21 = {qMid, 2'h0};	// src/main/scala/superscalar/backend/exu/div.scala:97:25, :98:14, :99:31, :100:35, :117:28
             if (_GEN_4) begin	// src/main/scala/superscalar/backend/exu/div.scala:152:16
-              qReg <= _GEN_19;	// src/main/scala/superscalar/backend/exu/div.scala:49:22, :98:35
-              qmReg <= _GEN_20;	// src/main/scala/superscalar/backend/exu/div.scala:50:22, :100:35
+              qReg <= _GEN_20;	// src/main/scala/superscalar/backend/exu/div.scala:49:22, :98:35
+              qmReg <= _GEN_21;	// src/main/scala/superscalar/backend/exu/div.scala:50:22, :100:35
             end
             else begin	// src/main/scala/superscalar/backend/exu/div.scala:152:16
               automatic logic [61:0] qmMid;	// src/main/scala/superscalar/backend/exu/div.scala:97:25, :98:35, :99:31
               qmMid =
                 _GEN_0
-                  ? _GEN_16
-                  : _GEN_1 ? _GEN_15 : {qmReg[59:0], _GEN_2 ? 2'h3 : (&q1) ? 2'h2 : 2'h1};	// src/main/scala/superscalar/backend/exu/div.scala:50:22, :63:20, :75:{30,34}, :76:30, :97:25, :98:{35,42}, :99:31, :100:{14,35}, :101:31, :102:35, :103:34, :104:{14,36}, :106:36, :128:11, :129:16, :130:16, :131:16
+                  ? _GEN_17
+                  : _GEN_1 ? _GEN_16 : {qmReg[59:0], _GEN_2 ? 2'h3 : (&q1) ? 2'h2 : 2'h1};	// src/main/scala/superscalar/backend/exu/div.scala:50:22, :63:20, :75:{30,34}, :76:30, :97:25, :98:{35,42}, :99:31, :100:{14,35}, :101:31, :102:35, :103:34, :104:{14,36}, :106:36, :128:11, :129:16, :130:16, :131:16
               if (_GEN_5)	// src/main/scala/superscalar/backend/exu/div.scala:153:16
-                qReg <= _GEN_20;	// src/main/scala/superscalar/backend/exu/div.scala:49:22, :100:35
+                qReg <= _GEN_21;	// src/main/scala/superscalar/backend/exu/div.scala:49:22, :100:35
               else	// src/main/scala/superscalar/backend/exu/div.scala:153:16
                 qReg <= {qmMid, 1'h1, &q2};	// src/main/scala/superscalar/backend/exu/div.scala:49:22, :75:{30,34}, :76:30, :97:25, :98:35, :99:31, :103:34, :104:14, :106:14, :131:16, :154:16
               qmReg <= {qmMid, _GEN_5 ? 2'h3 : (&q2) ? 2'h2 : 2'h1};	// src/main/scala/superscalar/backend/exu/div.scala:50:22, :63:20, :75:{30,34}, :76:30, :97:25, :98:{35,42}, :99:31, :101:31, :102:35, :103:34, :104:36, :106:36, :153:16, :154:16
@@ -61055,68 +61153,68 @@ module SRT16Divider(	// src/main/scala/superscalar/backend/exu/div.scala:6:7
           end
         end
       end
-      if (io_flush | ~_GEN_7) begin	// src/main/scala/superscalar/backend/exu/div.scala:30:22, :33:26, :181:18, :184:19, :186:26, :193:17
+      if (io_flush | ~_GEN_7) begin	// src/main/scala/superscalar/backend/exu/div.scala:30:22, :33:26, :185:18, :188:19, :190:26, :198:17
       end
-      else begin	// src/main/scala/superscalar/backend/exu/div.scala:33:26, :181:18, :184:19
-        signQ <= sA ^ inSB;	// src/main/scala/superscalar/backend/exu/div.scala:30:22, :176:25, :191:31, :193:23
-        signR <= sA;	// src/main/scala/superscalar/backend/exu/div.scala:31:22, :191:31
-        divByZero <= isZero;	// src/main/scala/superscalar/backend/exu/div.scala:32:26, :188:35
-        overflow <= isOvf;	// src/main/scala/superscalar/backend/exu/div.scala:33:26, :189:72
+      else begin	// src/main/scala/superscalar/backend/exu/div.scala:33:26, :185:18, :188:19
+        signQ <= qNeg;	// src/main/scala/superscalar/backend/exu/div.scala:30:22, :196:25
+        signR <= sA;	// src/main/scala/superscalar/backend/exu/div.scala:31:22, :195:31
+        divByZero <= isZero;	// src/main/scala/superscalar/backend/exu/div.scala:32:26, :192:35
+        overflow <= isOvf;	// src/main/scala/superscalar/backend/exu/div.scala:33:26, :193:72
       end
-      if (io_flush | ~_GEN_7 | _GEN_8) begin	// src/main/scala/superscalar/backend/exu/div.scala:30:22, :34:26, :181:18, :184:19, :186:26, :193:17, :200:23
+      if (io_flush | ~_GEN_7 | _GEN_9) begin	// src/main/scala/superscalar/backend/exu/div.scala:30:22, :34:26, :44:22, :185:18, :188:19, :190:26, :198:17, :209:33, :213:36, :220:19
       end
-      else begin	// src/main/scala/superscalar/backend/exu/div.scala:34:26, :181:18, :184:19
-        automatic logic [15:0] _GEN_21;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
-        automatic logic [37:0] _GEN_22;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
-        automatic logic [7:0]  _GEN_23;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
-        automatic logic [15:0] _GEN_24;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
-        automatic logic [1:0]  _GEN_25;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
-        automatic logic [7:0]  _GEN_26;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
-        automatic logic [50:0] _GEN_27;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
-        automatic logic [3:0]  _GEN_28;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
-        automatic logic [7:0]  _GEN_29;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
-        automatic logic [15:0] _GEN_30;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
-        automatic logic [1:0]  _GEN_31;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
-        automatic logic [3:0]  _GEN_32;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
-        automatic logic [7:0]  _GEN_33;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
-        automatic logic [3:0]  _GEN_34;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
+      else begin	// src/main/scala/superscalar/backend/exu/div.scala:34:26, :185:18, :188:19
+        automatic logic [15:0] _GEN_22;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
+        automatic logic [37:0] _GEN_23;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
+        automatic logic [7:0]  _GEN_24;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
+        automatic logic [15:0] _GEN_25;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
+        automatic logic [1:0]  _GEN_26;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
+        automatic logic [7:0]  _GEN_27;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
+        automatic logic [50:0] _GEN_28;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
+        automatic logic [3:0]  _GEN_29;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
+        automatic logic [7:0]  _GEN_30;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
+        automatic logic [15:0] _GEN_31;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
+        automatic logic [1:0]  _GEN_32;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
+        automatic logic [3:0]  _GEN_33;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
+        automatic logic [7:0]  _GEN_34;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
+        automatic logic [3:0]  _GEN_35;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
         automatic logic [5:0]  lzCount;	// src/main/scala/chisel3/util/Mux.scala:50:70
-        _GEN_21 =
+        _GEN_22 =
           {{absB[23:16], absB[31:28]} & 12'hF0F, 4'h0} | {absB[31:24], absB[39:32]}
           & 16'hF0F;	// src/main/scala/superscalar/backend/exu/div.scala:178:17, :179:40
-        _GEN_22 =
+        _GEN_23 =
           {absB[11:8],
            absB[15:12],
            absB[19:16],
-           _GEN_21,
+           _GEN_22,
            absB[39:36],
            absB[43:40],
            absB[47:46]} & 38'h3333333333;	// src/main/scala/superscalar/backend/exu/div.scala:178:17, :179:40
-        _GEN_23 = _GEN_22[37:30] | {absB[15:12], absB[19:16]} & 8'h33;	// src/main/scala/superscalar/backend/exu/div.scala:178:17, :179:40
-        _GEN_24 = _GEN_22[29:14] | _GEN_21 & 16'h3333;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
-        _GEN_25 = _GEN_22[11:10] | absB[37:36];	// src/main/scala/superscalar/backend/exu/div.scala:178:17, :179:40
-        _GEN_26 = {_GEN_22[5:0], 2'h0} | {absB[47:44], absB[51:48]} & 8'h33;	// src/main/scala/superscalar/backend/exu/div.scala:117:28, :178:17, :179:40
-        _GEN_27 =
+        _GEN_24 = _GEN_23[37:30] | {absB[15:12], absB[19:16]} & 8'h33;	// src/main/scala/superscalar/backend/exu/div.scala:178:17, :179:40
+        _GEN_25 = _GEN_23[29:14] | _GEN_22 & 16'h3333;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
+        _GEN_26 = _GEN_23[11:10] | absB[37:36];	// src/main/scala/superscalar/backend/exu/div.scala:178:17, :179:40
+        _GEN_27 = {_GEN_23[5:0], 2'h0} | {absB[47:44], absB[51:48]} & 8'h33;	// src/main/scala/superscalar/backend/exu/div.scala:117:28, :178:17, :179:40
+        _GEN_28 =
           {absB[5:4],
            absB[7:6],
            absB[9:8],
-           _GEN_23,
            _GEN_24,
-           _GEN_21[3:2],
            _GEN_25,
+           _GEN_22[3:2],
+           _GEN_26,
            absB[39:38],
            absB[41:40],
-           _GEN_26,
+           _GEN_27,
            absB[51:50],
            absB[53:52],
            absB[55]} & 51'h5555555555555;	// src/main/scala/superscalar/backend/exu/div.scala:178:17, :179:40
-        _GEN_28 = _GEN_27[50:47] | {absB[7:6], absB[9:8]} & 4'h5;	// src/main/scala/superscalar/backend/exu/div.scala:178:17, :179:40
-        _GEN_29 = _GEN_27[46:39] | _GEN_23 & 8'h55;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
-        _GEN_30 = _GEN_27[38:23] | _GEN_24 & 16'h5555;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
-        _GEN_31 = {_GEN_21[3], 1'h0} | _GEN_25 & 2'h1;	// src/main/scala/superscalar/backend/exu/div.scala:30:22, :98:42, :179:40
-        _GEN_32 = _GEN_27[18:15] | {absB[39:38], absB[41:40]} & 4'h5;	// src/main/scala/superscalar/backend/exu/div.scala:178:17, :179:40
-        _GEN_33 = _GEN_27[14:7] | _GEN_26 & 8'h55;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
-        _GEN_34 = {_GEN_27[2:0], 1'h0} | {absB[55:54], absB[57:56]} & 4'h5;	// src/main/scala/superscalar/backend/exu/div.scala:30:22, :178:17, :179:40
+        _GEN_29 = _GEN_28[50:47] | {absB[7:6], absB[9:8]} & 4'h5;	// src/main/scala/superscalar/backend/exu/div.scala:178:17, :179:40
+        _GEN_30 = _GEN_28[46:39] | _GEN_24 & 8'h55;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
+        _GEN_31 = _GEN_28[38:23] | _GEN_25 & 16'h5555;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
+        _GEN_32 = {_GEN_22[3], 1'h0} | _GEN_26 & 2'h1;	// src/main/scala/superscalar/backend/exu/div.scala:30:22, :98:42, :179:40
+        _GEN_33 = _GEN_28[18:15] | {absB[39:38], absB[41:40]} & 4'h5;	// src/main/scala/superscalar/backend/exu/div.scala:178:17, :179:40
+        _GEN_34 = _GEN_28[14:7] | _GEN_27 & 8'h55;	// src/main/scala/superscalar/backend/exu/div.scala:179:40
+        _GEN_35 = {_GEN_28[2:0], 1'h0} | {absB[55:54], absB[57:56]} & 4'h5;	// src/main/scala/superscalar/backend/exu/div.scala:30:22, :178:17, :179:40
         lzCount =
           absB[63]
             ? 6'h0
@@ -61132,110 +61230,110 @@ module SRT16Divider(	// src/main/scala/superscalar/backend/exu/div.scala:6:7
                                 ? 6'h5
                                 : absB[57]
                                     ? 6'h6
-                                    : _GEN_34[0]
+                                    : _GEN_35[0]
                                         ? 6'h7
-                                        : _GEN_34[1]
+                                        : _GEN_35[1]
                                             ? 6'h8
-                                            : _GEN_34[2]
+                                            : _GEN_35[2]
                                                 ? 6'h9
-                                                : _GEN_34[3]
+                                                : _GEN_35[3]
                                                     ? 6'hA
                                                     : absB[52]
                                                         ? 6'hB
                                                         : absB[51]
                                                             ? 6'hC
-                                                            : _GEN_27[5] | absB[50]
+                                                            : _GEN_28[5] | absB[50]
                                                                 ? 6'hD
-                                                                : _GEN_26[1]
+                                                                : _GEN_27[1]
                                                                     ? 6'hE
-                                                                    : _GEN_33[0]
+                                                                    : _GEN_34[0]
                                                                         ? 6'hF
-                                                                        : _GEN_33[1]
+                                                                        : _GEN_34[1]
                                                                             ? 6'h10
-                                                                            : _GEN_33[2]
+                                                                            : _GEN_34[2]
                                                                                 ? 6'h11
-                                                                                : _GEN_33[3]
+                                                                                : _GEN_34[3]
                                                                                     ? 6'h12
-                                                                                    : _GEN_33[4]
+                                                                                    : _GEN_34[4]
                                                                                         ? 6'h13
-                                                                                        : _GEN_33[5]
+                                                                                        : _GEN_34[5]
                                                                                             ? 6'h14
-                                                                                            : _GEN_33[6]
+                                                                                            : _GEN_34[6]
                                                                                                 ? 6'h15
-                                                                                                : _GEN_33[7]
+                                                                                                : _GEN_34[7]
                                                                                                     ? 6'h16
-                                                                                                    : _GEN_32[0]
+                                                                                                    : _GEN_33[0]
                                                                                                         ? 6'h17
-                                                                                                        : _GEN_32[1]
+                                                                                                        : _GEN_33[1]
                                                                                                             ? 6'h18
-                                                                                                            : _GEN_32[2]
+                                                                                                            : _GEN_33[2]
                                                                                                                 ? 6'h19
-                                                                                                                : _GEN_32[3]
+                                                                                                                : _GEN_33[3]
                                                                                                                     ? 6'h1A
-                                                                                                                    : _GEN_31[0]
+                                                                                                                    : _GEN_32[0]
                                                                                                                         ? 6'h1B
-                                                                                                                        : _GEN_31[1]
+                                                                                                                        : _GEN_32[1]
                                                                                                                             ? 6'h1C
-                                                                                                                            : _GEN_27[21]
-                                                                                                                              | _GEN_21[2]
+                                                                                                                            : _GEN_28[21]
+                                                                                                                              | _GEN_22[2]
                                                                                                                                 ? 6'h1D
-                                                                                                                                : _GEN_24[1]
+                                                                                                                                : _GEN_25[1]
                                                                                                                                     ? 6'h1E
-                                                                                                                                    : _GEN_30[0]
+                                                                                                                                    : _GEN_31[0]
                                                                                                                                         ? 6'h1F
-                                                                                                                                        : _GEN_30[1]
+                                                                                                                                        : _GEN_31[1]
                                                                                                                                             ? 6'h20
-                                                                                                                                            : _GEN_30[2]
+                                                                                                                                            : _GEN_31[2]
                                                                                                                                                 ? 6'h21
-                                                                                                                                                : _GEN_30[3]
+                                                                                                                                                : _GEN_31[3]
                                                                                                                                                     ? 6'h22
-                                                                                                                                                    : _GEN_30[4]
+                                                                                                                                                    : _GEN_31[4]
                                                                                                                                                         ? 6'h23
-                                                                                                                                                        : _GEN_30[5]
+                                                                                                                                                        : _GEN_31[5]
                                                                                                                                                             ? 6'h24
-                                                                                                                                                            : _GEN_30[6]
+                                                                                                                                                            : _GEN_31[6]
                                                                                                                                                                 ? 6'h25
-                                                                                                                                                                : _GEN_30[7]
+                                                                                                                                                                : _GEN_31[7]
                                                                                                                                                                     ? 6'h26
-                                                                                                                                                                    : _GEN_30[8]
+                                                                                                                                                                    : _GEN_31[8]
                                                                                                                                                                         ? 6'h27
-                                                                                                                                                                        : _GEN_30[9]
+                                                                                                                                                                        : _GEN_31[9]
                                                                                                                                                                             ? 6'h28
-                                                                                                                                                                            : _GEN_30[10]
+                                                                                                                                                                            : _GEN_31[10]
                                                                                                                                                                                 ? 6'h29
-                                                                                                                                                                                : _GEN_30[11]
+                                                                                                                                                                                : _GEN_31[11]
                                                                                                                                                                                     ? 6'h2A
-                                                                                                                                                                                    : _GEN_30[12]
+                                                                                                                                                                                    : _GEN_31[12]
                                                                                                                                                                                         ? 6'h2B
-                                                                                                                                                                                        : _GEN_30[13]
+                                                                                                                                                                                        : _GEN_31[13]
                                                                                                                                                                                             ? 6'h2C
-                                                                                                                                                                                            : _GEN_30[14]
+                                                                                                                                                                                            : _GEN_31[14]
                                                                                                                                                                                                 ? 6'h2D
-                                                                                                                                                                                                : _GEN_30[15]
+                                                                                                                                                                                                : _GEN_31[15]
                                                                                                                                                                                                     ? 6'h2E
-                                                                                                                                                                                                    : _GEN_29[0]
+                                                                                                                                                                                                    : _GEN_30[0]
                                                                                                                                                                                                         ? 6'h2F
-                                                                                                                                                                                                        : _GEN_29[1]
+                                                                                                                                                                                                        : _GEN_30[1]
                                                                                                                                                                                                             ? 6'h30
-                                                                                                                                                                                                            : _GEN_29[2]
+                                                                                                                                                                                                            : _GEN_30[2]
                                                                                                                                                                                                                 ? 6'h31
-                                                                                                                                                                                                                : _GEN_29[3]
+                                                                                                                                                                                                                : _GEN_30[3]
                                                                                                                                                                                                                     ? 6'h32
-                                                                                                                                                                                                                    : _GEN_29[4]
+                                                                                                                                                                                                                    : _GEN_30[4]
                                                                                                                                                                                                                         ? 6'h33
-                                                                                                                                                                                                                        : _GEN_29[5]
+                                                                                                                                                                                                                        : _GEN_30[5]
                                                                                                                                                                                                                             ? 6'h34
-                                                                                                                                                                                                                            : _GEN_29[6]
+                                                                                                                                                                                                                            : _GEN_30[6]
                                                                                                                                                                                                                                 ? 6'h35
-                                                                                                                                                                                                                                : _GEN_29[7]
+                                                                                                                                                                                                                                : _GEN_30[7]
                                                                                                                                                                                                                                     ? 6'h36
-                                                                                                                                                                                                                                    : _GEN_28[0]
+                                                                                                                                                                                                                                    : _GEN_29[0]
                                                                                                                                                                                                                                         ? 6'h37
-                                                                                                                                                                                                                                        : _GEN_28[1]
+                                                                                                                                                                                                                                        : _GEN_29[1]
                                                                                                                                                                                                                                             ? 6'h38
-                                                                                                                                                                                                                                            : _GEN_28[2]
+                                                                                                                                                                                                                                            : _GEN_29[2]
                                                                                                                                                                                                                                                 ? 6'h39
-                                                                                                                                                                                                                                                : _GEN_28[3]
+                                                                                                                                                                                                                                                : _GEN_29[3]
                                                                                                                                                                                                                                                     ? 6'h3A
                                                                                                                                                                                                                                                     : absB[4]
                                                                                                                                                                                                                                                         ? 6'h3B
@@ -61245,36 +61343,12 @@ module SRT16Divider(	// src/main/scala/superscalar/backend/exu/div.scala:6:7
                                                                                                                                                                                                                                                                 ? 6'h3D
                                                                                                                                                                                                                                                                 : {5'h1F,
                                                                                                                                                                                                                                                                    ~(absB[1])};	// src/main/scala/chisel3/util/Mux.scala:50:70, src/main/scala/chisel3/util/OneHot.scala:48:45, src/main/scala/superscalar/backend/exu/div.scala:34:26, :178:17, :179:40
-        shiftAmt <= lzCount == 6'h0 ? 6'h0 : lzCount - 6'h1;	// src/main/scala/chisel3/util/Mux.scala:50:70, src/main/scala/superscalar/backend/exu/div.scala:34:26, :209:{29,38,60}
+        shiftAmt <= lzCount == 6'h0 ? 6'h0 : lzCount - 6'h1;	// src/main/scala/chisel3/util/Mux.scala:50:70, src/main/scala/superscalar/backend/exu/div.scala:34:26, :222:{29,38,60}
       end
-      if (_GEN_10 | ~_GEN_9) begin	// src/main/scala/superscalar/backend/exu/div.scala:45:22, :181:18, :184:19
+      if (_GEN_11 | ~_GEN_10) begin	// src/main/scala/superscalar/backend/exu/div.scala:45:22, :185:18, :188:19
       end
-      else	// src/main/scala/superscalar/backend/exu/div.scala:45:22, :181:18, :184:19
-        d2Reg <= {3'h0, _dNorm_T[62:0], 1'h0};	// src/main/scala/superscalar/backend/exu/div.scala:30:22, :45:22, :77:34, :218:{27,39}, :220:15
-      if (~(io_flush | ~(|state) | _GEN_9 | _GEN_11)) begin	// src/main/scala/superscalar/backend/exu/div.scala:24:22, :166:25, :169:31, :181:18, :184:19
-        if (_GEN_13) begin	// src/main/scala/superscalar/backend/exu/div.scala:184:19
-          automatic logic [66:0] _rawRem_T_2;	// src/main/scala/superscalar/backend/exu/div.scala:246:37
-          automatic logic [63:0] cq;	// src/main/scala/superscalar/backend/exu/div.scala:249:21
-          automatic logic [63:0] cr;	// src/main/scala/superscalar/backend/exu/div.scala:252:25
-          _rawRem_T_2 = prSum[130:64] + prCarry[130:64];	// src/main/scala/superscalar/backend/exu/div.scala:40:24, :41:24, :246:{27,37,46}
-          cq = _rawRem_T_2[66] ? qmReg : qReg;	// src/main/scala/superscalar/backend/exu/div.scala:49:22, :50:22, :246:37, :247:30, :249:21
-          cr =
-            (_rawRem_T_2[66] ? _rawRem_T_2[63:0] + dReg[63:0] : _rawRem_T_2[63:0])
-            >> shiftAmt;	// src/main/scala/superscalar/backend/exu/div.scala:34:26, :44:22, :246:37, :247:30, :250:{25,43}, :252:25
-          finalQuotient <= signQ ? ~cq + 64'h1 : cq;	// src/main/scala/superscalar/backend/exu/div.scala:30:22, :169:31, :178:37, :249:21, :254:{30,39,44}
-          finalRemainder <= signR ? ~cr + 64'h1 : cr;	// src/main/scala/superscalar/backend/exu/div.scala:31:22, :170:31, :178:37, :252:25, :255:{30,39,44}
-        end
-        else if (_GEN_14) begin	// src/main/scala/superscalar/backend/exu/div.scala:184:19
-          if (divByZero) begin	// src/main/scala/superscalar/backend/exu/div.scala:32:26
-            finalQuotient <= 64'hFFFFFFFFFFFFFFFF;	// src/main/scala/superscalar/backend/exu/div.scala:169:31, :179:40
-            finalRemainder <= signR ? ~(prSum[63:0]) + 64'h1 : prSum[63:0];	// src/main/scala/superscalar/backend/exu/div.scala:31:22, :40:24, :170:31, :178:37, :263:32, :264:{32,41,53}
-          end
-          else if (overflow) begin	// src/main/scala/superscalar/backend/exu/div.scala:33:26
-            finalQuotient <= 64'h8000000000000000;	// src/main/scala/superscalar/backend/exu/div.scala:169:31, :189:57
-            finalRemainder <= 64'h0;	// src/main/scala/superscalar/backend/exu/div.scala:49:22, :170:31
-          end
-        end
-      end
+      else	// src/main/scala/superscalar/backend/exu/div.scala:45:22, :185:18, :188:19
+        d2Reg <= {3'h0, _dNorm_T[62:0], 1'h0};	// src/main/scala/superscalar/backend/exu/div.scala:30:22, :45:22, :77:34, :231:{27,39}, :233:15
     end
   end // always @(posedge)
   `ifdef ENABLE_INITIAL_REG_	// src/main/scala/superscalar/backend/exu/div.scala:6:7
@@ -61482,28 +61556,28 @@ module MguUnit(	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7
   input         io_redirect_bits_flushItself	// src/main/scala/superscalar/backend/exu/MguUnit.scala:15:14
 );
 
-  reg  [4:0]   mulUopStage3_r_rob_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_rob_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [4:0]   mulUopStage2_r_rob_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_rob_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [4:0]   mulUopStage1_r_rob_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_rob_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
+  reg  [4:0]   mulUopStage3_r_rob_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_rob_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [4:0]   mulUopStage2_r_rob_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_rob_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [4:0]   mulUopStage1_r_rob_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_rob_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
   reg          mulValid3_valid;	// src/main/scala/superscalar/common/types.scala:47:24
   reg          mulValid2_valid;	// src/main/scala/superscalar/common/types.scala:47:24
   reg          mulValid1_valid;	// src/main/scala/superscalar/common/types.scala:47:24
-  wire         mulReady3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:86:25
-  wire         mulReady2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:85:25
-  wire         mulReady1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:84:25
-  wire         mulFire3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:81:38
-  wire         _div_io_out_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:56:19
-  wire [63:0]  _div_io_out_bits_quotient;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:56:19
-  wire [63:0]  _div_io_out_bits_remainder;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:56:19
-  wire [127:0] _mul_io_p;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:55:19
+  wire         mulReady3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:98:25
+  wire         mulReady2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:97:25
+  wire         mulReady1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:25
+  wire         mulFire3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:93:38
+  wire         _div_io_out_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:66:19
+  wire [63:0]  _div_io_out_bits_quotient;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:66:19
+  wire [63:0]  _div_io_out_bits_remainder;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:66:19
+  wire [127:0] _mul_io_p;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:65:19
   wire [19:0]  imm_ip =
     io_req_bits_uop_imm_sel == 3'h6 ? 20'h0 : io_req_bits_uop_imm_packed;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:351:{17,23}
   wire         _imm_i4_1_T = io_req_bits_uop_imm_sel == 3'h3;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:354:27
   wire         _imm_i11_T_1 = io_req_bits_uop_imm_sel == 3'h4;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:355:44
-  wire [63:0]  op1_raw = io_req_bits_uop_op1_sel == 2'h0 ? io_req_bits_prs1_data : 64'h0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:38:44
+  wire [63:0]  op1_raw = io_req_bits_uop_op1_sel == 2'h0 ? io_req_bits_prs1_data : 64'h0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:47:44
   wire [63:0]  op2_raw =
     io_req_bits_uop_op2_sel == 3'h0
       ? io_req_bits_prs2_data
@@ -61519,11 +61593,19 @@ module MguUnit(	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7
              _imm_i4_1_T ? 5'h0 : imm_ip[13:9],
              (io_req_bits_uop_imm_sel == 3'h1 | io_req_bits_uop_imm_sel == 3'h0)
                & imm_ip[8]}
-          : 64'h0;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:351:17, :353:18, :354:{21,27,39}, :355:{21,36,44,56}, :356:21, :357:{21,36,44,56}, :358:{21,44}, :359:{21,44}, :360:{21,27,36,44}, src/main/scala/superscalar/backend/exu/MguUnit.scala:28:13, :38:44, :42:44
+          : 64'h0;	// src/main/scala/superscalar/backend/decode/DecodeTable.scala:351:17, :353:18, :354:{21,27,39}, :355:{21,36,44,56}, :356:21, :357:{21,36,44,56}, :358:{21,44}, :359:{21,44}, :360:{21,27,36,44}, src/main/scala/superscalar/backend/exu/MguUnit.scala:28:13, :47:44, :51:44
+  wire         isUnsignedWordDiv =
+    io_req_bits_uop_fu_code_4 & ~io_req_bits_uop_fcn_dw
+    & (io_req_bits_uop_fcn_op == 5'h5 | io_req_bits_uop_fcn_op == 5'h7);	// src/main/scala/superscalar/backend/exu/MguUnit.scala:58:27, :59:{43,59,72,87}
   wire [63:0]  op1_data =
-    io_req_bits_uop_fcn_dw ? op1_raw : {{32{op1_raw[31]}}, op1_raw[31:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:28:{13,18,43}, :38:44, :51:{21,45}
+    io_req_bits_uop_fcn_dw
+      ? op1_raw
+      : {isUnsignedWordDiv ? 32'h0 : {32{op1_raw[31]}}, op1_raw[31:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:28:{13,18,43}, :33:13, :47:44, :59:43, :61:{21,33,68}
   wire [63:0]  op2_data =
-    io_req_bits_uop_fcn_dw ? op2_raw : {{32{op2_raw[31]}}, op2_raw[31:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:28:{13,18,43}, :42:44, :52:{21,45}
+    io_req_bits_uop_fcn_dw
+      ? op2_raw
+      : {isUnsignedWordDiv ? 32'h0 : {32{op2_raw[31]}}, op2_raw[31:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:28:{13,18,43}, :33:13, :51:44, :59:43, :62:{21,33,68}
+  wire         is_zero = op2_data == 64'h0 & io_req_bits_uop_fu_code_4;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:47:44, :62:21, :68:{27,36}
   wire         div_flush_differentFlag =
     io_redirect_bits_robPtr_flag ^ io_req_bits_uop_rob_ptr_flag;	// Utility/src/main/scala/utility/CircularQueuePtr.scala:72:35
   wire         div_flush_compare =
@@ -61536,323 +61618,340 @@ module MguUnit(	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7
     io_req_valid & io_req_bits_uop_fu_code_4
     & ~(io_redirect_valid
         & (div_flush_differentFlag ^ div_flush_compare | io_redirect_bits_flushItself
-           & _div_io_flush_T_1 == _mul0_flush_T_2));	// Utility/src/main/scala/utility/CircularQueuePtr.scala:61:{40,47,56}, :72:35, :73:30, :74:19, src/main/scala/superscalar/backend/exu/MguUnit.scala:58:37, :60:{41,44}, src/main/scala/superscalar/backend/rob/Rob.scala:95:{52,82}
-  wire         _mul_b_signed_T = io_req_bits_uop_fcn_op != 5'h3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:64:53
+           & _div_io_flush_T_1 == _mul0_flush_T_2)) & ~is_zero;	// Utility/src/main/scala/utility/CircularQueuePtr.scala:61:{40,47,56}, :72:35, :73:30, :74:19, src/main/scala/superscalar/backend/exu/MguUnit.scala:68:36, :70:37, :72:{44,55,58}, src/main/scala/superscalar/backend/rob/Rob.scala:95:{52,82}
+  wire         _mul_b_signed_T = io_req_bits_uop_fcn_op != 5'h3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:76:53
   wire         mul1_flush =
     io_redirect_valid
     & (io_redirect_bits_robPtr_flag ^ mulUopStage1_r_rob_ptr_flag
        ^ io_redirect_bits_robPtr_value < mulUopStage1_r_rob_ptr_value
        | io_redirect_bits_flushItself
        & _div_io_flush_T_1 == {mulUopStage1_r_rob_ptr_flag,
-                               mulUopStage1_r_rob_ptr_value});	// Utility/src/main/scala/utility/CircularQueuePtr.scala:61:{40,47,56}, :73:30, :74:19, src/main/scala/superscalar/backend/exu/MguUnit.scala:73:38, :94:28, src/main/scala/superscalar/backend/rob/Rob.scala:95:{52,82}
+                               mulUopStage1_r_rob_ptr_value});	// Utility/src/main/scala/utility/CircularQueuePtr.scala:61:{40,47,56}, :73:30, :74:19, src/main/scala/superscalar/backend/exu/MguUnit.scala:85:38, :106:28, src/main/scala/superscalar/backend/rob/Rob.scala:95:{52,82}
   wire         mul2_flush =
     io_redirect_valid
     & (io_redirect_bits_robPtr_flag ^ mulUopStage2_r_rob_ptr_flag
        ^ io_redirect_bits_robPtr_value < mulUopStage2_r_rob_ptr_value
        | io_redirect_bits_flushItself
        & _div_io_flush_T_1 == {mulUopStage2_r_rob_ptr_flag,
-                               mulUopStage2_r_rob_ptr_value});	// Utility/src/main/scala/utility/CircularQueuePtr.scala:61:{40,47,56}, :73:30, :74:19, src/main/scala/superscalar/backend/exu/MguUnit.scala:74:38, :95:28, src/main/scala/superscalar/backend/rob/Rob.scala:95:{52,82}
+                               mulUopStage2_r_rob_ptr_value});	// Utility/src/main/scala/utility/CircularQueuePtr.scala:61:{40,47,56}, :73:30, :74:19, src/main/scala/superscalar/backend/exu/MguUnit.scala:86:38, :107:28, src/main/scala/superscalar/backend/rob/Rob.scala:95:{52,82}
   wire         mul3_flush =
     io_redirect_valid
     & (io_redirect_bits_robPtr_flag ^ mulUopStage3_r_rob_ptr_flag
        ^ io_redirect_bits_robPtr_value < mulUopStage3_r_rob_ptr_value
        | io_redirect_bits_flushItself
        & _div_io_flush_T_1 == {mulUopStage3_r_rob_ptr_flag,
-                               mulUopStage3_r_rob_ptr_value});	// Utility/src/main/scala/utility/CircularQueuePtr.scala:61:{40,47,56}, :73:30, :74:19, src/main/scala/superscalar/backend/exu/MguUnit.scala:75:38, :96:28, src/main/scala/superscalar/backend/rob/Rob.scala:95:{52,82}
+                               mulUopStage3_r_rob_ptr_value});	// Utility/src/main/scala/utility/CircularQueuePtr.scala:61:{40,47,56}, :73:30, :74:19, src/main/scala/superscalar/backend/exu/MguUnit.scala:87:38, :108:28, src/main/scala/superscalar/backend/rob/Rob.scala:95:{52,82}
   wire         mulFire0 =
     io_req_valid & io_req_bits_uop_fu_code_3 & mulReady1
     & ~(io_redirect_valid
         & (div_flush_differentFlag ^ div_flush_compare | io_redirect_bits_flushItself
-           & _div_io_flush_T_1 == _mul0_flush_T_2));	// Utility/src/main/scala/utility/CircularQueuePtr.scala:61:{40,47,56}, :72:35, :73:30, :74:19, src/main/scala/superscalar/backend/exu/MguUnit.scala:72:38, :78:{50,53}, :84:25, src/main/scala/superscalar/backend/rob/Rob.scala:95:{52,82}
-  wire         mulFire1 = mulValid1_valid & mulReady2 & ~mul1_flush;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:73:38, :79:{38,41}, :85:25, src/main/scala/superscalar/common/types.scala:47:24
-  wire         mulFire2 = mulValid2_valid & mulReady3 & ~mul2_flush;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:74:38, :80:{38,41}, :86:25, src/main/scala/superscalar/common/types.scala:47:24
-  assign mulFire3 = mulValid3_valid & ~mul3_flush;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:75:38, :81:{38,41}, src/main/scala/superscalar/common/types.scala:47:24
-  assign mulReady1 = mulFire1 | ~mulValid1_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:79:38, :84:{25,28}, src/main/scala/superscalar/common/types.scala:47:24
-  assign mulReady2 = mulFire2 | ~mulValid2_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:80:38, :85:{25,28}, src/main/scala/superscalar/common/types.scala:47:24
-  assign mulReady3 = mulFire3 | ~mulValid3_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:81:38, :86:{25,28}, src/main/scala/superscalar/common/types.scala:47:24
-  reg          mulUopStage1_r_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [39:0]  mulUopStage1_r_pc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [31:0]  mulUopStage1_r_inst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_ftqPtr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [3:0]   mulUopStage1_r_ftqPtr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [1:0]   mulUopStage1_r_ftq_offset;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [1:0]   mulUopStage1_r_cfi_idx;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_pred_taken;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [39:0]  mulUopStage1_r_pred_target;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_exception;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [15:0]  mulUopStage1_r_exceptionVec;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_iq_type_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_iq_type_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_iq_type_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_iq_type_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_fu_code_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_fu_code_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_fu_code_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_fu_code_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_fu_code_4;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_fu_code_5;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_fu_code_6;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_fu_code_7;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_fu_code_8;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_fu_code_9;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_fu_code_10;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_iw_issued_partial_agen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_iw_issued_partial_dgen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [3:0]   mulUopStage1_r_br_type;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_is_sfence;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_is_eret;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_is_sys_pc2epc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [2:0]   mulUopStage1_r_imm_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [19:0]  mulUopStage1_r_imm_packed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [1:0]   mulUopStage1_r_op1_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [2:0]   mulUopStage1_r_op2_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_stq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [2:0]   mulUopStage1_r_stq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_ldq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [2:0]   mulUopStage1_r_ldq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [6:0]   mulUopStage1_r_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [6:0]   mulUopStage1_r_prs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [6:0]   mulUopStage1_r_prs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [6:0]   mulUopStage1_r_prs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [6:0]   mulUopStage1_r_old_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_prs1_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_prs2_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_prs3_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [4:0]   mulUopStage1_r_mem_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [1:0]   mulUopStage1_r_mem_size;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_mem_signed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_uses_ldq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_uses_stq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_is_unique;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_flush_on_commit;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [2:0]   mulUopStage1_r_csr_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [4:0]   mulUopStage1_r_ldst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [4:0]   mulUopStage1_r_lrs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [4:0]   mulUopStage1_r_lrs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [4:0]   mulUopStage1_r_lrs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [1:0]   mulUopStage1_r_dst_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [1:0]   mulUopStage1_r_lrs1_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [1:0]   mulUopStage1_r_lrs2_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_frs3_en;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage1_r_fcn_dw;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg  [4:0]   mulUopStage1_r_fcn_op;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-  reg          mulUopStage2_r_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [39:0]  mulUopStage2_r_pc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [31:0]  mulUopStage2_r_inst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_ftqPtr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [3:0]   mulUopStage2_r_ftqPtr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [1:0]   mulUopStage2_r_ftq_offset;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [1:0]   mulUopStage2_r_cfi_idx;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_pred_taken;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [39:0]  mulUopStage2_r_pred_target;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_exception;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [15:0]  mulUopStage2_r_exceptionVec;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_iq_type_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_iq_type_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_iq_type_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_iq_type_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_fu_code_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_fu_code_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_fu_code_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_fu_code_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_fu_code_4;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_fu_code_5;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_fu_code_6;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_fu_code_7;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_fu_code_8;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_fu_code_9;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_fu_code_10;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_iw_issued_partial_agen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_iw_issued_partial_dgen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [3:0]   mulUopStage2_r_br_type;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_is_sfence;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_is_eret;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_is_sys_pc2epc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [2:0]   mulUopStage2_r_imm_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [19:0]  mulUopStage2_r_imm_packed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [1:0]   mulUopStage2_r_op1_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [2:0]   mulUopStage2_r_op2_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_stq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [2:0]   mulUopStage2_r_stq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_ldq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [2:0]   mulUopStage2_r_ldq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [6:0]   mulUopStage2_r_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [6:0]   mulUopStage2_r_prs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [6:0]   mulUopStage2_r_prs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [6:0]   mulUopStage2_r_prs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [6:0]   mulUopStage2_r_old_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_prs1_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_prs2_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_prs3_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [4:0]   mulUopStage2_r_mem_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [1:0]   mulUopStage2_r_mem_size;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_mem_signed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_uses_ldq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_uses_stq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_is_unique;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_flush_on_commit;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [2:0]   mulUopStage2_r_csr_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [4:0]   mulUopStage2_r_ldst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [4:0]   mulUopStage2_r_lrs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [4:0]   mulUopStage2_r_lrs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [4:0]   mulUopStage2_r_lrs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [1:0]   mulUopStage2_r_dst_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [1:0]   mulUopStage2_r_lrs1_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [1:0]   mulUopStage2_r_lrs2_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_frs3_en;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage2_r_fcn_dw;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg  [4:0]   mulUopStage2_r_fcn_op;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28
-  reg          mulUopStage3_r_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [39:0]  mulUopStage3_r_pc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [31:0]  mulUopStage3_r_inst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_ftqPtr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [3:0]   mulUopStage3_r_ftqPtr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [1:0]   mulUopStage3_r_ftq_offset;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [1:0]   mulUopStage3_r_cfi_idx;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_pred_taken;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [39:0]  mulUopStage3_r_pred_target;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_exception;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [15:0]  mulUopStage3_r_exceptionVec;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_iq_type_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_iq_type_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_iq_type_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_iq_type_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_fu_code_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_fu_code_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_fu_code_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_fu_code_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_fu_code_4;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_fu_code_5;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_fu_code_6;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_fu_code_7;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_fu_code_8;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_fu_code_9;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_fu_code_10;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_iw_issued_partial_agen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_iw_issued_partial_dgen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [3:0]   mulUopStage3_r_br_type;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_is_sfence;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_is_eret;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_is_sys_pc2epc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [2:0]   mulUopStage3_r_imm_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [19:0]  mulUopStage3_r_imm_packed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [1:0]   mulUopStage3_r_op1_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [2:0]   mulUopStage3_r_op2_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_stq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [2:0]   mulUopStage3_r_stq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_ldq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [2:0]   mulUopStage3_r_ldq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [6:0]   mulUopStage3_r_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [6:0]   mulUopStage3_r_prs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [6:0]   mulUopStage3_r_prs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [6:0]   mulUopStage3_r_prs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [6:0]   mulUopStage3_r_old_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_prs1_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_prs2_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_prs3_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [4:0]   mulUopStage3_r_mem_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [1:0]   mulUopStage3_r_mem_size;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_mem_signed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_uses_ldq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_uses_stq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_is_unique;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_flush_on_commit;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [2:0]   mulUopStage3_r_csr_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [4:0]   mulUopStage3_r_ldst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [4:0]   mulUopStage3_r_lrs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [4:0]   mulUopStage3_r_lrs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [4:0]   mulUopStage3_r_lrs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [1:0]   mulUopStage3_r_dst_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [1:0]   mulUopStage3_r_lrs1_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [1:0]   mulUopStage3_r_lrs2_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_frs3_en;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          mulUopStage3_r_fcn_dw;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg  [4:0]   mulUopStage3_r_fcn_op;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:96:28
-  reg          divUopReg_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [39:0]  divUopReg_pc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [31:0]  divUopReg_inst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_ftqPtr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [3:0]   divUopReg_ftqPtr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [1:0]   divUopReg_ftq_offset;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [1:0]   divUopReg_cfi_idx;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_pred_taken;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [39:0]  divUopReg_pred_target;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_exception;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [15:0]  divUopReg_exceptionVec;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_iq_type_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_iq_type_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_iq_type_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_iq_type_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_fu_code_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_fu_code_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_fu_code_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_fu_code_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_fu_code_4;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_fu_code_5;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_fu_code_6;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_fu_code_7;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_fu_code_8;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_fu_code_9;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_fu_code_10;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_iw_issued_partial_agen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_iw_issued_partial_dgen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [3:0]   divUopReg_br_type;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_is_sfence;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_is_eret;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_is_sys_pc2epc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [2:0]   divUopReg_imm_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [19:0]  divUopReg_imm_packed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [1:0]   divUopReg_op1_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [2:0]   divUopReg_op2_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_rob_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [4:0]   divUopReg_rob_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_stq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [2:0]   divUopReg_stq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_ldq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [2:0]   divUopReg_ldq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [6:0]   divUopReg_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [6:0]   divUopReg_prs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [6:0]   divUopReg_prs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [6:0]   divUopReg_prs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [6:0]   divUopReg_old_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_prs1_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_prs2_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_prs3_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [4:0]   divUopReg_mem_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [1:0]   divUopReg_mem_size;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_mem_signed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_uses_ldq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_uses_stq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_is_unique;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_flush_on_commit;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [2:0]   divUopReg_csr_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [4:0]   divUopReg_ldst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [4:0]   divUopReg_lrs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [4:0]   divUopReg_lrs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [4:0]   divUopReg_lrs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [1:0]   divUopReg_dst_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [1:0]   divUopReg_lrs1_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [1:0]   divUopReg_lrs2_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_frs3_en;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg          divUopReg_fcn_dw;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-  reg  [4:0]   divUopReg_fcn_op;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+           & _div_io_flush_T_1 == _mul0_flush_T_2));	// Utility/src/main/scala/utility/CircularQueuePtr.scala:61:{40,47,56}, :72:35, :73:30, :74:19, src/main/scala/superscalar/backend/exu/MguUnit.scala:84:38, :90:{50,53}, :96:25, src/main/scala/superscalar/backend/rob/Rob.scala:95:{52,82}
+  wire         mulFire1 = mulValid1_valid & mulReady2 & ~mul1_flush;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:85:38, :91:{38,41}, :97:25, src/main/scala/superscalar/common/types.scala:47:24
+  wire         mulFire2 = mulValid2_valid & mulReady3 & ~mul2_flush;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:86:38, :92:{38,41}, :98:25, src/main/scala/superscalar/common/types.scala:47:24
+  assign mulFire3 = mulValid3_valid & ~mul3_flush;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:87:38, :93:{38,41}, src/main/scala/superscalar/common/types.scala:47:24
+  assign mulReady1 = mulFire1 | ~mulValid1_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:91:38, :96:{25,28}, src/main/scala/superscalar/common/types.scala:47:24
+  assign mulReady2 = mulFire2 | ~mulValid2_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:92:38, :97:{25,28}, src/main/scala/superscalar/common/types.scala:47:24
+  assign mulReady3 = mulFire3 | ~mulValid3_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:93:38, :98:{25,28}, src/main/scala/superscalar/common/types.scala:47:24
+  reg          mulUopStage1_r_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [39:0]  mulUopStage1_r_pc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [31:0]  mulUopStage1_r_inst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_ftqPtr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [3:0]   mulUopStage1_r_ftqPtr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [1:0]   mulUopStage1_r_ftq_offset;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [1:0]   mulUopStage1_r_cfi_idx;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_pred_taken;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [39:0]  mulUopStage1_r_pred_target;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_exception;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [15:0]  mulUopStage1_r_exceptionVec;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_iq_type_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_iq_type_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_iq_type_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_iq_type_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_fu_code_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_fu_code_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_fu_code_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_fu_code_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_fu_code_4;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_fu_code_5;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_fu_code_6;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_fu_code_7;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_fu_code_8;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_fu_code_9;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_fu_code_10;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_iw_issued_partial_agen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_iw_issued_partial_dgen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [3:0]   mulUopStage1_r_br_type;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_is_sfence;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_is_eret;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_is_sys_pc2epc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [2:0]   mulUopStage1_r_imm_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [19:0]  mulUopStage1_r_imm_packed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [1:0]   mulUopStage1_r_op1_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [2:0]   mulUopStage1_r_op2_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_stq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [2:0]   mulUopStage1_r_stq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_ldq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [2:0]   mulUopStage1_r_ldq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [6:0]   mulUopStage1_r_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [6:0]   mulUopStage1_r_prs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [6:0]   mulUopStage1_r_prs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [6:0]   mulUopStage1_r_prs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [6:0]   mulUopStage1_r_old_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_prs1_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_prs2_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_prs3_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [4:0]   mulUopStage1_r_mem_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [1:0]   mulUopStage1_r_mem_size;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_mem_signed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_uses_ldq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_uses_stq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_is_unique;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_flush_on_commit;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [2:0]   mulUopStage1_r_csr_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [4:0]   mulUopStage1_r_ldst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [4:0]   mulUopStage1_r_lrs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [4:0]   mulUopStage1_r_lrs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [4:0]   mulUopStage1_r_lrs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [1:0]   mulUopStage1_r_dst_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [1:0]   mulUopStage1_r_lrs1_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [1:0]   mulUopStage1_r_lrs2_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_frs3_en;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage1_r_fcn_dw;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg  [4:0]   mulUopStage1_r_fcn_op;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+  reg          mulUopStage2_r_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [39:0]  mulUopStage2_r_pc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [31:0]  mulUopStage2_r_inst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_ftqPtr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [3:0]   mulUopStage2_r_ftqPtr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [1:0]   mulUopStage2_r_ftq_offset;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [1:0]   mulUopStage2_r_cfi_idx;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_pred_taken;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [39:0]  mulUopStage2_r_pred_target;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_exception;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [15:0]  mulUopStage2_r_exceptionVec;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_iq_type_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_iq_type_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_iq_type_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_iq_type_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_fu_code_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_fu_code_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_fu_code_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_fu_code_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_fu_code_4;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_fu_code_5;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_fu_code_6;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_fu_code_7;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_fu_code_8;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_fu_code_9;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_fu_code_10;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_iw_issued_partial_agen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_iw_issued_partial_dgen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [3:0]   mulUopStage2_r_br_type;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_is_sfence;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_is_eret;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_is_sys_pc2epc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [2:0]   mulUopStage2_r_imm_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [19:0]  mulUopStage2_r_imm_packed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [1:0]   mulUopStage2_r_op1_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [2:0]   mulUopStage2_r_op2_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_stq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [2:0]   mulUopStage2_r_stq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_ldq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [2:0]   mulUopStage2_r_ldq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [6:0]   mulUopStage2_r_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [6:0]   mulUopStage2_r_prs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [6:0]   mulUopStage2_r_prs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [6:0]   mulUopStage2_r_prs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [6:0]   mulUopStage2_r_old_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_prs1_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_prs2_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_prs3_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [4:0]   mulUopStage2_r_mem_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [1:0]   mulUopStage2_r_mem_size;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_mem_signed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_uses_ldq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_uses_stq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_is_unique;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_flush_on_commit;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [2:0]   mulUopStage2_r_csr_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [4:0]   mulUopStage2_r_ldst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [4:0]   mulUopStage2_r_lrs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [4:0]   mulUopStage2_r_lrs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [4:0]   mulUopStage2_r_lrs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [1:0]   mulUopStage2_r_dst_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [1:0]   mulUopStage2_r_lrs1_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [1:0]   mulUopStage2_r_lrs2_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_frs3_en;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage2_r_fcn_dw;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg  [4:0]   mulUopStage2_r_fcn_op;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+  reg          mulUopStage3_r_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [39:0]  mulUopStage3_r_pc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [31:0]  mulUopStage3_r_inst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_ftqPtr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [3:0]   mulUopStage3_r_ftqPtr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [1:0]   mulUopStage3_r_ftq_offset;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [1:0]   mulUopStage3_r_cfi_idx;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_pred_taken;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [39:0]  mulUopStage3_r_pred_target;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_exception;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [15:0]  mulUopStage3_r_exceptionVec;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_iq_type_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_iq_type_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_iq_type_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_iq_type_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_fu_code_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_fu_code_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_fu_code_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_fu_code_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_fu_code_4;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_fu_code_5;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_fu_code_6;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_fu_code_7;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_fu_code_8;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_fu_code_9;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_fu_code_10;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_iw_issued_partial_agen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_iw_issued_partial_dgen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [3:0]   mulUopStage3_r_br_type;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_is_sfence;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_is_eret;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_is_sys_pc2epc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [2:0]   mulUopStage3_r_imm_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [19:0]  mulUopStage3_r_imm_packed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [1:0]   mulUopStage3_r_op1_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [2:0]   mulUopStage3_r_op2_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_stq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [2:0]   mulUopStage3_r_stq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_ldq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [2:0]   mulUopStage3_r_ldq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [6:0]   mulUopStage3_r_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [6:0]   mulUopStage3_r_prs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [6:0]   mulUopStage3_r_prs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [6:0]   mulUopStage3_r_prs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [6:0]   mulUopStage3_r_old_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_prs1_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_prs2_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_prs3_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [4:0]   mulUopStage3_r_mem_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [1:0]   mulUopStage3_r_mem_size;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_mem_signed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_uses_ldq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_uses_stq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_is_unique;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_flush_on_commit;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [2:0]   mulUopStage3_r_csr_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [4:0]   mulUopStage3_r_ldst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [4:0]   mulUopStage3_r_lrs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [4:0]   mulUopStage3_r_lrs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [4:0]   mulUopStage3_r_lrs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [1:0]   mulUopStage3_r_dst_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [1:0]   mulUopStage3_r_lrs1_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [1:0]   mulUopStage3_r_lrs2_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_frs3_en;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          mulUopStage3_r_fcn_dw;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg  [4:0]   mulUopStage3_r_fcn_op;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:108:28
+  reg          divUopReg_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [39:0]  divUopReg_pc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [31:0]  divUopReg_inst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_ftqPtr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [3:0]   divUopReg_ftqPtr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [1:0]   divUopReg_ftq_offset;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [1:0]   divUopReg_cfi_idx;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_pred_taken;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [39:0]  divUopReg_pred_target;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_exception;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [15:0]  divUopReg_exceptionVec;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_iq_type_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_iq_type_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_iq_type_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_iq_type_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_fu_code_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_fu_code_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_fu_code_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_fu_code_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_fu_code_4;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_fu_code_5;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_fu_code_6;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_fu_code_7;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_fu_code_8;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_fu_code_9;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_fu_code_10;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_iw_issued_partial_agen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_iw_issued_partial_dgen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [3:0]   divUopReg_br_type;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_is_sfence;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_is_eret;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_is_sys_pc2epc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [2:0]   divUopReg_imm_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [19:0]  divUopReg_imm_packed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [1:0]   divUopReg_op1_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [2:0]   divUopReg_op2_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_rob_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [4:0]   divUopReg_rob_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_stq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [2:0]   divUopReg_stq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_ldq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [2:0]   divUopReg_ldq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [6:0]   divUopReg_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [6:0]   divUopReg_prs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [6:0]   divUopReg_prs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [6:0]   divUopReg_prs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [6:0]   divUopReg_old_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_prs1_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_prs2_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_prs3_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [4:0]   divUopReg_mem_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [1:0]   divUopReg_mem_size;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_mem_signed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_uses_ldq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_uses_stq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_is_unique;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_flush_on_commit;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [2:0]   divUopReg_csr_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [4:0]   divUopReg_ldst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [4:0]   divUopReg_lrs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [4:0]   divUopReg_lrs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [4:0]   divUopReg_lrs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [1:0]   divUopReg_dst_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [1:0]   divUopReg_lrs1_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [1:0]   divUopReg_lrs2_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_frs3_en;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg          divUopReg_fcn_dw;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  reg  [4:0]   divUopReg_fcn_op;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+  wire         _divZeroRawData_T_3 = io_req_bits_uop_fcn_op == 5'h4;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:124:61
+  wire         _divZeroRawData_T_7 = io_req_bits_uop_fcn_op == 5'h6;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:124:61
+  wire         _divZeroRawData_T_5 = io_req_bits_uop_fcn_op == 5'h5;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:59:59, :124:61
+  wire         _divZeroRawData_T_9 = io_req_bits_uop_fcn_op == 5'h7;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:59:87, :124:61
   wire [63:0]  mulRawOut =
     mulUopStage3_r_fcn_op == 5'h2 | mulUopStage3_r_fcn_op == 5'h3
     | mulUopStage3_r_fcn_op == 5'h1
       ? _mul_io_p[127:64]
-      : _mul_io_p[63:0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:55:19, :64:53, :65:83, :96:28, :124:24, :125:25, :127:57
+      : _mul_io_p[63:0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:65:19, :76:53, :77:83, :108:28, :136:24, :137:25, :139:57
   wire [63:0]  divRawOut =
     divUopReg_fcn_op == 5'h7 | divUopReg_fcn_op == 5'h6
       ? _div_io_out_bits_remainder
-      : _div_io_out_bits_quotient;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:56:19, :107:28, :112:61, :138:59
-  wire [39:0]  wbUop_pc = mulFire3 ? mulUopStage3_r_pc : divUopReg_pc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:81:38, :96:28, :107:28, :157:20
-  wire         wbUop_rob_ptr_flag =
-    mulFire3 ? mulUopStage3_r_rob_ptr_flag : divUopReg_rob_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:81:38, :96:28, :107:28, :157:20
-  wire [4:0]   wbUop_rob_ptr_value =
-    mulFire3 ? mulUopStage3_r_rob_ptr_value : divUopReg_rob_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:81:38, :96:28, :107:28, :157:20
-  wire [6:0]   wbUop_pdst = mulFire3 ? mulUopStage3_r_pdst : divUopReg_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:81:38, :96:28, :107:28, :157:20
-  wire [1:0]   wbUop_dst_rtype =
-    mulFire3 ? mulUopStage3_r_dst_rtype : divUopReg_dst_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:81:38, :96:28, :107:28, :157:20
+      : _div_io_out_bits_quotient;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:59:87, :66:19, :119:28, :124:61, :150:59
+  wire         _GEN = _divZeroRawData_T_5 | _divZeroRawData_T_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:124:61, :164:50
+  wire [31:0]  divZeroRawData =
+    _divZeroRawData_T_9
+      ? (io_req_bits_uop_fcn_dw ? op1_raw[31:0] : op1_raw[31:0])
+      : _divZeroRawData_T_7 ? op1_data[31:0] : {32{_GEN}};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:47:44, :61:{21,68}, :124:61, :164:50, :168:19
+  wire [39:0]  final_wb_uop_pc =
+    is_zero ? io_req_bits_uop_pc : mulFire3 ? mulUopStage3_r_pc : divUopReg_pc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:68:36, :93:38, :108:28, :119:28, :183:20, :186:25
+  wire         io_writeBack_bits_robPtr_flag_0 =
+    is_zero
+      ? io_req_bits_uop_rob_ptr_flag
+      : mulFire3 ? mulUopStage3_r_rob_ptr_flag : divUopReg_rob_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:68:36, :93:38, :108:28, :119:28, :183:20, :186:25
+  wire [4:0]   io_writeBack_bits_robPtr_value_0 =
+    is_zero
+      ? io_req_bits_uop_rob_ptr_value
+      : mulFire3 ? mulUopStage3_r_rob_ptr_value : divUopReg_rob_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:68:36, :93:38, :108:28, :119:28, :183:20, :186:25
+  wire [6:0]   final_wb_uop_pdst =
+    is_zero ? io_req_bits_uop_pdst : mulFire3 ? mulUopStage3_r_pdst : divUopReg_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:68:36, :93:38, :108:28, :119:28, :183:20, :186:25
+  wire [1:0]   final_wb_uop_dst_rtype =
+    is_zero
+      ? io_req_bits_uop_dst_rtype
+      : mulFire3 ? mulUopStage3_r_dst_rtype : divUopReg_dst_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   always @(posedge clock) begin	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7
     if (reset) begin	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7
       mulValid1_valid <= 1'h0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:18:38, src/main/scala/superscalar/common/types.scala:47:24
@@ -61860,289 +61959,289 @@ module MguUnit(	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7
       mulValid3_valid <= 1'h0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:18:38, src/main/scala/superscalar/common/types.scala:47:24
     end
     else begin	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7
-      mulValid1_valid <= mulFire0 | ~(mul1_flush | mulFire1) & mulValid1_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:73:38, :78:50, :79:38, src/main/scala/superscalar/common/types.scala:47:24, :48:{19,26}, :49:{27,34}, :50:{26,33}
-      mulValid2_valid <= mulFire1 | ~(mul2_flush | mulFire2) & mulValid2_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:74:38, :79:38, :80:38, src/main/scala/superscalar/common/types.scala:47:24, :48:{19,26}, :49:{27,34}, :50:{26,33}
-      mulValid3_valid <= mulFire2 | ~(mul3_flush | mulFire3) & mulValid3_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:75:38, :80:38, :81:38, src/main/scala/superscalar/common/types.scala:47:24, :48:{19,26}, :49:{27,34}, :50:{26,33}
+      mulValid1_valid <= mulFire0 | ~(mul1_flush | mulFire1) & mulValid1_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:85:38, :90:50, :91:38, src/main/scala/superscalar/common/types.scala:47:24, :48:{19,26}, :49:{27,34}, :50:{26,33}
+      mulValid2_valid <= mulFire1 | ~(mul2_flush | mulFire2) & mulValid2_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:86:38, :91:38, :92:38, src/main/scala/superscalar/common/types.scala:47:24, :48:{19,26}, :49:{27,34}, :50:{26,33}
+      mulValid3_valid <= mulFire2 | ~(mul3_flush | mulFire3) & mulValid3_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:87:38, :92:38, :93:38, src/main/scala/superscalar/common/types.scala:47:24, :48:{19,26}, :49:{27,34}, :50:{26,33}
     end
-    if (mulFire0) begin	// src/main/scala/superscalar/backend/exu/MguUnit.scala:78:50
-      mulUopStage1_r_valid <= io_req_bits_uop_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_pc <= io_req_bits_uop_pc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_inst <= io_req_bits_uop_inst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_ftqPtr_flag <= io_req_bits_uop_ftqPtr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_ftqPtr_value <= io_req_bits_uop_ftqPtr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_ftq_offset <= io_req_bits_uop_ftq_offset;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_cfi_idx <= io_req_bits_uop_cfi_idx;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_pred_taken <= io_req_bits_uop_pred_taken;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_pred_target <= io_req_bits_uop_pred_target;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_exception <= io_req_bits_uop_exception;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_exceptionVec <= io_req_bits_uop_exceptionVec;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_iq_type_0 <= io_req_bits_uop_iq_type_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_iq_type_1 <= io_req_bits_uop_iq_type_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_iq_type_2 <= io_req_bits_uop_iq_type_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_iq_type_3 <= io_req_bits_uop_iq_type_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_fu_code_0 <= io_req_bits_uop_fu_code_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_fu_code_1 <= io_req_bits_uop_fu_code_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_fu_code_2 <= io_req_bits_uop_fu_code_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_fu_code_3 <= io_req_bits_uop_fu_code_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_fu_code_4 <= io_req_bits_uop_fu_code_4;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_fu_code_5 <= io_req_bits_uop_fu_code_5;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_fu_code_6 <= io_req_bits_uop_fu_code_6;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_fu_code_7 <= io_req_bits_uop_fu_code_7;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_fu_code_8 <= io_req_bits_uop_fu_code_8;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_fu_code_9 <= io_req_bits_uop_fu_code_9;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_fu_code_10 <= io_req_bits_uop_fu_code_10;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_iw_issued_partial_agen <= io_req_bits_uop_iw_issued_partial_agen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_iw_issued_partial_dgen <= io_req_bits_uop_iw_issued_partial_dgen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_br_type <= io_req_bits_uop_br_type;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_is_sfence <= io_req_bits_uop_is_sfence;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_is_eret <= io_req_bits_uop_is_eret;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_is_sys_pc2epc <= io_req_bits_uop_is_sys_pc2epc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_imm_sel <= io_req_bits_uop_imm_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_imm_packed <= io_req_bits_uop_imm_packed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_op1_sel <= io_req_bits_uop_op1_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_op2_sel <= io_req_bits_uop_op2_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_rob_ptr_flag <= io_req_bits_uop_rob_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_rob_ptr_value <= io_req_bits_uop_rob_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_stq_ptr_flag <= io_req_bits_uop_stq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_stq_ptr_value <= io_req_bits_uop_stq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_ldq_ptr_flag <= io_req_bits_uop_ldq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_ldq_ptr_value <= io_req_bits_uop_ldq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_pdst <= io_req_bits_uop_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_prs1 <= io_req_bits_uop_prs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_prs2 <= io_req_bits_uop_prs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_prs3 <= io_req_bits_uop_prs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_old_pdst <= io_req_bits_uop_old_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_prs1_ready <= io_req_bits_uop_prs1_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_prs2_ready <= io_req_bits_uop_prs2_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_prs3_ready <= io_req_bits_uop_prs3_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_mem_cmd <= io_req_bits_uop_mem_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_mem_size <= io_req_bits_uop_mem_size;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_mem_signed <= io_req_bits_uop_mem_signed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_uses_ldq <= io_req_bits_uop_uses_ldq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_uses_stq <= io_req_bits_uop_uses_stq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_is_unique <= io_req_bits_uop_is_unique;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_flush_on_commit <= io_req_bits_uop_flush_on_commit;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_csr_cmd <= io_req_bits_uop_csr_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_ldst <= io_req_bits_uop_ldst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_lrs1 <= io_req_bits_uop_lrs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_lrs2 <= io_req_bits_uop_lrs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_lrs3 <= io_req_bits_uop_lrs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_dst_rtype <= io_req_bits_uop_dst_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_lrs1_rtype <= io_req_bits_uop_lrs1_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_lrs2_rtype <= io_req_bits_uop_lrs2_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_frs3_en <= io_req_bits_uop_frs3_en;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_fcn_dw <= io_req_bits_uop_fcn_dw;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
-      mulUopStage1_r_fcn_op <= io_req_bits_uop_fcn_op;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28
+    if (mulFire0) begin	// src/main/scala/superscalar/backend/exu/MguUnit.scala:90:50
+      mulUopStage1_r_valid <= io_req_bits_uop_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_pc <= io_req_bits_uop_pc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_inst <= io_req_bits_uop_inst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_ftqPtr_flag <= io_req_bits_uop_ftqPtr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_ftqPtr_value <= io_req_bits_uop_ftqPtr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_ftq_offset <= io_req_bits_uop_ftq_offset;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_cfi_idx <= io_req_bits_uop_cfi_idx;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_pred_taken <= io_req_bits_uop_pred_taken;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_pred_target <= io_req_bits_uop_pred_target;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_exception <= io_req_bits_uop_exception;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_exceptionVec <= io_req_bits_uop_exceptionVec;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_iq_type_0 <= io_req_bits_uop_iq_type_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_iq_type_1 <= io_req_bits_uop_iq_type_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_iq_type_2 <= io_req_bits_uop_iq_type_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_iq_type_3 <= io_req_bits_uop_iq_type_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_fu_code_0 <= io_req_bits_uop_fu_code_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_fu_code_1 <= io_req_bits_uop_fu_code_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_fu_code_2 <= io_req_bits_uop_fu_code_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_fu_code_3 <= io_req_bits_uop_fu_code_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_fu_code_4 <= io_req_bits_uop_fu_code_4;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_fu_code_5 <= io_req_bits_uop_fu_code_5;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_fu_code_6 <= io_req_bits_uop_fu_code_6;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_fu_code_7 <= io_req_bits_uop_fu_code_7;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_fu_code_8 <= io_req_bits_uop_fu_code_8;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_fu_code_9 <= io_req_bits_uop_fu_code_9;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_fu_code_10 <= io_req_bits_uop_fu_code_10;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_iw_issued_partial_agen <= io_req_bits_uop_iw_issued_partial_agen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_iw_issued_partial_dgen <= io_req_bits_uop_iw_issued_partial_dgen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_br_type <= io_req_bits_uop_br_type;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_is_sfence <= io_req_bits_uop_is_sfence;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_is_eret <= io_req_bits_uop_is_eret;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_is_sys_pc2epc <= io_req_bits_uop_is_sys_pc2epc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_imm_sel <= io_req_bits_uop_imm_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_imm_packed <= io_req_bits_uop_imm_packed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_op1_sel <= io_req_bits_uop_op1_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_op2_sel <= io_req_bits_uop_op2_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_rob_ptr_flag <= io_req_bits_uop_rob_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_rob_ptr_value <= io_req_bits_uop_rob_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_stq_ptr_flag <= io_req_bits_uop_stq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_stq_ptr_value <= io_req_bits_uop_stq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_ldq_ptr_flag <= io_req_bits_uop_ldq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_ldq_ptr_value <= io_req_bits_uop_ldq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_pdst <= io_req_bits_uop_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_prs1 <= io_req_bits_uop_prs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_prs2 <= io_req_bits_uop_prs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_prs3 <= io_req_bits_uop_prs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_old_pdst <= io_req_bits_uop_old_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_prs1_ready <= io_req_bits_uop_prs1_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_prs2_ready <= io_req_bits_uop_prs2_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_prs3_ready <= io_req_bits_uop_prs3_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_mem_cmd <= io_req_bits_uop_mem_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_mem_size <= io_req_bits_uop_mem_size;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_mem_signed <= io_req_bits_uop_mem_signed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_uses_ldq <= io_req_bits_uop_uses_ldq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_uses_stq <= io_req_bits_uop_uses_stq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_is_unique <= io_req_bits_uop_is_unique;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_flush_on_commit <= io_req_bits_uop_flush_on_commit;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_csr_cmd <= io_req_bits_uop_csr_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_ldst <= io_req_bits_uop_ldst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_lrs1 <= io_req_bits_uop_lrs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_lrs2 <= io_req_bits_uop_lrs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_lrs3 <= io_req_bits_uop_lrs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_dst_rtype <= io_req_bits_uop_dst_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_lrs1_rtype <= io_req_bits_uop_lrs1_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_lrs2_rtype <= io_req_bits_uop_lrs2_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_frs3_en <= io_req_bits_uop_frs3_en;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_fcn_dw <= io_req_bits_uop_fcn_dw;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
+      mulUopStage1_r_fcn_op <= io_req_bits_uop_fcn_op;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28
     end
-    if (mulFire1) begin	// src/main/scala/superscalar/backend/exu/MguUnit.scala:79:38
-      mulUopStage2_r_valid <= mulUopStage1_r_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_pc <= mulUopStage1_r_pc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_inst <= mulUopStage1_r_inst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_ftqPtr_flag <= mulUopStage1_r_ftqPtr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_ftqPtr_value <= mulUopStage1_r_ftqPtr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_ftq_offset <= mulUopStage1_r_ftq_offset;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_cfi_idx <= mulUopStage1_r_cfi_idx;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_pred_taken <= mulUopStage1_r_pred_taken;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_pred_target <= mulUopStage1_r_pred_target;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_exception <= mulUopStage1_r_exception;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_exceptionVec <= mulUopStage1_r_exceptionVec;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_iq_type_0 <= mulUopStage1_r_iq_type_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_iq_type_1 <= mulUopStage1_r_iq_type_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_iq_type_2 <= mulUopStage1_r_iq_type_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_iq_type_3 <= mulUopStage1_r_iq_type_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_fu_code_0 <= mulUopStage1_r_fu_code_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_fu_code_1 <= mulUopStage1_r_fu_code_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_fu_code_2 <= mulUopStage1_r_fu_code_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_fu_code_3 <= mulUopStage1_r_fu_code_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_fu_code_4 <= mulUopStage1_r_fu_code_4;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_fu_code_5 <= mulUopStage1_r_fu_code_5;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_fu_code_6 <= mulUopStage1_r_fu_code_6;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_fu_code_7 <= mulUopStage1_r_fu_code_7;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_fu_code_8 <= mulUopStage1_r_fu_code_8;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_fu_code_9 <= mulUopStage1_r_fu_code_9;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_fu_code_10 <= mulUopStage1_r_fu_code_10;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_iw_issued_partial_agen <= mulUopStage1_r_iw_issued_partial_agen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_iw_issued_partial_dgen <= mulUopStage1_r_iw_issued_partial_dgen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_br_type <= mulUopStage1_r_br_type;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_is_sfence <= mulUopStage1_r_is_sfence;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_is_eret <= mulUopStage1_r_is_eret;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_is_sys_pc2epc <= mulUopStage1_r_is_sys_pc2epc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_imm_sel <= mulUopStage1_r_imm_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_imm_packed <= mulUopStage1_r_imm_packed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_op1_sel <= mulUopStage1_r_op1_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_op2_sel <= mulUopStage1_r_op2_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_rob_ptr_flag <= mulUopStage1_r_rob_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_rob_ptr_value <= mulUopStage1_r_rob_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_stq_ptr_flag <= mulUopStage1_r_stq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_stq_ptr_value <= mulUopStage1_r_stq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_ldq_ptr_flag <= mulUopStage1_r_ldq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_ldq_ptr_value <= mulUopStage1_r_ldq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_pdst <= mulUopStage1_r_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_prs1 <= mulUopStage1_r_prs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_prs2 <= mulUopStage1_r_prs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_prs3 <= mulUopStage1_r_prs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_old_pdst <= mulUopStage1_r_old_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_prs1_ready <= mulUopStage1_r_prs1_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_prs2_ready <= mulUopStage1_r_prs2_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_prs3_ready <= mulUopStage1_r_prs3_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_mem_cmd <= mulUopStage1_r_mem_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_mem_size <= mulUopStage1_r_mem_size;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_mem_signed <= mulUopStage1_r_mem_signed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_uses_ldq <= mulUopStage1_r_uses_ldq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_uses_stq <= mulUopStage1_r_uses_stq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_is_unique <= mulUopStage1_r_is_unique;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_flush_on_commit <= mulUopStage1_r_flush_on_commit;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_csr_cmd <= mulUopStage1_r_csr_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_ldst <= mulUopStage1_r_ldst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_lrs1 <= mulUopStage1_r_lrs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_lrs2 <= mulUopStage1_r_lrs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_lrs3 <= mulUopStage1_r_lrs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_dst_rtype <= mulUopStage1_r_dst_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_lrs1_rtype <= mulUopStage1_r_lrs1_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_lrs2_rtype <= mulUopStage1_r_lrs2_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_frs3_en <= mulUopStage1_r_frs3_en;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_fcn_dw <= mulUopStage1_r_fcn_dw;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
-      mulUopStage2_r_fcn_op <= mulUopStage1_r_fcn_op;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:94:28, :95:28
+    if (mulFire1) begin	// src/main/scala/superscalar/backend/exu/MguUnit.scala:91:38
+      mulUopStage2_r_valid <= mulUopStage1_r_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_pc <= mulUopStage1_r_pc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_inst <= mulUopStage1_r_inst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_ftqPtr_flag <= mulUopStage1_r_ftqPtr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_ftqPtr_value <= mulUopStage1_r_ftqPtr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_ftq_offset <= mulUopStage1_r_ftq_offset;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_cfi_idx <= mulUopStage1_r_cfi_idx;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_pred_taken <= mulUopStage1_r_pred_taken;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_pred_target <= mulUopStage1_r_pred_target;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_exception <= mulUopStage1_r_exception;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_exceptionVec <= mulUopStage1_r_exceptionVec;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_iq_type_0 <= mulUopStage1_r_iq_type_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_iq_type_1 <= mulUopStage1_r_iq_type_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_iq_type_2 <= mulUopStage1_r_iq_type_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_iq_type_3 <= mulUopStage1_r_iq_type_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_fu_code_0 <= mulUopStage1_r_fu_code_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_fu_code_1 <= mulUopStage1_r_fu_code_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_fu_code_2 <= mulUopStage1_r_fu_code_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_fu_code_3 <= mulUopStage1_r_fu_code_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_fu_code_4 <= mulUopStage1_r_fu_code_4;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_fu_code_5 <= mulUopStage1_r_fu_code_5;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_fu_code_6 <= mulUopStage1_r_fu_code_6;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_fu_code_7 <= mulUopStage1_r_fu_code_7;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_fu_code_8 <= mulUopStage1_r_fu_code_8;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_fu_code_9 <= mulUopStage1_r_fu_code_9;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_fu_code_10 <= mulUopStage1_r_fu_code_10;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_iw_issued_partial_agen <= mulUopStage1_r_iw_issued_partial_agen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_iw_issued_partial_dgen <= mulUopStage1_r_iw_issued_partial_dgen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_br_type <= mulUopStage1_r_br_type;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_is_sfence <= mulUopStage1_r_is_sfence;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_is_eret <= mulUopStage1_r_is_eret;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_is_sys_pc2epc <= mulUopStage1_r_is_sys_pc2epc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_imm_sel <= mulUopStage1_r_imm_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_imm_packed <= mulUopStage1_r_imm_packed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_op1_sel <= mulUopStage1_r_op1_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_op2_sel <= mulUopStage1_r_op2_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_rob_ptr_flag <= mulUopStage1_r_rob_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_rob_ptr_value <= mulUopStage1_r_rob_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_stq_ptr_flag <= mulUopStage1_r_stq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_stq_ptr_value <= mulUopStage1_r_stq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_ldq_ptr_flag <= mulUopStage1_r_ldq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_ldq_ptr_value <= mulUopStage1_r_ldq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_pdst <= mulUopStage1_r_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_prs1 <= mulUopStage1_r_prs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_prs2 <= mulUopStage1_r_prs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_prs3 <= mulUopStage1_r_prs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_old_pdst <= mulUopStage1_r_old_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_prs1_ready <= mulUopStage1_r_prs1_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_prs2_ready <= mulUopStage1_r_prs2_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_prs3_ready <= mulUopStage1_r_prs3_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_mem_cmd <= mulUopStage1_r_mem_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_mem_size <= mulUopStage1_r_mem_size;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_mem_signed <= mulUopStage1_r_mem_signed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_uses_ldq <= mulUopStage1_r_uses_ldq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_uses_stq <= mulUopStage1_r_uses_stq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_is_unique <= mulUopStage1_r_is_unique;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_flush_on_commit <= mulUopStage1_r_flush_on_commit;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_csr_cmd <= mulUopStage1_r_csr_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_ldst <= mulUopStage1_r_ldst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_lrs1 <= mulUopStage1_r_lrs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_lrs2 <= mulUopStage1_r_lrs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_lrs3 <= mulUopStage1_r_lrs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_dst_rtype <= mulUopStage1_r_dst_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_lrs1_rtype <= mulUopStage1_r_lrs1_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_lrs2_rtype <= mulUopStage1_r_lrs2_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_frs3_en <= mulUopStage1_r_frs3_en;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_fcn_dw <= mulUopStage1_r_fcn_dw;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
+      mulUopStage2_r_fcn_op <= mulUopStage1_r_fcn_op;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:106:28, :107:28
     end
-    if (mulFire2) begin	// src/main/scala/superscalar/backend/exu/MguUnit.scala:80:38
-      mulUopStage3_r_valid <= mulUopStage2_r_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_pc <= mulUopStage2_r_pc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_inst <= mulUopStage2_r_inst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_ftqPtr_flag <= mulUopStage2_r_ftqPtr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_ftqPtr_value <= mulUopStage2_r_ftqPtr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_ftq_offset <= mulUopStage2_r_ftq_offset;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_cfi_idx <= mulUopStage2_r_cfi_idx;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_pred_taken <= mulUopStage2_r_pred_taken;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_pred_target <= mulUopStage2_r_pred_target;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_exception <= mulUopStage2_r_exception;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_exceptionVec <= mulUopStage2_r_exceptionVec;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_iq_type_0 <= mulUopStage2_r_iq_type_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_iq_type_1 <= mulUopStage2_r_iq_type_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_iq_type_2 <= mulUopStage2_r_iq_type_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_iq_type_3 <= mulUopStage2_r_iq_type_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_fu_code_0 <= mulUopStage2_r_fu_code_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_fu_code_1 <= mulUopStage2_r_fu_code_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_fu_code_2 <= mulUopStage2_r_fu_code_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_fu_code_3 <= mulUopStage2_r_fu_code_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_fu_code_4 <= mulUopStage2_r_fu_code_4;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_fu_code_5 <= mulUopStage2_r_fu_code_5;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_fu_code_6 <= mulUopStage2_r_fu_code_6;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_fu_code_7 <= mulUopStage2_r_fu_code_7;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_fu_code_8 <= mulUopStage2_r_fu_code_8;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_fu_code_9 <= mulUopStage2_r_fu_code_9;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_fu_code_10 <= mulUopStage2_r_fu_code_10;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_iw_issued_partial_agen <= mulUopStage2_r_iw_issued_partial_agen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_iw_issued_partial_dgen <= mulUopStage2_r_iw_issued_partial_dgen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_br_type <= mulUopStage2_r_br_type;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_is_sfence <= mulUopStage2_r_is_sfence;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_is_eret <= mulUopStage2_r_is_eret;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_is_sys_pc2epc <= mulUopStage2_r_is_sys_pc2epc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_imm_sel <= mulUopStage2_r_imm_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_imm_packed <= mulUopStage2_r_imm_packed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_op1_sel <= mulUopStage2_r_op1_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_op2_sel <= mulUopStage2_r_op2_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_rob_ptr_flag <= mulUopStage2_r_rob_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_rob_ptr_value <= mulUopStage2_r_rob_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_stq_ptr_flag <= mulUopStage2_r_stq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_stq_ptr_value <= mulUopStage2_r_stq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_ldq_ptr_flag <= mulUopStage2_r_ldq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_ldq_ptr_value <= mulUopStage2_r_ldq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_pdst <= mulUopStage2_r_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_prs1 <= mulUopStage2_r_prs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_prs2 <= mulUopStage2_r_prs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_prs3 <= mulUopStage2_r_prs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_old_pdst <= mulUopStage2_r_old_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_prs1_ready <= mulUopStage2_r_prs1_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_prs2_ready <= mulUopStage2_r_prs2_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_prs3_ready <= mulUopStage2_r_prs3_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_mem_cmd <= mulUopStage2_r_mem_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_mem_size <= mulUopStage2_r_mem_size;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_mem_signed <= mulUopStage2_r_mem_signed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_uses_ldq <= mulUopStage2_r_uses_ldq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_uses_stq <= mulUopStage2_r_uses_stq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_is_unique <= mulUopStage2_r_is_unique;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_flush_on_commit <= mulUopStage2_r_flush_on_commit;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_csr_cmd <= mulUopStage2_r_csr_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_ldst <= mulUopStage2_r_ldst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_lrs1 <= mulUopStage2_r_lrs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_lrs2 <= mulUopStage2_r_lrs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_lrs3 <= mulUopStage2_r_lrs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_dst_rtype <= mulUopStage2_r_dst_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_lrs1_rtype <= mulUopStage2_r_lrs1_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_lrs2_rtype <= mulUopStage2_r_lrs2_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_frs3_en <= mulUopStage2_r_frs3_en;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_fcn_dw <= mulUopStage2_r_fcn_dw;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
-      mulUopStage3_r_fcn_op <= mulUopStage2_r_fcn_op;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:95:28, :96:28
+    if (mulFire2) begin	// src/main/scala/superscalar/backend/exu/MguUnit.scala:92:38
+      mulUopStage3_r_valid <= mulUopStage2_r_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_pc <= mulUopStage2_r_pc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_inst <= mulUopStage2_r_inst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_ftqPtr_flag <= mulUopStage2_r_ftqPtr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_ftqPtr_value <= mulUopStage2_r_ftqPtr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_ftq_offset <= mulUopStage2_r_ftq_offset;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_cfi_idx <= mulUopStage2_r_cfi_idx;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_pred_taken <= mulUopStage2_r_pred_taken;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_pred_target <= mulUopStage2_r_pred_target;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_exception <= mulUopStage2_r_exception;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_exceptionVec <= mulUopStage2_r_exceptionVec;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_iq_type_0 <= mulUopStage2_r_iq_type_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_iq_type_1 <= mulUopStage2_r_iq_type_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_iq_type_2 <= mulUopStage2_r_iq_type_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_iq_type_3 <= mulUopStage2_r_iq_type_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_fu_code_0 <= mulUopStage2_r_fu_code_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_fu_code_1 <= mulUopStage2_r_fu_code_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_fu_code_2 <= mulUopStage2_r_fu_code_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_fu_code_3 <= mulUopStage2_r_fu_code_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_fu_code_4 <= mulUopStage2_r_fu_code_4;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_fu_code_5 <= mulUopStage2_r_fu_code_5;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_fu_code_6 <= mulUopStage2_r_fu_code_6;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_fu_code_7 <= mulUopStage2_r_fu_code_7;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_fu_code_8 <= mulUopStage2_r_fu_code_8;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_fu_code_9 <= mulUopStage2_r_fu_code_9;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_fu_code_10 <= mulUopStage2_r_fu_code_10;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_iw_issued_partial_agen <= mulUopStage2_r_iw_issued_partial_agen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_iw_issued_partial_dgen <= mulUopStage2_r_iw_issued_partial_dgen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_br_type <= mulUopStage2_r_br_type;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_is_sfence <= mulUopStage2_r_is_sfence;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_is_eret <= mulUopStage2_r_is_eret;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_is_sys_pc2epc <= mulUopStage2_r_is_sys_pc2epc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_imm_sel <= mulUopStage2_r_imm_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_imm_packed <= mulUopStage2_r_imm_packed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_op1_sel <= mulUopStage2_r_op1_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_op2_sel <= mulUopStage2_r_op2_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_rob_ptr_flag <= mulUopStage2_r_rob_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_rob_ptr_value <= mulUopStage2_r_rob_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_stq_ptr_flag <= mulUopStage2_r_stq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_stq_ptr_value <= mulUopStage2_r_stq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_ldq_ptr_flag <= mulUopStage2_r_ldq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_ldq_ptr_value <= mulUopStage2_r_ldq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_pdst <= mulUopStage2_r_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_prs1 <= mulUopStage2_r_prs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_prs2 <= mulUopStage2_r_prs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_prs3 <= mulUopStage2_r_prs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_old_pdst <= mulUopStage2_r_old_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_prs1_ready <= mulUopStage2_r_prs1_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_prs2_ready <= mulUopStage2_r_prs2_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_prs3_ready <= mulUopStage2_r_prs3_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_mem_cmd <= mulUopStage2_r_mem_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_mem_size <= mulUopStage2_r_mem_size;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_mem_signed <= mulUopStage2_r_mem_signed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_uses_ldq <= mulUopStage2_r_uses_ldq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_uses_stq <= mulUopStage2_r_uses_stq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_is_unique <= mulUopStage2_r_is_unique;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_flush_on_commit <= mulUopStage2_r_flush_on_commit;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_csr_cmd <= mulUopStage2_r_csr_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_ldst <= mulUopStage2_r_ldst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_lrs1 <= mulUopStage2_r_lrs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_lrs2 <= mulUopStage2_r_lrs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_lrs3 <= mulUopStage2_r_lrs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_dst_rtype <= mulUopStage2_r_dst_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_lrs1_rtype <= mulUopStage2_r_lrs1_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_lrs2_rtype <= mulUopStage2_r_lrs2_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_frs3_en <= mulUopStage2_r_frs3_en;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_fcn_dw <= mulUopStage2_r_fcn_dw;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
+      mulUopStage3_r_fcn_op <= mulUopStage2_r_fcn_op;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :108:28
     end
-    if (divInFire) begin	// src/main/scala/superscalar/backend/exu/MguUnit.scala:60:41
-      divUopReg_valid <= io_req_bits_uop_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_pc <= io_req_bits_uop_pc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_inst <= io_req_bits_uop_inst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_ftqPtr_flag <= io_req_bits_uop_ftqPtr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_ftqPtr_value <= io_req_bits_uop_ftqPtr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_ftq_offset <= io_req_bits_uop_ftq_offset;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_cfi_idx <= io_req_bits_uop_cfi_idx;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_pred_taken <= io_req_bits_uop_pred_taken;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_pred_target <= io_req_bits_uop_pred_target;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_exception <= io_req_bits_uop_exception;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_exceptionVec <= io_req_bits_uop_exceptionVec;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_iq_type_0 <= io_req_bits_uop_iq_type_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_iq_type_1 <= io_req_bits_uop_iq_type_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_iq_type_2 <= io_req_bits_uop_iq_type_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_iq_type_3 <= io_req_bits_uop_iq_type_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_fu_code_0 <= io_req_bits_uop_fu_code_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_fu_code_1 <= io_req_bits_uop_fu_code_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_fu_code_2 <= io_req_bits_uop_fu_code_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_fu_code_3 <= io_req_bits_uop_fu_code_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_fu_code_4 <= io_req_bits_uop_fu_code_4;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_fu_code_5 <= io_req_bits_uop_fu_code_5;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_fu_code_6 <= io_req_bits_uop_fu_code_6;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_fu_code_7 <= io_req_bits_uop_fu_code_7;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_fu_code_8 <= io_req_bits_uop_fu_code_8;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_fu_code_9 <= io_req_bits_uop_fu_code_9;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_fu_code_10 <= io_req_bits_uop_fu_code_10;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_iw_issued_partial_agen <= io_req_bits_uop_iw_issued_partial_agen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_iw_issued_partial_dgen <= io_req_bits_uop_iw_issued_partial_dgen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_br_type <= io_req_bits_uop_br_type;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_is_sfence <= io_req_bits_uop_is_sfence;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_is_eret <= io_req_bits_uop_is_eret;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_is_sys_pc2epc <= io_req_bits_uop_is_sys_pc2epc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_imm_sel <= io_req_bits_uop_imm_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_imm_packed <= io_req_bits_uop_imm_packed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_op1_sel <= io_req_bits_uop_op1_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_op2_sel <= io_req_bits_uop_op2_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_rob_ptr_flag <= io_req_bits_uop_rob_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_rob_ptr_value <= io_req_bits_uop_rob_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_stq_ptr_flag <= io_req_bits_uop_stq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_stq_ptr_value <= io_req_bits_uop_stq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_ldq_ptr_flag <= io_req_bits_uop_ldq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_ldq_ptr_value <= io_req_bits_uop_ldq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_pdst <= io_req_bits_uop_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_prs1 <= io_req_bits_uop_prs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_prs2 <= io_req_bits_uop_prs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_prs3 <= io_req_bits_uop_prs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_old_pdst <= io_req_bits_uop_old_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_prs1_ready <= io_req_bits_uop_prs1_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_prs2_ready <= io_req_bits_uop_prs2_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_prs3_ready <= io_req_bits_uop_prs3_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_mem_cmd <= io_req_bits_uop_mem_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_mem_size <= io_req_bits_uop_mem_size;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_mem_signed <= io_req_bits_uop_mem_signed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_uses_ldq <= io_req_bits_uop_uses_ldq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_uses_stq <= io_req_bits_uop_uses_stq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_is_unique <= io_req_bits_uop_is_unique;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_flush_on_commit <= io_req_bits_uop_flush_on_commit;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_csr_cmd <= io_req_bits_uop_csr_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_ldst <= io_req_bits_uop_ldst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_lrs1 <= io_req_bits_uop_lrs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_lrs2 <= io_req_bits_uop_lrs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_lrs3 <= io_req_bits_uop_lrs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_dst_rtype <= io_req_bits_uop_dst_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_lrs1_rtype <= io_req_bits_uop_lrs1_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_lrs2_rtype <= io_req_bits_uop_lrs2_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_frs3_en <= io_req_bits_uop_frs3_en;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_fcn_dw <= io_req_bits_uop_fcn_dw;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
-      divUopReg_fcn_op <= io_req_bits_uop_fcn_op;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28
+    if (divInFire) begin	// src/main/scala/superscalar/backend/exu/MguUnit.scala:72:55
+      divUopReg_valid <= io_req_bits_uop_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_pc <= io_req_bits_uop_pc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_inst <= io_req_bits_uop_inst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_ftqPtr_flag <= io_req_bits_uop_ftqPtr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_ftqPtr_value <= io_req_bits_uop_ftqPtr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_ftq_offset <= io_req_bits_uop_ftq_offset;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_cfi_idx <= io_req_bits_uop_cfi_idx;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_pred_taken <= io_req_bits_uop_pred_taken;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_pred_target <= io_req_bits_uop_pred_target;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_exception <= io_req_bits_uop_exception;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_exceptionVec <= io_req_bits_uop_exceptionVec;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_iq_type_0 <= io_req_bits_uop_iq_type_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_iq_type_1 <= io_req_bits_uop_iq_type_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_iq_type_2 <= io_req_bits_uop_iq_type_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_iq_type_3 <= io_req_bits_uop_iq_type_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_fu_code_0 <= io_req_bits_uop_fu_code_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_fu_code_1 <= io_req_bits_uop_fu_code_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_fu_code_2 <= io_req_bits_uop_fu_code_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_fu_code_3 <= io_req_bits_uop_fu_code_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_fu_code_4 <= io_req_bits_uop_fu_code_4;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_fu_code_5 <= io_req_bits_uop_fu_code_5;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_fu_code_6 <= io_req_bits_uop_fu_code_6;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_fu_code_7 <= io_req_bits_uop_fu_code_7;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_fu_code_8 <= io_req_bits_uop_fu_code_8;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_fu_code_9 <= io_req_bits_uop_fu_code_9;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_fu_code_10 <= io_req_bits_uop_fu_code_10;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_iw_issued_partial_agen <= io_req_bits_uop_iw_issued_partial_agen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_iw_issued_partial_dgen <= io_req_bits_uop_iw_issued_partial_dgen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_br_type <= io_req_bits_uop_br_type;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_is_sfence <= io_req_bits_uop_is_sfence;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_is_eret <= io_req_bits_uop_is_eret;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_is_sys_pc2epc <= io_req_bits_uop_is_sys_pc2epc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_imm_sel <= io_req_bits_uop_imm_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_imm_packed <= io_req_bits_uop_imm_packed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_op1_sel <= io_req_bits_uop_op1_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_op2_sel <= io_req_bits_uop_op2_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_rob_ptr_flag <= io_req_bits_uop_rob_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_rob_ptr_value <= io_req_bits_uop_rob_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_stq_ptr_flag <= io_req_bits_uop_stq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_stq_ptr_value <= io_req_bits_uop_stq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_ldq_ptr_flag <= io_req_bits_uop_ldq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_ldq_ptr_value <= io_req_bits_uop_ldq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_pdst <= io_req_bits_uop_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_prs1 <= io_req_bits_uop_prs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_prs2 <= io_req_bits_uop_prs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_prs3 <= io_req_bits_uop_prs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_old_pdst <= io_req_bits_uop_old_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_prs1_ready <= io_req_bits_uop_prs1_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_prs2_ready <= io_req_bits_uop_prs2_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_prs3_ready <= io_req_bits_uop_prs3_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_mem_cmd <= io_req_bits_uop_mem_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_mem_size <= io_req_bits_uop_mem_size;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_mem_signed <= io_req_bits_uop_mem_signed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_uses_ldq <= io_req_bits_uop_uses_ldq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_uses_stq <= io_req_bits_uop_uses_stq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_is_unique <= io_req_bits_uop_is_unique;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_flush_on_commit <= io_req_bits_uop_flush_on_commit;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_csr_cmd <= io_req_bits_uop_csr_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_ldst <= io_req_bits_uop_ldst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_lrs1 <= io_req_bits_uop_lrs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_lrs2 <= io_req_bits_uop_lrs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_lrs3 <= io_req_bits_uop_lrs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_dst_rtype <= io_req_bits_uop_dst_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_lrs1_rtype <= io_req_bits_uop_lrs1_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_lrs2_rtype <= io_req_bits_uop_lrs2_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_frs3_en <= io_req_bits_uop_frs3_en;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_fcn_dw <= io_req_bits_uop_fcn_dw;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
+      divUopReg_fcn_op <= io_req_bits_uop_fcn_op;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28
     end
   end // always @(posedge)
   `ifdef ENABLE_INITIAL_REG_	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7
@@ -62161,308 +62260,308 @@ module MguUnit(	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7
         mulValid1_valid = _RANDOM[6'h0][0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, src/main/scala/superscalar/common/types.scala:47:24
         mulValid2_valid = _RANDOM[6'h0][1];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, src/main/scala/superscalar/common/types.scala:47:24
         mulValid3_valid = _RANDOM[6'h0][2];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, src/main/scala/superscalar/common/types.scala:47:24
-        mulUopStage1_r_valid = _RANDOM[6'h0][3];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28, src/main/scala/superscalar/common/types.scala:47:24
-        mulUopStage1_r_pc = {_RANDOM[6'h0][31:4], _RANDOM[6'h1][11:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28, src/main/scala/superscalar/common/types.scala:47:24
-        mulUopStage1_r_inst = {_RANDOM[6'h1][31:12], _RANDOM[6'h2][11:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_ftqPtr_flag = _RANDOM[6'h2][12];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_ftqPtr_value = _RANDOM[6'h2][16:13];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_ftq_offset = _RANDOM[6'h2][18:17];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_cfi_idx = _RANDOM[6'h2][20:19];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_pred_taken = _RANDOM[6'h2][21];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_pred_target = {_RANDOM[6'h2][31:22], _RANDOM[6'h3][29:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_exception = _RANDOM[6'h3][30];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_exceptionVec = {_RANDOM[6'h3][31], _RANDOM[6'h4][14:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_iq_type_0 = _RANDOM[6'h4][15];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_iq_type_1 = _RANDOM[6'h4][16];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_iq_type_2 = _RANDOM[6'h4][17];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_iq_type_3 = _RANDOM[6'h4][18];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_fu_code_0 = _RANDOM[6'h4][19];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_fu_code_1 = _RANDOM[6'h4][20];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_fu_code_2 = _RANDOM[6'h4][21];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_fu_code_3 = _RANDOM[6'h4][22];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_fu_code_4 = _RANDOM[6'h4][23];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_fu_code_5 = _RANDOM[6'h4][24];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_fu_code_6 = _RANDOM[6'h4][25];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_fu_code_7 = _RANDOM[6'h4][26];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_fu_code_8 = _RANDOM[6'h4][27];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_fu_code_9 = _RANDOM[6'h4][28];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_fu_code_10 = _RANDOM[6'h4][29];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_iw_issued_partial_agen = _RANDOM[6'h4][30];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_iw_issued_partial_dgen = _RANDOM[6'h4][31];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_br_type = _RANDOM[6'h5][3:0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_is_sfence = _RANDOM[6'h5][4];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_is_eret = _RANDOM[6'h5][5];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_is_sys_pc2epc = _RANDOM[6'h5][6];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_imm_sel = _RANDOM[6'h5][9:7];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_imm_packed = _RANDOM[6'h5][29:10];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_op1_sel = _RANDOM[6'h5][31:30];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_op2_sel = _RANDOM[6'h6][2:0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_rob_ptr_flag = _RANDOM[6'h6][3];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_rob_ptr_value = _RANDOM[6'h6][8:4];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_stq_ptr_flag = _RANDOM[6'h6][9];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_stq_ptr_value = _RANDOM[6'h6][12:10];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_ldq_ptr_flag = _RANDOM[6'h6][13];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_ldq_ptr_value = _RANDOM[6'h6][16:14];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_pdst = _RANDOM[6'h6][23:17];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_prs1 = _RANDOM[6'h6][30:24];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_prs2 = {_RANDOM[6'h6][31], _RANDOM[6'h7][5:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_prs3 = _RANDOM[6'h7][12:6];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_old_pdst = _RANDOM[6'h7][19:13];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_prs1_ready = _RANDOM[6'h7][20];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_prs2_ready = _RANDOM[6'h7][21];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_prs3_ready = _RANDOM[6'h7][22];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_mem_cmd = _RANDOM[6'h7][27:23];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_mem_size = _RANDOM[6'h7][29:28];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_mem_signed = _RANDOM[6'h7][30];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_uses_ldq = _RANDOM[6'h7][31];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_uses_stq = _RANDOM[6'h8][0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_is_unique = _RANDOM[6'h8][1];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_flush_on_commit = _RANDOM[6'h8][2];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_csr_cmd = _RANDOM[6'h8][5:3];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_ldst = _RANDOM[6'h8][10:6];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_lrs1 = _RANDOM[6'h8][15:11];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_lrs2 = _RANDOM[6'h8][20:16];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_lrs3 = _RANDOM[6'h8][25:21];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_dst_rtype = _RANDOM[6'h8][27:26];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_lrs1_rtype = _RANDOM[6'h8][29:28];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_lrs2_rtype = _RANDOM[6'h8][31:30];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_frs3_en = _RANDOM[6'h9][0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_fcn_dw = _RANDOM[6'h9][1];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage1_r_fcn_op = _RANDOM[6'h9][6:2];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28
-        mulUopStage2_r_valid = _RANDOM[6'h9][7];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28, :95:28
-        mulUopStage2_r_pc = {_RANDOM[6'h9][31:8], _RANDOM[6'hA][15:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :94:28, :95:28
-        mulUopStage2_r_inst = {_RANDOM[6'hA][31:16], _RANDOM[6'hB][15:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_ftqPtr_flag = _RANDOM[6'hB][16];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_ftqPtr_value = _RANDOM[6'hB][20:17];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_ftq_offset = _RANDOM[6'hB][22:21];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_cfi_idx = _RANDOM[6'hB][24:23];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_pred_taken = _RANDOM[6'hB][25];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
+        mulUopStage1_r_valid = _RANDOM[6'h0][3];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28, src/main/scala/superscalar/common/types.scala:47:24
+        mulUopStage1_r_pc = {_RANDOM[6'h0][31:4], _RANDOM[6'h1][11:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28, src/main/scala/superscalar/common/types.scala:47:24
+        mulUopStage1_r_inst = {_RANDOM[6'h1][31:12], _RANDOM[6'h2][11:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_ftqPtr_flag = _RANDOM[6'h2][12];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_ftqPtr_value = _RANDOM[6'h2][16:13];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_ftq_offset = _RANDOM[6'h2][18:17];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_cfi_idx = _RANDOM[6'h2][20:19];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_pred_taken = _RANDOM[6'h2][21];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_pred_target = {_RANDOM[6'h2][31:22], _RANDOM[6'h3][29:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_exception = _RANDOM[6'h3][30];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_exceptionVec = {_RANDOM[6'h3][31], _RANDOM[6'h4][14:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_iq_type_0 = _RANDOM[6'h4][15];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_iq_type_1 = _RANDOM[6'h4][16];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_iq_type_2 = _RANDOM[6'h4][17];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_iq_type_3 = _RANDOM[6'h4][18];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_fu_code_0 = _RANDOM[6'h4][19];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_fu_code_1 = _RANDOM[6'h4][20];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_fu_code_2 = _RANDOM[6'h4][21];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_fu_code_3 = _RANDOM[6'h4][22];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_fu_code_4 = _RANDOM[6'h4][23];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_fu_code_5 = _RANDOM[6'h4][24];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_fu_code_6 = _RANDOM[6'h4][25];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_fu_code_7 = _RANDOM[6'h4][26];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_fu_code_8 = _RANDOM[6'h4][27];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_fu_code_9 = _RANDOM[6'h4][28];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_fu_code_10 = _RANDOM[6'h4][29];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_iw_issued_partial_agen = _RANDOM[6'h4][30];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_iw_issued_partial_dgen = _RANDOM[6'h4][31];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_br_type = _RANDOM[6'h5][3:0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_is_sfence = _RANDOM[6'h5][4];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_is_eret = _RANDOM[6'h5][5];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_is_sys_pc2epc = _RANDOM[6'h5][6];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_imm_sel = _RANDOM[6'h5][9:7];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_imm_packed = _RANDOM[6'h5][29:10];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_op1_sel = _RANDOM[6'h5][31:30];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_op2_sel = _RANDOM[6'h6][2:0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_rob_ptr_flag = _RANDOM[6'h6][3];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_rob_ptr_value = _RANDOM[6'h6][8:4];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_stq_ptr_flag = _RANDOM[6'h6][9];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_stq_ptr_value = _RANDOM[6'h6][12:10];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_ldq_ptr_flag = _RANDOM[6'h6][13];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_ldq_ptr_value = _RANDOM[6'h6][16:14];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_pdst = _RANDOM[6'h6][23:17];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_prs1 = _RANDOM[6'h6][30:24];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_prs2 = {_RANDOM[6'h6][31], _RANDOM[6'h7][5:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_prs3 = _RANDOM[6'h7][12:6];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_old_pdst = _RANDOM[6'h7][19:13];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_prs1_ready = _RANDOM[6'h7][20];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_prs2_ready = _RANDOM[6'h7][21];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_prs3_ready = _RANDOM[6'h7][22];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_mem_cmd = _RANDOM[6'h7][27:23];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_mem_size = _RANDOM[6'h7][29:28];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_mem_signed = _RANDOM[6'h7][30];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_uses_ldq = _RANDOM[6'h7][31];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_uses_stq = _RANDOM[6'h8][0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_is_unique = _RANDOM[6'h8][1];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_flush_on_commit = _RANDOM[6'h8][2];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_csr_cmd = _RANDOM[6'h8][5:3];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_ldst = _RANDOM[6'h8][10:6];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_lrs1 = _RANDOM[6'h8][15:11];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_lrs2 = _RANDOM[6'h8][20:16];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_lrs3 = _RANDOM[6'h8][25:21];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_dst_rtype = _RANDOM[6'h8][27:26];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_lrs1_rtype = _RANDOM[6'h8][29:28];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_lrs2_rtype = _RANDOM[6'h8][31:30];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_frs3_en = _RANDOM[6'h9][0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_fcn_dw = _RANDOM[6'h9][1];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage1_r_fcn_op = _RANDOM[6'h9][6:2];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28
+        mulUopStage2_r_valid = _RANDOM[6'h9][7];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28, :107:28
+        mulUopStage2_r_pc = {_RANDOM[6'h9][31:8], _RANDOM[6'hA][15:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :106:28, :107:28
+        mulUopStage2_r_inst = {_RANDOM[6'hA][31:16], _RANDOM[6'hB][15:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_ftqPtr_flag = _RANDOM[6'hB][16];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_ftqPtr_value = _RANDOM[6'hB][20:17];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_ftq_offset = _RANDOM[6'hB][22:21];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_cfi_idx = _RANDOM[6'hB][24:23];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_pred_taken = _RANDOM[6'hB][25];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
         mulUopStage2_r_pred_target =
-          {_RANDOM[6'hB][31:26], _RANDOM[6'hC], _RANDOM[6'hD][1:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_exception = _RANDOM[6'hD][2];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_exceptionVec = _RANDOM[6'hD][18:3];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_iq_type_0 = _RANDOM[6'hD][19];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_iq_type_1 = _RANDOM[6'hD][20];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_iq_type_2 = _RANDOM[6'hD][21];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_iq_type_3 = _RANDOM[6'hD][22];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_fu_code_0 = _RANDOM[6'hD][23];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_fu_code_1 = _RANDOM[6'hD][24];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_fu_code_2 = _RANDOM[6'hD][25];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_fu_code_3 = _RANDOM[6'hD][26];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_fu_code_4 = _RANDOM[6'hD][27];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_fu_code_5 = _RANDOM[6'hD][28];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_fu_code_6 = _RANDOM[6'hD][29];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_fu_code_7 = _RANDOM[6'hD][30];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_fu_code_8 = _RANDOM[6'hD][31];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_fu_code_9 = _RANDOM[6'hE][0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_fu_code_10 = _RANDOM[6'hE][1];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_iw_issued_partial_agen = _RANDOM[6'hE][2];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_iw_issued_partial_dgen = _RANDOM[6'hE][3];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_br_type = _RANDOM[6'hE][7:4];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_is_sfence = _RANDOM[6'hE][8];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_is_eret = _RANDOM[6'hE][9];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_is_sys_pc2epc = _RANDOM[6'hE][10];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_imm_sel = _RANDOM[6'hE][13:11];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_imm_packed = {_RANDOM[6'hE][31:14], _RANDOM[6'hF][1:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_op1_sel = _RANDOM[6'hF][3:2];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_op2_sel = _RANDOM[6'hF][6:4];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_rob_ptr_flag = _RANDOM[6'hF][7];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_rob_ptr_value = _RANDOM[6'hF][12:8];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_stq_ptr_flag = _RANDOM[6'hF][13];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_stq_ptr_value = _RANDOM[6'hF][16:14];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_ldq_ptr_flag = _RANDOM[6'hF][17];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_ldq_ptr_value = _RANDOM[6'hF][20:18];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_pdst = _RANDOM[6'hF][27:21];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_prs1 = {_RANDOM[6'hF][31:28], _RANDOM[6'h10][2:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_prs2 = _RANDOM[6'h10][9:3];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_prs3 = _RANDOM[6'h10][16:10];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_old_pdst = _RANDOM[6'h10][23:17];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_prs1_ready = _RANDOM[6'h10][24];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_prs2_ready = _RANDOM[6'h10][25];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_prs3_ready = _RANDOM[6'h10][26];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_mem_cmd = _RANDOM[6'h10][31:27];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_mem_size = _RANDOM[6'h11][1:0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_mem_signed = _RANDOM[6'h11][2];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_uses_ldq = _RANDOM[6'h11][3];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_uses_stq = _RANDOM[6'h11][4];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_is_unique = _RANDOM[6'h11][5];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_flush_on_commit = _RANDOM[6'h11][6];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_csr_cmd = _RANDOM[6'h11][9:7];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_ldst = _RANDOM[6'h11][14:10];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_lrs1 = _RANDOM[6'h11][19:15];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_lrs2 = _RANDOM[6'h11][24:20];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_lrs3 = _RANDOM[6'h11][29:25];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_dst_rtype = _RANDOM[6'h11][31:30];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_lrs1_rtype = _RANDOM[6'h12][1:0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_lrs2_rtype = _RANDOM[6'h12][3:2];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_frs3_en = _RANDOM[6'h12][4];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_fcn_dw = _RANDOM[6'h12][5];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage2_r_fcn_op = _RANDOM[6'h12][10:6];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28
-        mulUopStage3_r_valid = _RANDOM[6'h12][11];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28, :96:28
-        mulUopStage3_r_pc = {_RANDOM[6'h12][31:12], _RANDOM[6'h13][19:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :95:28, :96:28
-        mulUopStage3_r_inst = {_RANDOM[6'h13][31:20], _RANDOM[6'h14][19:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_ftqPtr_flag = _RANDOM[6'h14][20];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_ftqPtr_value = _RANDOM[6'h14][24:21];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_ftq_offset = _RANDOM[6'h14][26:25];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_cfi_idx = _RANDOM[6'h14][28:27];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_pred_taken = _RANDOM[6'h14][29];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
+          {_RANDOM[6'hB][31:26], _RANDOM[6'hC], _RANDOM[6'hD][1:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_exception = _RANDOM[6'hD][2];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_exceptionVec = _RANDOM[6'hD][18:3];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_iq_type_0 = _RANDOM[6'hD][19];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_iq_type_1 = _RANDOM[6'hD][20];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_iq_type_2 = _RANDOM[6'hD][21];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_iq_type_3 = _RANDOM[6'hD][22];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_fu_code_0 = _RANDOM[6'hD][23];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_fu_code_1 = _RANDOM[6'hD][24];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_fu_code_2 = _RANDOM[6'hD][25];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_fu_code_3 = _RANDOM[6'hD][26];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_fu_code_4 = _RANDOM[6'hD][27];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_fu_code_5 = _RANDOM[6'hD][28];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_fu_code_6 = _RANDOM[6'hD][29];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_fu_code_7 = _RANDOM[6'hD][30];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_fu_code_8 = _RANDOM[6'hD][31];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_fu_code_9 = _RANDOM[6'hE][0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_fu_code_10 = _RANDOM[6'hE][1];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_iw_issued_partial_agen = _RANDOM[6'hE][2];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_iw_issued_partial_dgen = _RANDOM[6'hE][3];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_br_type = _RANDOM[6'hE][7:4];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_is_sfence = _RANDOM[6'hE][8];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_is_eret = _RANDOM[6'hE][9];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_is_sys_pc2epc = _RANDOM[6'hE][10];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_imm_sel = _RANDOM[6'hE][13:11];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_imm_packed = {_RANDOM[6'hE][31:14], _RANDOM[6'hF][1:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_op1_sel = _RANDOM[6'hF][3:2];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_op2_sel = _RANDOM[6'hF][6:4];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_rob_ptr_flag = _RANDOM[6'hF][7];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_rob_ptr_value = _RANDOM[6'hF][12:8];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_stq_ptr_flag = _RANDOM[6'hF][13];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_stq_ptr_value = _RANDOM[6'hF][16:14];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_ldq_ptr_flag = _RANDOM[6'hF][17];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_ldq_ptr_value = _RANDOM[6'hF][20:18];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_pdst = _RANDOM[6'hF][27:21];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_prs1 = {_RANDOM[6'hF][31:28], _RANDOM[6'h10][2:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_prs2 = _RANDOM[6'h10][9:3];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_prs3 = _RANDOM[6'h10][16:10];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_old_pdst = _RANDOM[6'h10][23:17];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_prs1_ready = _RANDOM[6'h10][24];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_prs2_ready = _RANDOM[6'h10][25];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_prs3_ready = _RANDOM[6'h10][26];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_mem_cmd = _RANDOM[6'h10][31:27];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_mem_size = _RANDOM[6'h11][1:0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_mem_signed = _RANDOM[6'h11][2];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_uses_ldq = _RANDOM[6'h11][3];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_uses_stq = _RANDOM[6'h11][4];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_is_unique = _RANDOM[6'h11][5];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_flush_on_commit = _RANDOM[6'h11][6];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_csr_cmd = _RANDOM[6'h11][9:7];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_ldst = _RANDOM[6'h11][14:10];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_lrs1 = _RANDOM[6'h11][19:15];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_lrs2 = _RANDOM[6'h11][24:20];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_lrs3 = _RANDOM[6'h11][29:25];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_dst_rtype = _RANDOM[6'h11][31:30];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_lrs1_rtype = _RANDOM[6'h12][1:0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_lrs2_rtype = _RANDOM[6'h12][3:2];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_frs3_en = _RANDOM[6'h12][4];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_fcn_dw = _RANDOM[6'h12][5];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage2_r_fcn_op = _RANDOM[6'h12][10:6];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+        mulUopStage3_r_valid = _RANDOM[6'h12][11];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28, :108:28
+        mulUopStage3_r_pc = {_RANDOM[6'h12][31:12], _RANDOM[6'h13][19:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28, :108:28
+        mulUopStage3_r_inst = {_RANDOM[6'h13][31:20], _RANDOM[6'h14][19:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_ftqPtr_flag = _RANDOM[6'h14][20];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_ftqPtr_value = _RANDOM[6'h14][24:21];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_ftq_offset = _RANDOM[6'h14][26:25];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_cfi_idx = _RANDOM[6'h14][28:27];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_pred_taken = _RANDOM[6'h14][29];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
         mulUopStage3_r_pred_target =
-          {_RANDOM[6'h14][31:30], _RANDOM[6'h15], _RANDOM[6'h16][5:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_exception = _RANDOM[6'h16][6];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_exceptionVec = _RANDOM[6'h16][22:7];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_iq_type_0 = _RANDOM[6'h16][23];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_iq_type_1 = _RANDOM[6'h16][24];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_iq_type_2 = _RANDOM[6'h16][25];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_iq_type_3 = _RANDOM[6'h16][26];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_fu_code_0 = _RANDOM[6'h16][27];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_fu_code_1 = _RANDOM[6'h16][28];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_fu_code_2 = _RANDOM[6'h16][29];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_fu_code_3 = _RANDOM[6'h16][30];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_fu_code_4 = _RANDOM[6'h16][31];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_fu_code_5 = _RANDOM[6'h17][0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_fu_code_6 = _RANDOM[6'h17][1];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_fu_code_7 = _RANDOM[6'h17][2];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_fu_code_8 = _RANDOM[6'h17][3];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_fu_code_9 = _RANDOM[6'h17][4];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_fu_code_10 = _RANDOM[6'h17][5];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_iw_issued_partial_agen = _RANDOM[6'h17][6];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_iw_issued_partial_dgen = _RANDOM[6'h17][7];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_br_type = _RANDOM[6'h17][11:8];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_is_sfence = _RANDOM[6'h17][12];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_is_eret = _RANDOM[6'h17][13];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_is_sys_pc2epc = _RANDOM[6'h17][14];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_imm_sel = _RANDOM[6'h17][17:15];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_imm_packed = {_RANDOM[6'h17][31:18], _RANDOM[6'h18][5:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_op1_sel = _RANDOM[6'h18][7:6];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_op2_sel = _RANDOM[6'h18][10:8];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_rob_ptr_flag = _RANDOM[6'h18][11];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_rob_ptr_value = _RANDOM[6'h18][16:12];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_stq_ptr_flag = _RANDOM[6'h18][17];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_stq_ptr_value = _RANDOM[6'h18][20:18];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_ldq_ptr_flag = _RANDOM[6'h18][21];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_ldq_ptr_value = _RANDOM[6'h18][24:22];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_pdst = _RANDOM[6'h18][31:25];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_prs1 = _RANDOM[6'h19][6:0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_prs2 = _RANDOM[6'h19][13:7];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_prs3 = _RANDOM[6'h19][20:14];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_old_pdst = _RANDOM[6'h19][27:21];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_prs1_ready = _RANDOM[6'h19][28];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_prs2_ready = _RANDOM[6'h19][29];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_prs3_ready = _RANDOM[6'h19][30];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_mem_cmd = {_RANDOM[6'h19][31], _RANDOM[6'h1A][3:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_mem_size = _RANDOM[6'h1A][5:4];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_mem_signed = _RANDOM[6'h1A][6];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_uses_ldq = _RANDOM[6'h1A][7];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_uses_stq = _RANDOM[6'h1A][8];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_is_unique = _RANDOM[6'h1A][9];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_flush_on_commit = _RANDOM[6'h1A][10];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_csr_cmd = _RANDOM[6'h1A][13:11];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_ldst = _RANDOM[6'h1A][18:14];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_lrs1 = _RANDOM[6'h1A][23:19];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_lrs2 = _RANDOM[6'h1A][28:24];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_lrs3 = {_RANDOM[6'h1A][31:29], _RANDOM[6'h1B][1:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_dst_rtype = _RANDOM[6'h1B][3:2];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_lrs1_rtype = _RANDOM[6'h1B][5:4];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_lrs2_rtype = _RANDOM[6'h1B][7:6];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_frs3_en = _RANDOM[6'h1B][8];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_fcn_dw = _RANDOM[6'h1B][9];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        mulUopStage3_r_fcn_op = _RANDOM[6'h1B][14:10];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28
-        divUopReg_valid = _RANDOM[6'h1B][15];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28, :107:28
-        divUopReg_pc = {_RANDOM[6'h1B][31:16], _RANDOM[6'h1C][23:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :96:28, :107:28
-        divUopReg_inst = {_RANDOM[6'h1C][31:24], _RANDOM[6'h1D][23:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_ftqPtr_flag = _RANDOM[6'h1D][24];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_ftqPtr_value = _RANDOM[6'h1D][28:25];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_ftq_offset = _RANDOM[6'h1D][30:29];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_cfi_idx = {_RANDOM[6'h1D][31], _RANDOM[6'h1E][0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_pred_taken = _RANDOM[6'h1E][1];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_pred_target = {_RANDOM[6'h1E][31:2], _RANDOM[6'h1F][9:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_exception = _RANDOM[6'h1F][10];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_exceptionVec = _RANDOM[6'h1F][26:11];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_iq_type_0 = _RANDOM[6'h1F][27];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_iq_type_1 = _RANDOM[6'h1F][28];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_iq_type_2 = _RANDOM[6'h1F][29];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_iq_type_3 = _RANDOM[6'h1F][30];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_fu_code_0 = _RANDOM[6'h1F][31];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_fu_code_1 = _RANDOM[6'h20][0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_fu_code_2 = _RANDOM[6'h20][1];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_fu_code_3 = _RANDOM[6'h20][2];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_fu_code_4 = _RANDOM[6'h20][3];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_fu_code_5 = _RANDOM[6'h20][4];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_fu_code_6 = _RANDOM[6'h20][5];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_fu_code_7 = _RANDOM[6'h20][6];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_fu_code_8 = _RANDOM[6'h20][7];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_fu_code_9 = _RANDOM[6'h20][8];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_fu_code_10 = _RANDOM[6'h20][9];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_iw_issued_partial_agen = _RANDOM[6'h20][10];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_iw_issued_partial_dgen = _RANDOM[6'h20][11];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_br_type = _RANDOM[6'h20][15:12];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_is_sfence = _RANDOM[6'h20][16];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_is_eret = _RANDOM[6'h20][17];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_is_sys_pc2epc = _RANDOM[6'h20][18];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_imm_sel = _RANDOM[6'h20][21:19];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_imm_packed = {_RANDOM[6'h20][31:22], _RANDOM[6'h21][9:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_op1_sel = _RANDOM[6'h21][11:10];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_op2_sel = _RANDOM[6'h21][14:12];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_rob_ptr_flag = _RANDOM[6'h21][15];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_rob_ptr_value = _RANDOM[6'h21][20:16];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_stq_ptr_flag = _RANDOM[6'h21][21];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_stq_ptr_value = _RANDOM[6'h21][24:22];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_ldq_ptr_flag = _RANDOM[6'h21][25];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_ldq_ptr_value = _RANDOM[6'h21][28:26];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_pdst = {_RANDOM[6'h21][31:29], _RANDOM[6'h22][3:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_prs1 = _RANDOM[6'h22][10:4];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_prs2 = _RANDOM[6'h22][17:11];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_prs3 = _RANDOM[6'h22][24:18];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_old_pdst = _RANDOM[6'h22][31:25];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_prs1_ready = _RANDOM[6'h23][0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_prs2_ready = _RANDOM[6'h23][1];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_prs3_ready = _RANDOM[6'h23][2];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_mem_cmd = _RANDOM[6'h23][7:3];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_mem_size = _RANDOM[6'h23][9:8];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_mem_signed = _RANDOM[6'h23][10];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_uses_ldq = _RANDOM[6'h23][11];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_uses_stq = _RANDOM[6'h23][12];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_is_unique = _RANDOM[6'h23][13];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_flush_on_commit = _RANDOM[6'h23][14];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_csr_cmd = _RANDOM[6'h23][17:15];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_ldst = _RANDOM[6'h23][22:18];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_lrs1 = _RANDOM[6'h23][27:23];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_lrs2 = {_RANDOM[6'h23][31:28], _RANDOM[6'h24][0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_lrs3 = _RANDOM[6'h24][5:1];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_dst_rtype = _RANDOM[6'h24][7:6];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_lrs1_rtype = _RANDOM[6'h24][9:8];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_lrs2_rtype = _RANDOM[6'h24][11:10];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_frs3_en = _RANDOM[6'h24][12];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_fcn_dw = _RANDOM[6'h24][13];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
-        divUopReg_fcn_op = _RANDOM[6'h24][18:14];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :107:28
+          {_RANDOM[6'h14][31:30], _RANDOM[6'h15], _RANDOM[6'h16][5:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_exception = _RANDOM[6'h16][6];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_exceptionVec = _RANDOM[6'h16][22:7];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_iq_type_0 = _RANDOM[6'h16][23];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_iq_type_1 = _RANDOM[6'h16][24];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_iq_type_2 = _RANDOM[6'h16][25];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_iq_type_3 = _RANDOM[6'h16][26];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_fu_code_0 = _RANDOM[6'h16][27];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_fu_code_1 = _RANDOM[6'h16][28];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_fu_code_2 = _RANDOM[6'h16][29];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_fu_code_3 = _RANDOM[6'h16][30];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_fu_code_4 = _RANDOM[6'h16][31];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_fu_code_5 = _RANDOM[6'h17][0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_fu_code_6 = _RANDOM[6'h17][1];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_fu_code_7 = _RANDOM[6'h17][2];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_fu_code_8 = _RANDOM[6'h17][3];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_fu_code_9 = _RANDOM[6'h17][4];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_fu_code_10 = _RANDOM[6'h17][5];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_iw_issued_partial_agen = _RANDOM[6'h17][6];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_iw_issued_partial_dgen = _RANDOM[6'h17][7];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_br_type = _RANDOM[6'h17][11:8];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_is_sfence = _RANDOM[6'h17][12];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_is_eret = _RANDOM[6'h17][13];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_is_sys_pc2epc = _RANDOM[6'h17][14];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_imm_sel = _RANDOM[6'h17][17:15];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_imm_packed = {_RANDOM[6'h17][31:18], _RANDOM[6'h18][5:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_op1_sel = _RANDOM[6'h18][7:6];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_op2_sel = _RANDOM[6'h18][10:8];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_rob_ptr_flag = _RANDOM[6'h18][11];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_rob_ptr_value = _RANDOM[6'h18][16:12];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_stq_ptr_flag = _RANDOM[6'h18][17];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_stq_ptr_value = _RANDOM[6'h18][20:18];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_ldq_ptr_flag = _RANDOM[6'h18][21];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_ldq_ptr_value = _RANDOM[6'h18][24:22];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_pdst = _RANDOM[6'h18][31:25];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_prs1 = _RANDOM[6'h19][6:0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_prs2 = _RANDOM[6'h19][13:7];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_prs3 = _RANDOM[6'h19][20:14];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_old_pdst = _RANDOM[6'h19][27:21];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_prs1_ready = _RANDOM[6'h19][28];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_prs2_ready = _RANDOM[6'h19][29];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_prs3_ready = _RANDOM[6'h19][30];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_mem_cmd = {_RANDOM[6'h19][31], _RANDOM[6'h1A][3:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_mem_size = _RANDOM[6'h1A][5:4];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_mem_signed = _RANDOM[6'h1A][6];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_uses_ldq = _RANDOM[6'h1A][7];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_uses_stq = _RANDOM[6'h1A][8];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_is_unique = _RANDOM[6'h1A][9];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_flush_on_commit = _RANDOM[6'h1A][10];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_csr_cmd = _RANDOM[6'h1A][13:11];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_ldst = _RANDOM[6'h1A][18:14];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_lrs1 = _RANDOM[6'h1A][23:19];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_lrs2 = _RANDOM[6'h1A][28:24];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_lrs3 = {_RANDOM[6'h1A][31:29], _RANDOM[6'h1B][1:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_dst_rtype = _RANDOM[6'h1B][3:2];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_lrs1_rtype = _RANDOM[6'h1B][5:4];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_lrs2_rtype = _RANDOM[6'h1B][7:6];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_frs3_en = _RANDOM[6'h1B][8];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_fcn_dw = _RANDOM[6'h1B][9];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        mulUopStage3_r_fcn_op = _RANDOM[6'h1B][14:10];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28
+        divUopReg_valid = _RANDOM[6'h1B][15];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28, :119:28
+        divUopReg_pc = {_RANDOM[6'h1B][31:16], _RANDOM[6'h1C][23:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :108:28, :119:28
+        divUopReg_inst = {_RANDOM[6'h1C][31:24], _RANDOM[6'h1D][23:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_ftqPtr_flag = _RANDOM[6'h1D][24];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_ftqPtr_value = _RANDOM[6'h1D][28:25];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_ftq_offset = _RANDOM[6'h1D][30:29];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_cfi_idx = {_RANDOM[6'h1D][31], _RANDOM[6'h1E][0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_pred_taken = _RANDOM[6'h1E][1];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_pred_target = {_RANDOM[6'h1E][31:2], _RANDOM[6'h1F][9:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_exception = _RANDOM[6'h1F][10];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_exceptionVec = _RANDOM[6'h1F][26:11];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_iq_type_0 = _RANDOM[6'h1F][27];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_iq_type_1 = _RANDOM[6'h1F][28];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_iq_type_2 = _RANDOM[6'h1F][29];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_iq_type_3 = _RANDOM[6'h1F][30];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_fu_code_0 = _RANDOM[6'h1F][31];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_fu_code_1 = _RANDOM[6'h20][0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_fu_code_2 = _RANDOM[6'h20][1];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_fu_code_3 = _RANDOM[6'h20][2];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_fu_code_4 = _RANDOM[6'h20][3];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_fu_code_5 = _RANDOM[6'h20][4];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_fu_code_6 = _RANDOM[6'h20][5];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_fu_code_7 = _RANDOM[6'h20][6];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_fu_code_8 = _RANDOM[6'h20][7];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_fu_code_9 = _RANDOM[6'h20][8];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_fu_code_10 = _RANDOM[6'h20][9];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_iw_issued_partial_agen = _RANDOM[6'h20][10];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_iw_issued_partial_dgen = _RANDOM[6'h20][11];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_br_type = _RANDOM[6'h20][15:12];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_is_sfence = _RANDOM[6'h20][16];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_is_eret = _RANDOM[6'h20][17];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_is_sys_pc2epc = _RANDOM[6'h20][18];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_imm_sel = _RANDOM[6'h20][21:19];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_imm_packed = {_RANDOM[6'h20][31:22], _RANDOM[6'h21][9:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_op1_sel = _RANDOM[6'h21][11:10];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_op2_sel = _RANDOM[6'h21][14:12];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_rob_ptr_flag = _RANDOM[6'h21][15];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_rob_ptr_value = _RANDOM[6'h21][20:16];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_stq_ptr_flag = _RANDOM[6'h21][21];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_stq_ptr_value = _RANDOM[6'h21][24:22];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_ldq_ptr_flag = _RANDOM[6'h21][25];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_ldq_ptr_value = _RANDOM[6'h21][28:26];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_pdst = {_RANDOM[6'h21][31:29], _RANDOM[6'h22][3:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_prs1 = _RANDOM[6'h22][10:4];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_prs2 = _RANDOM[6'h22][17:11];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_prs3 = _RANDOM[6'h22][24:18];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_old_pdst = _RANDOM[6'h22][31:25];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_prs1_ready = _RANDOM[6'h23][0];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_prs2_ready = _RANDOM[6'h23][1];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_prs3_ready = _RANDOM[6'h23][2];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_mem_cmd = _RANDOM[6'h23][7:3];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_mem_size = _RANDOM[6'h23][9:8];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_mem_signed = _RANDOM[6'h23][10];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_uses_ldq = _RANDOM[6'h23][11];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_uses_stq = _RANDOM[6'h23][12];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_is_unique = _RANDOM[6'h23][13];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_flush_on_commit = _RANDOM[6'h23][14];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_csr_cmd = _RANDOM[6'h23][17:15];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_ldst = _RANDOM[6'h23][22:18];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_lrs1 = _RANDOM[6'h23][27:23];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_lrs2 = {_RANDOM[6'h23][31:28], _RANDOM[6'h24][0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_lrs3 = _RANDOM[6'h24][5:1];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_dst_rtype = _RANDOM[6'h24][7:6];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_lrs1_rtype = _RANDOM[6'h24][9:8];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_lrs2_rtype = _RANDOM[6'h24][11:10];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_frs3_en = _RANDOM[6'h24][12];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_fcn_dw = _RANDOM[6'h24][13];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
+        divUopReg_fcn_op = _RANDOM[6'h24][18:14];	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :119:28
       `endif // RANDOMIZE_REG_INIT
     end // initial
     `ifdef FIRRTL_AFTER_INITIAL	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7
       `FIRRTL_AFTER_INITIAL	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7
     `endif // FIRRTL_AFTER_INITIAL
   `endif // ENABLE_INITIAL_REG_
-  BoothMul3Stage mul (	// src/main/scala/superscalar/backend/exu/MguUnit.scala:55:19
+  BoothMul3Stage mul (	// src/main/scala/superscalar/backend/exu/MguUnit.scala:65:19
     .clock       (clock),
-    .io_a        (op1_data),	// src/main/scala/superscalar/backend/exu/MguUnit.scala:51:21
-    .io_b        (op2_data),	// src/main/scala/superscalar/backend/exu/MguUnit.scala:52:21
-    .io_a_signed (~io_req_bits_uop_fcn_dw | _mul_b_signed_T),	// src/main/scala/superscalar/backend/exu/MguUnit.scala:49:27, :64:{25,53}
+    .io_a        (op1_data),	// src/main/scala/superscalar/backend/exu/MguUnit.scala:61:21
+    .io_b        (op2_data),	// src/main/scala/superscalar/backend/exu/MguUnit.scala:62:21
+    .io_a_signed (~io_req_bits_uop_fcn_dw | _mul_b_signed_T),	// src/main/scala/superscalar/backend/exu/MguUnit.scala:58:27, :76:{25,53}
     .io_b_signed
-      (~io_req_bits_uop_fcn_dw | _mul_b_signed_T & io_req_bits_uop_fcn_op != 5'h2),	// src/main/scala/superscalar/backend/exu/MguUnit.scala:49:27, :64:53, :65:{25,68,83}
-    .io_fire_0   (mulFire0),	// src/main/scala/superscalar/backend/exu/MguUnit.scala:78:50
-    .io_fire_1   (mulFire1),	// src/main/scala/superscalar/backend/exu/MguUnit.scala:79:38
-    .io_fire_2   (mulFire2),	// src/main/scala/superscalar/backend/exu/MguUnit.scala:80:38
+      (~io_req_bits_uop_fcn_dw | _mul_b_signed_T & io_req_bits_uop_fcn_op != 5'h2),	// src/main/scala/superscalar/backend/exu/MguUnit.scala:58:27, :76:53, :77:{25,68,83}
+    .io_fire_0   (mulFire0),	// src/main/scala/superscalar/backend/exu/MguUnit.scala:90:50
+    .io_fire_1   (mulFire1),	// src/main/scala/superscalar/backend/exu/MguUnit.scala:91:38
+    .io_fire_2   (mulFire2),	// src/main/scala/superscalar/backend/exu/MguUnit.scala:92:38
     .io_p        (_mul_io_p)
   );
-  SRT16Divider div (	// src/main/scala/superscalar/backend/exu/MguUnit.scala:56:19
+  SRT16Divider div (	// src/main/scala/superscalar/backend/exu/MguUnit.scala:66:19
     .clock                 (clock),
     .reset                 (reset),
-    .io_in_valid           (divInFire),	// src/main/scala/superscalar/backend/exu/MguUnit.scala:60:41
-    .io_in_bits_dividend   (op1_data),	// src/main/scala/superscalar/backend/exu/MguUnit.scala:51:21
-    .io_in_bits_divisor    (op2_data),	// src/main/scala/superscalar/backend/exu/MguUnit.scala:52:21
+    .io_in_valid           (divInFire),	// src/main/scala/superscalar/backend/exu/MguUnit.scala:72:55
+    .io_in_bits_dividend   (op1_data),	// src/main/scala/superscalar/backend/exu/MguUnit.scala:61:21
+    .io_in_bits_divisor    (op2_data),	// src/main/scala/superscalar/backend/exu/MguUnit.scala:62:21
     .io_in_bits_isSigned
-      (~(io_req_bits_uop_fcn_op == 5'h7 | io_req_bits_uop_fcn_op == 5'h5)
-       & (io_req_bits_uop_fcn_op == 5'h6 | io_req_bits_uop_fcn_op == 5'h4)),	// src/main/scala/superscalar/backend/exu/MguUnit.scala:112:61
-    .io_out_ready          (~mulFire3),	// src/main/scala/superscalar/backend/exu/MguUnit.scala:81:38, :153:36
+      (~(_divZeroRawData_T_9 | _divZeroRawData_T_5)
+       & (_divZeroRawData_T_7 | _divZeroRawData_T_3)),	// src/main/scala/superscalar/backend/exu/MguUnit.scala:124:61
+    .io_out_ready          (~mulFire3),	// src/main/scala/superscalar/backend/exu/MguUnit.scala:93:38, :177:36
     .io_out_valid          (_div_io_out_valid),
     .io_out_bits_quotient  (_div_io_out_bits_quotient),
     .io_out_bits_remainder (_div_io_out_bits_remainder),
@@ -62471,142 +62570,267 @@ module MguUnit(	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7
        & (io_redirect_bits_robPtr_flag ^ divUopReg_rob_ptr_flag
           ^ io_redirect_bits_robPtr_value < divUopReg_rob_ptr_value
           | io_redirect_bits_flushItself
-          & _div_io_flush_T_1 == {divUopReg_rob_ptr_flag, divUopReg_rob_ptr_value}))	// Utility/src/main/scala/utility/CircularQueuePtr.scala:61:{40,47,56}, :73:30, :74:19, src/main/scala/superscalar/backend/exu/MguUnit.scala:107:28, :119:37, src/main/scala/superscalar/backend/rob/Rob.scala:95:{52,82}
+          & _div_io_flush_T_1 == {divUopReg_rob_ptr_flag, divUopReg_rob_ptr_value}))	// Utility/src/main/scala/utility/CircularQueuePtr.scala:61:{40,47,56}, :73:30, :74:19, src/main/scala/superscalar/backend/exu/MguUnit.scala:119:28, :131:37, src/main/scala/superscalar/backend/rob/Rob.scala:95:{52,82}
   );
   assign io_req_ready =
-    ~io_req_bits_uop_fu_code_4 | ~divInFire | ~mulFire3 & _div_io_out_valid;	// src/main/scala/chisel3/util/Decoupled.scala:51:35, src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :56:19, :60:41, :81:38, :122:{22,30}, :153:36
-  assign io_writeBack_valid = mulFire3 | _div_io_out_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :56:19, :81:38, :156:29
-  assign io_writeBack_bits_uop_valid = mulFire3 ? mulUopStage3_r_valid : divUopReg_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
-  assign io_writeBack_bits_uop_pc = wbUop_pc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :157:20
-  assign io_writeBack_bits_uop_inst = mulFire3 ? mulUopStage3_r_inst : divUopReg_inst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    ~io_req_bits_uop_fu_code_4 | is_zero | ~divInFire | ~mulFire3 & _div_io_out_valid;	// src/main/scala/chisel3/util/Decoupled.scala:51:35, src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :66:19, :68:36, :72:55, :93:38, :134:{22,41}, :177:36
+  assign io_writeBack_valid = mulFire3 | _div_io_out_valid | is_zero & io_req_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :66:19, :68:36, :93:38, :161:50, :182:29
+  assign io_writeBack_bits_uop_valid =
+    is_zero ? io_req_bits_uop_valid : mulFire3 ? mulUopStage3_r_valid : divUopReg_valid;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
+  assign io_writeBack_bits_uop_pc = final_wb_uop_pc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :186:25
+  assign io_writeBack_bits_uop_inst =
+    is_zero ? io_req_bits_uop_inst : mulFire3 ? mulUopStage3_r_inst : divUopReg_inst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_ftqPtr_flag =
-    mulFire3 ? mulUopStage3_r_ftqPtr_flag : divUopReg_ftqPtr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_ftqPtr_flag
+      : mulFire3 ? mulUopStage3_r_ftqPtr_flag : divUopReg_ftqPtr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_ftqPtr_value =
-    mulFire3 ? mulUopStage3_r_ftqPtr_value : divUopReg_ftqPtr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_ftqPtr_value
+      : mulFire3 ? mulUopStage3_r_ftqPtr_value : divUopReg_ftqPtr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_ftq_offset =
-    mulFire3 ? mulUopStage3_r_ftq_offset : divUopReg_ftq_offset;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_ftq_offset
+      : mulFire3 ? mulUopStage3_r_ftq_offset : divUopReg_ftq_offset;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_cfi_idx =
-    mulFire3 ? mulUopStage3_r_cfi_idx : divUopReg_cfi_idx;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_cfi_idx
+      : mulFire3 ? mulUopStage3_r_cfi_idx : divUopReg_cfi_idx;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_pred_taken =
-    mulFire3 ? mulUopStage3_r_pred_taken : divUopReg_pred_taken;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_pred_taken
+      : mulFire3 ? mulUopStage3_r_pred_taken : divUopReg_pred_taken;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_pred_target =
-    mulFire3 ? mulUopStage3_r_pred_target : divUopReg_pred_target;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_pred_target
+      : mulFire3 ? mulUopStage3_r_pred_target : divUopReg_pred_target;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_exception =
-    mulFire3 ? mulUopStage3_r_exception : divUopReg_exception;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_exception
+      : mulFire3 ? mulUopStage3_r_exception : divUopReg_exception;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_exceptionVec =
-    mulFire3 ? mulUopStage3_r_exceptionVec : divUopReg_exceptionVec;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_exceptionVec
+      : mulFire3 ? mulUopStage3_r_exceptionVec : divUopReg_exceptionVec;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_iq_type_0 =
-    mulFire3 ? mulUopStage3_r_iq_type_0 : divUopReg_iq_type_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_iq_type_0
+      : mulFire3 ? mulUopStage3_r_iq_type_0 : divUopReg_iq_type_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_iq_type_1 =
-    mulFire3 ? mulUopStage3_r_iq_type_1 : divUopReg_iq_type_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_iq_type_1
+      : mulFire3 ? mulUopStage3_r_iq_type_1 : divUopReg_iq_type_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_iq_type_2 =
-    mulFire3 ? mulUopStage3_r_iq_type_2 : divUopReg_iq_type_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_iq_type_2
+      : mulFire3 ? mulUopStage3_r_iq_type_2 : divUopReg_iq_type_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_iq_type_3 =
-    mulFire3 ? mulUopStage3_r_iq_type_3 : divUopReg_iq_type_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_iq_type_3
+      : mulFire3 ? mulUopStage3_r_iq_type_3 : divUopReg_iq_type_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_fu_code_0 =
-    mulFire3 ? mulUopStage3_r_fu_code_0 : divUopReg_fu_code_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_fu_code_0
+      : mulFire3 ? mulUopStage3_r_fu_code_0 : divUopReg_fu_code_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_fu_code_1 =
-    mulFire3 ? mulUopStage3_r_fu_code_1 : divUopReg_fu_code_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_fu_code_1
+      : mulFire3 ? mulUopStage3_r_fu_code_1 : divUopReg_fu_code_1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_fu_code_2 =
-    mulFire3 ? mulUopStage3_r_fu_code_2 : divUopReg_fu_code_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_fu_code_2
+      : mulFire3 ? mulUopStage3_r_fu_code_2 : divUopReg_fu_code_2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_fu_code_3 =
-    mulFire3 ? mulUopStage3_r_fu_code_3 : divUopReg_fu_code_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_fu_code_3
+      : mulFire3 ? mulUopStage3_r_fu_code_3 : divUopReg_fu_code_3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_fu_code_4 =
-    mulFire3 ? mulUopStage3_r_fu_code_4 : divUopReg_fu_code_4;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_fu_code_4
+      : mulFire3 ? mulUopStage3_r_fu_code_4 : divUopReg_fu_code_4;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_fu_code_5 =
-    mulFire3 ? mulUopStage3_r_fu_code_5 : divUopReg_fu_code_5;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_fu_code_5
+      : mulFire3 ? mulUopStage3_r_fu_code_5 : divUopReg_fu_code_5;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_fu_code_6 =
-    mulFire3 ? mulUopStage3_r_fu_code_6 : divUopReg_fu_code_6;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_fu_code_6
+      : mulFire3 ? mulUopStage3_r_fu_code_6 : divUopReg_fu_code_6;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_fu_code_7 =
-    mulFire3 ? mulUopStage3_r_fu_code_7 : divUopReg_fu_code_7;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_fu_code_7
+      : mulFire3 ? mulUopStage3_r_fu_code_7 : divUopReg_fu_code_7;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_fu_code_8 =
-    mulFire3 ? mulUopStage3_r_fu_code_8 : divUopReg_fu_code_8;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_fu_code_8
+      : mulFire3 ? mulUopStage3_r_fu_code_8 : divUopReg_fu_code_8;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_fu_code_9 =
-    mulFire3 ? mulUopStage3_r_fu_code_9 : divUopReg_fu_code_9;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_fu_code_9
+      : mulFire3 ? mulUopStage3_r_fu_code_9 : divUopReg_fu_code_9;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_fu_code_10 =
-    mulFire3 ? mulUopStage3_r_fu_code_10 : divUopReg_fu_code_10;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_fu_code_10
+      : mulFire3 ? mulUopStage3_r_fu_code_10 : divUopReg_fu_code_10;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_iw_issued_partial_agen =
-    mulFire3 ? mulUopStage3_r_iw_issued_partial_agen : divUopReg_iw_issued_partial_agen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_iw_issued_partial_agen
+      : mulFire3
+          ? mulUopStage3_r_iw_issued_partial_agen
+          : divUopReg_iw_issued_partial_agen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_iw_issued_partial_dgen =
-    mulFire3 ? mulUopStage3_r_iw_issued_partial_dgen : divUopReg_iw_issued_partial_dgen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_iw_issued_partial_dgen
+      : mulFire3
+          ? mulUopStage3_r_iw_issued_partial_dgen
+          : divUopReg_iw_issued_partial_dgen;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_br_type =
-    mulFire3 ? mulUopStage3_r_br_type : divUopReg_br_type;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_br_type
+      : mulFire3 ? mulUopStage3_r_br_type : divUopReg_br_type;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_is_sfence =
-    mulFire3 ? mulUopStage3_r_is_sfence : divUopReg_is_sfence;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_is_sfence
+      : mulFire3 ? mulUopStage3_r_is_sfence : divUopReg_is_sfence;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_is_eret =
-    mulFire3 ? mulUopStage3_r_is_eret : divUopReg_is_eret;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_is_eret
+      : mulFire3 ? mulUopStage3_r_is_eret : divUopReg_is_eret;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_is_sys_pc2epc =
-    mulFire3 ? mulUopStage3_r_is_sys_pc2epc : divUopReg_is_sys_pc2epc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_is_sys_pc2epc
+      : mulFire3 ? mulUopStage3_r_is_sys_pc2epc : divUopReg_is_sys_pc2epc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_imm_sel =
-    mulFire3 ? mulUopStage3_r_imm_sel : divUopReg_imm_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_imm_sel
+      : mulFire3 ? mulUopStage3_r_imm_sel : divUopReg_imm_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_imm_packed =
-    mulFire3 ? mulUopStage3_r_imm_packed : divUopReg_imm_packed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_imm_packed
+      : mulFire3 ? mulUopStage3_r_imm_packed : divUopReg_imm_packed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_op1_sel =
-    mulFire3 ? mulUopStage3_r_op1_sel : divUopReg_op1_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_op1_sel
+      : mulFire3 ? mulUopStage3_r_op1_sel : divUopReg_op1_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_op2_sel =
-    mulFire3 ? mulUopStage3_r_op2_sel : divUopReg_op2_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
-  assign io_writeBack_bits_uop_rob_ptr_flag = wbUop_rob_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :157:20
-  assign io_writeBack_bits_uop_rob_ptr_value = wbUop_rob_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :157:20
+    is_zero
+      ? io_req_bits_uop_op2_sel
+      : mulFire3 ? mulUopStage3_r_op2_sel : divUopReg_op2_sel;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
+  assign io_writeBack_bits_uop_rob_ptr_flag = io_writeBack_bits_robPtr_flag_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :186:25
+  assign io_writeBack_bits_uop_rob_ptr_value = io_writeBack_bits_robPtr_value_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :186:25
   assign io_writeBack_bits_uop_stq_ptr_flag =
-    mulFire3 ? mulUopStage3_r_stq_ptr_flag : divUopReg_stq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_stq_ptr_flag
+      : mulFire3 ? mulUopStage3_r_stq_ptr_flag : divUopReg_stq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_stq_ptr_value =
-    mulFire3 ? mulUopStage3_r_stq_ptr_value : divUopReg_stq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_stq_ptr_value
+      : mulFire3 ? mulUopStage3_r_stq_ptr_value : divUopReg_stq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_ldq_ptr_flag =
-    mulFire3 ? mulUopStage3_r_ldq_ptr_flag : divUopReg_ldq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_ldq_ptr_flag
+      : mulFire3 ? mulUopStage3_r_ldq_ptr_flag : divUopReg_ldq_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_ldq_ptr_value =
-    mulFire3 ? mulUopStage3_r_ldq_ptr_value : divUopReg_ldq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
-  assign io_writeBack_bits_uop_pdst = wbUop_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :157:20
-  assign io_writeBack_bits_uop_prs1 = mulFire3 ? mulUopStage3_r_prs1 : divUopReg_prs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
-  assign io_writeBack_bits_uop_prs2 = mulFire3 ? mulUopStage3_r_prs2 : divUopReg_prs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
-  assign io_writeBack_bits_uop_prs3 = mulFire3 ? mulUopStage3_r_prs3 : divUopReg_prs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_ldq_ptr_value
+      : mulFire3 ? mulUopStage3_r_ldq_ptr_value : divUopReg_ldq_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
+  assign io_writeBack_bits_uop_pdst = final_wb_uop_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :186:25
+  assign io_writeBack_bits_uop_prs1 =
+    is_zero ? io_req_bits_uop_prs1 : mulFire3 ? mulUopStage3_r_prs1 : divUopReg_prs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
+  assign io_writeBack_bits_uop_prs2 =
+    is_zero ? io_req_bits_uop_prs2 : mulFire3 ? mulUopStage3_r_prs2 : divUopReg_prs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
+  assign io_writeBack_bits_uop_prs3 =
+    is_zero ? io_req_bits_uop_prs3 : mulFire3 ? mulUopStage3_r_prs3 : divUopReg_prs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_old_pdst =
-    mulFire3 ? mulUopStage3_r_old_pdst : divUopReg_old_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_old_pdst
+      : mulFire3 ? mulUopStage3_r_old_pdst : divUopReg_old_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_prs1_ready =
-    mulFire3 ? mulUopStage3_r_prs1_ready : divUopReg_prs1_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_prs1_ready
+      : mulFire3 ? mulUopStage3_r_prs1_ready : divUopReg_prs1_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_prs2_ready =
-    mulFire3 ? mulUopStage3_r_prs2_ready : divUopReg_prs2_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_prs2_ready
+      : mulFire3 ? mulUopStage3_r_prs2_ready : divUopReg_prs2_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_prs3_ready =
-    mulFire3 ? mulUopStage3_r_prs3_ready : divUopReg_prs3_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_prs3_ready
+      : mulFire3 ? mulUopStage3_r_prs3_ready : divUopReg_prs3_ready;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_mem_cmd =
-    mulFire3 ? mulUopStage3_r_mem_cmd : divUopReg_mem_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_mem_cmd
+      : mulFire3 ? mulUopStage3_r_mem_cmd : divUopReg_mem_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_mem_size =
-    mulFire3 ? mulUopStage3_r_mem_size : divUopReg_mem_size;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_mem_size
+      : mulFire3 ? mulUopStage3_r_mem_size : divUopReg_mem_size;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_mem_signed =
-    mulFire3 ? mulUopStage3_r_mem_signed : divUopReg_mem_signed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_mem_signed
+      : mulFire3 ? mulUopStage3_r_mem_signed : divUopReg_mem_signed;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_uses_ldq =
-    mulFire3 ? mulUopStage3_r_uses_ldq : divUopReg_uses_ldq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_uses_ldq
+      : mulFire3 ? mulUopStage3_r_uses_ldq : divUopReg_uses_ldq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_uses_stq =
-    mulFire3 ? mulUopStage3_r_uses_stq : divUopReg_uses_stq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_uses_stq
+      : mulFire3 ? mulUopStage3_r_uses_stq : divUopReg_uses_stq;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_is_unique =
-    mulFire3 ? mulUopStage3_r_is_unique : divUopReg_is_unique;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_is_unique
+      : mulFire3 ? mulUopStage3_r_is_unique : divUopReg_is_unique;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_flush_on_commit =
-    mulFire3 ? mulUopStage3_r_flush_on_commit : divUopReg_flush_on_commit;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_flush_on_commit
+      : mulFire3 ? mulUopStage3_r_flush_on_commit : divUopReg_flush_on_commit;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_csr_cmd =
-    mulFire3 ? mulUopStage3_r_csr_cmd : divUopReg_csr_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
-  assign io_writeBack_bits_uop_ldst = mulFire3 ? mulUopStage3_r_ldst : divUopReg_ldst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
-  assign io_writeBack_bits_uop_lrs1 = mulFire3 ? mulUopStage3_r_lrs1 : divUopReg_lrs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
-  assign io_writeBack_bits_uop_lrs2 = mulFire3 ? mulUopStage3_r_lrs2 : divUopReg_lrs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
-  assign io_writeBack_bits_uop_lrs3 = mulFire3 ? mulUopStage3_r_lrs3 : divUopReg_lrs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
-  assign io_writeBack_bits_uop_dst_rtype = wbUop_dst_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :157:20
+    is_zero
+      ? io_req_bits_uop_csr_cmd
+      : mulFire3 ? mulUopStage3_r_csr_cmd : divUopReg_csr_cmd;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
+  assign io_writeBack_bits_uop_ldst =
+    is_zero ? io_req_bits_uop_ldst : mulFire3 ? mulUopStage3_r_ldst : divUopReg_ldst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
+  assign io_writeBack_bits_uop_lrs1 =
+    is_zero ? io_req_bits_uop_lrs1 : mulFire3 ? mulUopStage3_r_lrs1 : divUopReg_lrs1;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
+  assign io_writeBack_bits_uop_lrs2 =
+    is_zero ? io_req_bits_uop_lrs2 : mulFire3 ? mulUopStage3_r_lrs2 : divUopReg_lrs2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
+  assign io_writeBack_bits_uop_lrs3 =
+    is_zero ? io_req_bits_uop_lrs3 : mulFire3 ? mulUopStage3_r_lrs3 : divUopReg_lrs3;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
+  assign io_writeBack_bits_uop_dst_rtype = final_wb_uop_dst_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :186:25
   assign io_writeBack_bits_uop_lrs1_rtype =
-    mulFire3 ? mulUopStage3_r_lrs1_rtype : divUopReg_lrs1_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_lrs1_rtype
+      : mulFire3 ? mulUopStage3_r_lrs1_rtype : divUopReg_lrs1_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_lrs2_rtype =
-    mulFire3 ? mulUopStage3_r_lrs2_rtype : divUopReg_lrs2_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_lrs2_rtype
+      : mulFire3 ? mulUopStage3_r_lrs2_rtype : divUopReg_lrs2_rtype;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_frs3_en =
-    mulFire3 ? mulUopStage3_r_frs3_en : divUopReg_frs3_en;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_frs3_en
+      : mulFire3 ? mulUopStage3_r_frs3_en : divUopReg_frs3_en;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_fcn_dw =
-    mulFire3 ? mulUopStage3_r_fcn_dw : divUopReg_fcn_dw;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
+    is_zero
+      ? io_req_bits_uop_fcn_dw
+      : mulFire3 ? mulUopStage3_r_fcn_dw : divUopReg_fcn_dw;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
   assign io_writeBack_bits_uop_fcn_op =
-    mulFire3 ? mulUopStage3_r_fcn_op : divUopReg_fcn_op;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :81:38, :96:28, :107:28, :157:20
-  assign io_writeBack_bits_pdest = wbUop_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :157:20
+    is_zero
+      ? io_req_bits_uop_fcn_op
+      : mulFire3 ? mulUopStage3_r_fcn_op : divUopReg_fcn_op;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :68:36, :93:38, :108:28, :119:28, :183:20, :186:25
+  assign io_writeBack_bits_pdest = final_wb_uop_pdst;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :186:25
   assign io_writeBack_bits_data =
-    mulFire3
-      ? (mulUopStage3_r_fcn_dw ? mulRawOut : {{32{mulRawOut[31]}}, mulRawOut[31:0]})
-      : divUopReg_fcn_dw ? divRawOut : {{32{divRawOut[31]}}, divRawOut[31:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :28:{13,18,43}, :81:38, :96:28, :107:28, :127:57, :133:{25,74}, :138:59, :145:{25,71}, :158:20
-  assign io_writeBack_bits_rfWen = wbUop_dst_rtype != 2'h2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :65:83, :157:20, :170:46
-  assign io_writeBack_bits_robPtr_flag = wbUop_rob_ptr_flag;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :157:20
-  assign io_writeBack_bits_robPtr_value = wbUop_rob_ptr_value;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :157:20
-  assign io_writeBack_bits_debug_pc = wbUop_pc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :157:20
+    is_zero
+      ? (io_req_bits_uop_fcn_dw
+           ? (_divZeroRawData_T_9 | _divZeroRawData_T_7 ? op1_raw : {64{_GEN}})
+           : {{32{divZeroRawData[31]}}, divZeroRawData})
+      : mulFire3
+          ? (mulUopStage3_r_fcn_dw ? mulRawOut : {{32{mulRawOut[31]}}, mulRawOut[31:0]})
+          : divUopReg_fcn_dw ? divRawOut : {{32{divRawOut[31]}}, divRawOut[31:0]};	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :28:{13,18,43}, :37:{8,32}, :47:44, :68:36, :93:38, :108:28, :119:28, :124:61, :139:57, :150:59, :164:50, :184:20, :190:32
+  assign io_writeBack_bits_rfWen = final_wb_uop_dst_rtype != 2'h2;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :77:83, :186:25, :199:53
+  assign io_writeBack_bits_robPtr_flag = io_writeBack_bits_robPtr_flag_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :186:25
+  assign io_writeBack_bits_robPtr_value = io_writeBack_bits_robPtr_value_0;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :186:25
+  assign io_writeBack_bits_debug_pc = final_wb_uop_pc;	// src/main/scala/superscalar/backend/exu/MguUnit.scala:12:7, :186:25
 endmodule
 
 module Rob(	// src/main/scala/superscalar/backend/rob/Rob.scala:116:7

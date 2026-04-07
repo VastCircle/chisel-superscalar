@@ -28,6 +28,15 @@ class MguUnit(implicit p: Parameters) extends SSModule
     else Cat(Fill(toBits - fromBits, value(fromBits - 1)), value)
   }
 
+  def zeroExt(value: UInt, fromBits: Int, toBits: Int): UInt = {
+    if (fromBits == toBits) value
+    else Cat(0.U((toBits - fromBits).W), value(fromBits - 1, 0))
+  }
+
+  def wordResult(value: UInt, isWordOp: Bool): UInt = {
+    Mux(isWordOp, signExt(value(31, 0), 32, xLen), value)
+  }
+
   // ========== 1. 输入信号与操作数预处理 ==========
   val uop = io.req.bits.uop
   val rs1_data = io.req.bits.prs1_data
@@ -47,17 +56,20 @@ class MguUnit(implicit p: Parameters) extends SSModule
   val isMul = uop.fu_code(FC_MUL)
   val isDiv = uop.fu_code(FC_DIV)
   val isWord = uop.fcn_dw === DW_32 // 判断是否为 32位 字指令
+  val isUnsignedWordDiv = isDiv && isWord && ((uop.fcn_op === FN_DIVU) || (uop.fcn_op === FN_REMU))
 
-  val op1_data = Mux(isWord, signExt(op1_raw(31, 0), 32, xLen), op1_raw)
-  val op2_data = Mux(isWord, signExt(op2_raw(31, 0), 32, xLen), op2_raw)
+  val op1_data = Mux(isWord, Mux(isUnsignedWordDiv, zeroExt(op1_raw(31, 0), 32, xLen), signExt(op1_raw(31, 0), 32, xLen)), op1_raw)
+  val op2_data = Mux(isWord, Mux(isUnsignedWordDiv, zeroExt(op2_raw(31, 0), 32, xLen), signExt(op2_raw(31, 0), 32, xLen)), op2_raw)
 
   // ========== 2. 乘除法运算单元例化 ==========
   val mul = Module(new BoothMul3Stage(width = xLen))
   val div = Module(new SRT16Divider(width = xLen))
 
+  val is_zero = (op2_data === 0.U) && isDiv
+
   val div_flush = io.redirect.valid && uop.rob_ptr.needFlush(io.redirect)  
 
-  val divInFire = io.req.valid && isDiv && !div_flush
+  val divInFire = io.req.valid && isDiv && !div_flush && !is_zero
 
   // ========== 3. 乘法器控制逻辑 (3级流水线追踪) ==========
   // 确定乘法符号
@@ -119,7 +131,7 @@ class MguUnit(implicit p: Parameters) extends SSModule
   div.io.flush := io.redirect.valid && divUopReg.rob_ptr.needFlush(io.redirect)
 
 
-  io.req.ready := Mux(isDiv, !div.io.in.valid || div.io.out.fire, true.B)
+  io.req.ready := Mux(isDiv, is_zero || !div.io.in.valid || div.io.out.fire, true.B)
 
   val mulLow = mul.io.p(xLen - 1, 0)
   val mulHigh = mul.io.p(2 * xLen - 1, xLen)
@@ -130,7 +142,7 @@ class MguUnit(implicit p: Parameters) extends SSModule
     FN_MULHU  -> mulHigh,
     FN_MULHSU -> mulHigh
   ))
-  val mulFinalData = Mux(mulUopStage3.fcn_dw === DW_32, signExt(mulRawOut(31, 0), 32, xLen), mulRawOut)
+  val mulFinalData = wordResult(mulRawOut, mulUopStage3.fcn_dw === DW_32)
 
   val divQuotient  = div.io.out.bits.quotient
   val divRemainder = div.io.out.bits.remainder
@@ -142,33 +154,50 @@ class MguUnit(implicit p: Parameters) extends SSModule
     FN_REMU -> divRemainder
   ))
 
-  val divFinalData = Mux(divUopReg.fcn_dw === DW_32, signExt(divRawOut(31, 0), 32, xLen), divRawOut)
+  val divFinalData = wordResult(divRawOut, divUopReg.fcn_dw === DW_32)
 
   // ========== 6. 写回仲裁机制 (Writeback Arbiter) ==========
   val mulOutValid = mulFire3 
-  val divOutValid = div.io.out.valid
+  val divOutValid = div.io.out.valid || (is_zero && io.req.valid) 
+
+
+  val divZeroRawData = MuxLookup(uop.fcn_op, 0.U)(Seq(
+    FN_DIV  -> -1.S(xLen.W).asUInt, // 除数为零时，商定义为 -1
+    FN_DIVU -> -1.S(xLen.W).asUInt,
+    FN_REM  -> op1_data, // 除数为零时，余数定义为被除数
+    FN_REMU -> Mux(uop.fcn_dw === DW_32, op1_raw(31, 0), op1_data)
+  ))
+  val divZeroData = wordResult(divZeroRawData, uop.fcn_dw === DW_32)
+
+
+
 
   // 【核心修复】结构冲突解决：如果乘除法同时完成，乘法器优先！
   // 乘法器是流水线，不能停；除法器有握手协议，可以等。
   val divCanWrite = divOutValid && !mulOutValid
   div.io.out.ready := !mulOutValid // 当乘法器不写回时，除法器才能弹出结果
 
+
+
   val wbValid = mulOutValid || divOutValid
   val wbUop   = Mux(mulOutValid, mulUopStage3, divUopReg)
   val wbData  = Mux(mulOutValid, mulFinalData, divFinalData)
 
+  val final_wb_uop = Mux(is_zero, io.req.bits.uop , wbUop )
+
   io.writeBack.valid := wbValid
-  io.writeBack.bits.uop := wbUop
-  io.writeBack.bits.data := wbData
+  io.writeBack.bits.uop := final_wb_uop
+  io.writeBack.bits.data := Mux(is_zero, divZeroData, wbData)
+
 
   io.writeBack.bits.redirect.valid := false.B
   io.writeBack.bits.redirect.bits := DontCare
 
-  io.writeBack.bits.robPtr := wbUop.rob_ptr
-  io.writeBack.bits.pdest := wbUop.pdst
+  io.writeBack.bits.robPtr := final_wb_uop.rob_ptr
+  io.writeBack.bits.pdest := final_wb_uop.pdst
   io.writeBack.bits.exception := false.B
-  io.writeBack.bits.rfWen := wbUop.dst_rtype =/= RT_X
+  io.writeBack.bits.rfWen := final_wb_uop.dst_rtype =/= RT_X
   io.writeBack.bits.exceptionVec := 0.U
   io.writeBack.bits.memAddr := 0.U
-  io.writeBack.bits.debug_pc := wbUop.pc
+  io.writeBack.bits.debug_pc := final_wb_uop.pc
 }
