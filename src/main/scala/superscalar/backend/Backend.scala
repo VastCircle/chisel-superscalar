@@ -53,6 +53,7 @@ class Backend(implicit p: Parameters) extends SSModule {
     // DCache 接口（连接到 LSU）
     val dmem = new TLBundle(SSTileLink.dmemBundleParams(ssParams.idBits))
     val uncacheMem = new TLBundle(SSTileLink.uncacheBundleParams(1))
+    val hartId = Input(UInt(ssParams.xlen.W))
 
   })
 
@@ -415,6 +416,7 @@ class Backend(implicit p: Parameters) extends SSModule {
   csrUnits.head.io.trap := rob.io.trap
   csrUnits.head.io.trapReturn := rob.io.trapReturn
   csrUnits.head.io.trapReturnMode := rob.io.trapReturnMode
+  csrUnits.head.io.hartId := io.hartId
 
   // ========== 9. 重排序缓冲 (ROB) ==========
 

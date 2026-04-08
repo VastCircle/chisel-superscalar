@@ -129,6 +129,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
     val privMode = Output(UInt(2.W))
     val trapTarget = Output(UInt(ssParams.vaddrBitsExtended.W))
     val trapReturnTarget = Output(UInt(ssParams.vaddrBitsExtended.W))
+    val hartId = Input(UInt(ssParams.xlen.W))
 
     val difftest = Output(new DiffCSRState)
 
@@ -166,7 +167,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
   val reg_mvendorid = RegInit(0.U(xlen.W))
   val reg_marchid = RegInit(0.U(xlen.W))
   val reg_mimpid = RegInit(0.U(xlen.W))
-  val reg_mhartid = RegInit(ssParams.id.U(xlen.W))
+  val reg_mhartid = io.hartId
 
   val reg_mstatus = RegInit("ha00001800".U(xlen.W))
   val reg_misa = RegInit("h8000000000141105".U(xlen.W))
@@ -464,7 +465,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
   val diffCSRState = DifftestModule(new DiffCSRState, delay = 1, dontCare = false)
 
   private def connectDiffState(state: DiffCSRState): Unit = {
-    state.coreid := 0.U
+    state.coreid := io.hartId(7, 0)
     state.privilegeMode := reg_privMode
     state.mstatus := reg_mstatus
     state.sstatus := reg_mstatus & sstatusReadMask

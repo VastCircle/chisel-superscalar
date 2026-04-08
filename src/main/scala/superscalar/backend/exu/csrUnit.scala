@@ -31,6 +31,7 @@ class CsrExuIO(implicit p: Parameters) extends baseExuIO {
   val trapReturn     = Input(Bool())
   val trapReturnMode = Input(UInt(2.W))
   val commitCount    = Input(UInt(log2Ceil(ssParams.commitWidth + 1).W))
+  val hartId         = Input(UInt(ssParams.xlen.W))
 
   // 导出给后端其它模块的 CSR 状态
   val privMode         = Output(UInt(2.W))
@@ -82,6 +83,7 @@ class CsrUnit(implicit p: Parameters) extends SSModule {
   csrFile.io.trapReturn   := io.trapReturn
   csrFile.io.trapReturnMode := io.trapReturnMode
   csrFile.io.commitCount  := io.commitCount
+  csrFile.io.hartId       := io.hartId
 
   io.privMode         := csrFile.io.privMode
   io.trapTarget       := csrFile.io.trapTarget

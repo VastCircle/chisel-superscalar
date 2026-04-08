@@ -8,7 +8,7 @@ import difftest._
 import chisel3.stage.ChiselGeneratorAnnotation
 import superscalar._
 import bus.tilelink._
-import freechips.rocketchip.diplomacy.LazyModule
+import org.chipsalliance.diplomacy.lazymodule.LazyModule
 
 
 // import ced for circt.stage in Chisel 7.0.0
@@ -56,6 +56,7 @@ class SuperscalarSim(implicit p: Parameters) extends SSModule with HasDiffTestIn
   val core = Module(new Core)
   
   // Connect initialization signals (use internal defaults)
+  core.io.hartId := 0.U
   core.io.initPC := initPC_internal
   core.io.start := start_internal
 

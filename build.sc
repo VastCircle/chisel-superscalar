@@ -157,6 +157,30 @@ object superscalar extends ScalaModule {
   }
 }
 
+object superscalarGenerator extends ScalaModule {
+  def scalaVersion = scalaV
+  def millSourcePath = os.pwd / "generators" / "superscalar"
+
+  def moduleDeps = Seq(superscalar)
+
+  def scalacPluginIvyDeps = Agg(ivy"org.chipsalliance:::chisel-plugin:$chiselV")
+  def scalacOptions = Seq(
+    "-language:reflectiveCalls",
+    "-deprecation",
+    "-feature",
+    "-Xcheckinit",
+    "-Ymacro-annotations"
+  )
+
+  def ivyDeps = Agg(
+    ivy"org.chipsalliance::chisel:$chiselV"
+  )
+
+  def sources = T.sources {
+    Seq(PathRef(millSourcePath / "src" / "main" / "scala"))
+  }
+}
+
 // 便捷命令
 def compileAll() = T.command {
   println("编译 RocketChip 依赖...")
@@ -170,6 +194,8 @@ def compileAll() = T.command {
   difftest.compile()
   println("编译 superscalar...")
   superscalar.compile()
+  println("编译 superscalar generator...")
+  superscalarGenerator.compile()
   println("✓ 全部编译完成！现在可以在 superscalar 中使用 RocketChip 的类了")
 }
 

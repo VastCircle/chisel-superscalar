@@ -35,6 +35,7 @@ class Core(implicit p: Parameters) extends SSModule {
     val uncacheMem = new TLBundle(SSTileLink.uncacheBundleParams(1))
     
     // ========== 初始化接口 ==========
+    val hartId = Input(UInt(ssParams.xlen.W))
     val initPC = Input(UInt(ssParams.vaddrBitsExtended.W))
     val start = Input(Bool())
    
@@ -54,6 +55,7 @@ class Core(implicit p: Parameters) extends SSModule {
 
   backend.io.dmem <> io.dmem
   backend.io.uncacheMem <> io.uncacheMem
+  backend.io.hartId := io.hartId
 
   dontTouch(io.dmem)
   dontTouch(backend.io.dmem)

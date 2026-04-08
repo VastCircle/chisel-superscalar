@@ -138,10 +138,14 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
     val allocateReq = io.req.map(_.valid)
 
 
+    val phyRegCandidateIdxWidth = log2Ceil(ssParams.renameWidth + 1)
+
     // take(i) 就是返回前 i-1 个, PopCount 那就是前i - 1个有多少个valid
     for(i <- 0 until ssParams.renameWidth) {
       // 根据前面有多少个分配请求，选择对应的候选寄存器
-      io.resp(i).pdst := phyRegCandidates(PopCount(allocateReq.take(i)))
+      val candidateIdx = WireDefault(0.U(phyRegCandidateIdxWidth.W))
+      candidateIdx := PopCount(allocateReq.take(i))
+      io.resp(i).pdst := phyRegCandidates(candidateIdx)
     }   
 
     //
