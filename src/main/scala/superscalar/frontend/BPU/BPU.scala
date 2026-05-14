@@ -140,7 +140,7 @@ class BPU(implicit p: Parameters) extends SSModule {
   // ========== GHR管理 ==========
   val ghr = Module(new GHR)
 
-  val reset_pc = 0x80000000L.U(ssParams.vaddrBitsExtended.W)
+  val reset_pc = io.initPC
 
   // ========== PC管理 ==========
   val currentPC = WireInit(reset_pc)
@@ -230,6 +230,10 @@ class BPU(implicit p: Parameters) extends SSModule {
   val s1_pred_ready = stageReadyFor(0)
   val s2_pred_ready = stageReadyFor(1)
   val s3_pred_ready = stageReadyFor(2)
+
+  dontTouch(s1_pred_ready)
+  dontTouch(s2_pred_ready)
+  dontTouch(s3_pred_ready)
   
   // Ready 信号：下一级 ready 且所有对应预测器 ready，或者当前级没有有效数据或者被 flush
   // 不加入flush 是因为 假设 s2_flush , 然后s2_ready 了, 但是此时 s2_valid 在下周期是拉不高的
@@ -248,6 +252,7 @@ class BPU(implicit p: Parameters) extends SSModule {
   s1_fire := s1_valid && s2_ready && s2_pred_ready && io.toFtq.ready
   s2_fire := s2_valid 
   // s3_fire := s3_valid 
+  dontTouch(anyPredictorResetting)
 
   
   // ========== 流水线寄存器（使用 fire 信号控制更新）==========

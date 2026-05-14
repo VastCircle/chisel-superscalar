@@ -9,8 +9,11 @@ import superscalar.common._
 import superscalar.backend.BackendBundles._
 
 import utility._
-import difftest._
 import freechips.rocketchip.regmapper.RRTestCombinational.delay
+import difftest._
+
+
+
 
 import superscalar.frontend._
 import _root_.superscalar.RedirectBundle
@@ -242,6 +245,18 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   // 有两种可能性的valid 信号 ，1种是已经分配到rob 了 ， 还有一种就是没有分配的rob的，该怎么去处理是个问题,可以根据valid 信号来处理,dispatch 处理好就行了
   // 只要握手那边加入总的ready 信号，应该可以做到
   io.robptr := enqPtr // 可以通过这个获取到 rob idx
+
+  // 延时判断
+  val commit_cnt = RegInit(0.U(32.W))
+
+  when (PopCount(io.commit.map(_.valid)) > 0.U) {
+    commit_cnt := 0.U
+  } .otherwise  {
+    commit_cnt := commit_cnt + 1.U
+  }
+
+  assert(commit_cnt < 1000.U)
+
 
 
   // 这个valid 信号已经做好处理了,包括需要顺序的处理之类的

@@ -8,3 +8,6 @@
 [submodule "Utility"]
 	path = Utility
 	url = git@github.com:OpenXiangShan/Utility.git
+[submodule "generators/chipyard"]
+	path = generators/chipyard
+	url = https://github.com/ucb-bar/chipyard.git

@@ -9,7 +9,6 @@ import superscalar.lsu._
 import freechips.rocketchip.tilelink._
 import bus.tilelink._
 import utility.DataHoldBypass
-import difftest.common.FileControl.write
 
 /**
  * 

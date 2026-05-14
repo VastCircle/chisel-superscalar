@@ -8,21 +8,6 @@ import freechips.rocketchip.diplomacy._
 import freechips.rocketchip.tilelink._
 import superscalar.common._
 
-// 把tileBundle 转成node 类型的
-class TLMasterBundleBridge(portParams: TLMasterPortParameters)(implicit p: Parameters) extends LazyModule {
-  val node = TLClientNode(Seq(portParams))
-
-  lazy val module = new Impl
-  class Impl extends LazyModuleImp(this) {
-    private val (out, _) = node.out(0)
-    val io = IO(new Bundle {
-      val tl = Flipped(chiselTypeOf(out))
-    })
-
-    out <> io.tl
-  }
-}
-
 class TLDifftestRAM(
   address: AddressSet,
   memByte: BigInt,

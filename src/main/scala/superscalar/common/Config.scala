@@ -66,6 +66,7 @@ case class SSCoreParams(
   bpuUseGShare: Boolean = true,      // 是否使用GShare（Stage 2 方向预测）
   bpuUsePHT: Boolean = true,         // 是否使用PHT（Stage 3）
   EnableSnapShot : Boolean = false,   // 是否启用快照机制
+  enableDifftest: Boolean = true,     // 是否实例化 Difftest endpoint
   
 )
 

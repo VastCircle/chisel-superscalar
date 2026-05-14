@@ -7,6 +7,7 @@ import superscalar.common._
 import freechips.rocketchip.rocket.Causes
 import difftest._
 
+
 /**
  * CSR Address Constants
  * Mirrors the CSR set implemented by NutShell's CSR mapping.

@@ -403,6 +403,10 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   io.mem.a.bits.user := DontCare
   io.mem.a.bits.echo := DontCare
 
+  when (io.mem.a.fire) {
+    printf(p"[ICacheTL] opcode=${io.mem.a.bits.opcode} size=${io.mem.a.bits.size} addr=0x${Hexadecimal(io.mem.a.bits.address)} mask=0x${Hexadecimal(io.mem.a.bits.mask)}\n")
+  }
+
   io.mem.d.ready := true.B
   when (io.mem.d.fire) {
     assert(io.mem.d.bits.opcode === TLMessages.AccessAckData, "ICache refill expects AccessAckData")

@@ -39,6 +39,6 @@ echo "后续步骤："
 echo "  - 查看 generated/SuperscalarCoreWithMem.v"
 echo "  - 修改 src/main/scala/superscalar/Config.scala 调整配置"
 echo "  - 运行 'make test' 执行更多测试"
-echo "  - 阅读 README.md 了解详细信息"
+echo "  - 阅读 BUILD_COMMANDS.md 了解详细信息"
 echo ""
 

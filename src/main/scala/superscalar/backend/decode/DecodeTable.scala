@@ -37,6 +37,8 @@ object DecodeTables
   def FN_10 = BitPat("b???10")
   def FN_11 = BitPat("b???11")
 
+  def TRAP               = BitPat("b000000000000?????000000001101011")
+
   def decode_default: List[BitPat] =
               //                                                             frs3_en
               //               is val inst?                                  |  imm sel
