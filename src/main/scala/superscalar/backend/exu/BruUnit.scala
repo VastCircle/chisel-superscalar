@@ -141,6 +141,7 @@ class BruUnit(implicit p: Parameters) extends SSModule
   io.writeBack.bits.rfWen := uop.dst_rtype =/= RT_X
   io.writeBack.bits.exceptionVec := 0.U
   io.writeBack.bits.memAddr := 0.U
+  io.writeBack.bits.isMMIO := false.B
 
   // io.writeBack.bits.redirect := mispredicted
   // io.writeBack.bits.redirect_pc := target_pc // 先pc吧
@@ -151,4 +152,3 @@ class BruUnit(implicit p: Parameters) extends SSModule
   // 输入握手信号
   io.req.ready := true.B  // BRU 总是 ready（单周期执行）
 }
-

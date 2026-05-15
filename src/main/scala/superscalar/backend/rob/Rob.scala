@@ -324,6 +324,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
           robMem(idx).trapValue := wb.bits.memAddr
           // exceptionPC is already set during dispatch
         }
+        robMem(idx).isMMIO := wb.bits.isMMIO
           // 如果是分支指令且预测失败 (假设 ExuOutput 有 redirect 标志)
           // robMem(idx).is_mispred := wb.bits.redirect 
         }

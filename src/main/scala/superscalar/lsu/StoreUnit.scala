@@ -106,6 +106,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   val s1_tlb_miss = DataHoldBypass(io.tlb.resp.miss, RegNext(s0_fire))
   val s1_tlb_exception = DataHoldBypass(io.tlb.resp.exception, RegNext(s0_fire))
   val s1_cacheable = DataHoldBypass(io.tlb.resp.cacheable, RegNext(s0_fire))
+  val s1_mmio = DataHoldBypass(io.tlb.resp.mmio, RegNext(s0_fire))
 
   s1_flush := s1_req.uop.rob_ptr.needFlush(io.redirect)
  
@@ -124,6 +125,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   io.sq.update_addr.bits.data := s1_req.data
   io.sq.update_addr.bits.mask := GenWriteMask(s1_req.addr, s1_req.uop.mem_size)
   io.sq.update_addr.bits.uncache := !s1_cacheable
+  io.sq.update_addr.bits.mmio := s1_mmio
   
   // ========== Stage 2: Update StoreQueue ==========
 
@@ -138,6 +140,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   val s2_tlb_miss = RegEnable(s1_tlb_miss, false.B, s1_fire)
   val s2_has_exception = RegEnable(s1_has_exception, false.B, s1_fire)
   val s2_exception_cause = RegEnable(s1_exception_cause, 0.U(ssParams.xlen.W), s1_fire)
+  val s2_mmio = RegEnable(s1_mmio, false.B, s1_fire)
 
 
   s2_flush := s2_req.uop.rob_ptr.needFlush(io.redirect)
@@ -158,6 +161,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   val s3_has_exception = RegEnable(s2_has_exception, false.B, s2_fire)
   val s3_exception_cause = RegEnable(s2_exception_cause, 0.U(ssParams.xlen.W), s2_fire)
   val s3_paddr = RegEnable(s2_paddr, 0.U(PAddrBits.W), s2_fire)
+  val s3_mmio = RegEnable(s2_mmio, false.B, s2_fire)
 
   // RAW 违例检查：查询 LoadQueue 中是否有更年轻的、相同地址的 Load
   // 只在没有异常时进行RAW检查
@@ -202,6 +206,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   io.writeBack.bits.rfWen := s3_req.uop.dst_rtype =/= RT_X
   io.writeBack.bits.exceptionVec := s3_exception_cause(15, 0)
   io.writeBack.bits.memAddr := s3_req.addr
+  io.writeBack.bits.isMMIO := s3_mmio
 
 
   s3_fire := s3_valid && io.writeBack.ready && !s3_flush

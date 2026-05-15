@@ -199,5 +199,6 @@ class MguUnit(implicit p: Parameters) extends SSModule
   io.writeBack.bits.rfWen := final_wb_uop.dst_rtype =/= RT_X
   io.writeBack.bits.exceptionVec := 0.U
   io.writeBack.bits.memAddr := 0.U
+  io.writeBack.bits.isMMIO := false.B
   io.writeBack.bits.debug_pc := final_wb_uop.pc
 }

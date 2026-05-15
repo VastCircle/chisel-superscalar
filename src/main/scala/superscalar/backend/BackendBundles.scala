@@ -114,6 +114,10 @@ object BackendBundles {
 
     // LSU 信息
     val memAddr = UInt(ssParams.vaddrBitsExtended.W)
+
+    val isMMIO = Bool() 
+
+
   }
 
   /**

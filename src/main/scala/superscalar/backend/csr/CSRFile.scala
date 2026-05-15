@@ -58,9 +58,13 @@ object CSRAddr {
   // Performance counters
   val perfCounterBase  = 0xB00.U(12.W)
   val perfCounterLast  = 0xB7F.U(12.W)
+  val userPerfCounterBase = 0xC00.U(12.W)
+  val userPerfCounterLast = 0xC7F.U(12.W)
   val perfCounterCount = 0x80
   val mcycle           = 0xB00.U(12.W)
   val minstret         = 0xB02.U(12.W)
+  val cycle            = 0xC00.U(12.W)
+  val instret          = 0xC02.U(12.W)
 
   private val implemented = Seq(
     sstatus, sie, stvec, scounteren, sscratch, sepc, scause, stval, sip, satp,
@@ -72,10 +76,13 @@ object CSRAddr {
   def isPerfCounter(addr: UInt): Bool =
     addr >= perfCounterBase && addr <= perfCounterLast
 
+  def isUserPerfCounter(addr: UInt): Bool =
+    addr >= userPerfCounterBase && addr <= userPerfCounterLast
+
   def perfCounterIdx(addr: UInt): UInt = addr(log2Ceil(perfCounterCount) - 1, 0)
 
   def isImplemented(addr: UInt): Bool =
-    implemented.map(_ === addr).reduce(_ || _) || isPerfCounter(addr)
+    implemented.map(_ === addr).reduce(_ || _) || isPerfCounter(addr) || isUserPerfCounter(addr)
 }
 
 /**
@@ -219,7 +226,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
     val addr = io.read(i).addr
     val readData = WireDefault(0.U(xlen.W))
 
-    when (CSRAddr.isPerfCounter(addr)) {
+    when (CSRAddr.isPerfCounter(addr) || CSRAddr.isUserPerfCounter(addr)) {
       readData := perfCounters(CSRAddr.perfCounterIdx(addr))
     } .otherwise {
       switch (addr) {

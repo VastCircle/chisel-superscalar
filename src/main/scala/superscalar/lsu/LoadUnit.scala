@@ -150,6 +150,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s1_tlb_exception = DataHoldBypass(io.tlb.resp.exception, RegNext(s0_fire))
   val s1_exc_cause = DataHoldBypass(io.tlb.resp.exc_cause, RegNext(s0_fire))
   val s1_uncache = DataHoldBypass(!io.tlb.resp.cacheable, RegNext(s0_fire))
+  val s1_mmio = DataHoldBypass(io.tlb.resp.mmio, RegNext(s0_fire))
 
   
   // 合并异常
@@ -193,6 +194,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s2_has_exception = RegEnable(s1_has_exception, s1_fire)
   val s2_exception_cause = RegEnable(s1_exception_cause, s1_fire)
   val s2_uncache = RegEnable(s1_uncache, false.B, s1_fire)
+  val s2_mmio = RegEnable(s1_mmio, false.B, s1_fire)
 
   val s2_forward_valid = DataHoldBypass(io.storeForward.resp.valid,RegNext(s1_fire && !s1_uncache))
   val s2_forward_data_ready = DataHoldBypass(io.storeForward.resp.bits.data_ready,RegNext(s1_fire && !s1_uncache))
@@ -287,6 +289,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
 
   s3_valid := generatePipeControl(s2_fire, s3_fire, s3_flush)
   val s3_uncache = RegEnable(s2_uncache, false.B, s2_fire)
+  val s3_mmio = RegEnable(s2_mmio, false.B, s2_fire)
   
   // s3_ready取决于LoadQueue update接口和writeBack是否能接收
   // 简化：假设writeBack总是ready，主要看LoadQueue
@@ -322,6 +325,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.writeBack.bits.data := Mux(s3_has_exception, s3_exception_cause, s3_data)
   io.writeBack.bits.debug_pc := s3_req.uop.pc
 
+
   io.writeBack.bits.redirect <> DontCare
 
   io.writeBack.bits.robPtr := s3_req.uop.rob_ptr
@@ -331,6 +335,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.writeBack.bits.rfWen := s3_req.uop.dst_rtype =/= RT_X
   io.writeBack.bits.exceptionVec := s3_exception_cause(15, 0)
   io.writeBack.bits.memAddr := s3_req.addr
+  io.writeBack.bits.isMMIO := s3_mmio
 
   
   // 更新 LoadQueue（使用Decoupled握手）
@@ -350,6 +355,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.uncache.bits.uop := s3_req.uop
   io.uncache.bits.addr := s3_req.addr
   io.uncache.bits.paddr := s3_paddr
+  io.uncache.bits.mmio := s3_mmio
  
 }
 

@@ -135,6 +135,7 @@ class LoadQueueUncacheBuffer(implicit p: Parameters) extends SSModule {
         io.writeBack(i).bits.rfWen := respEntry.req.uop.dst_rtype =/= RT_X
         io.writeBack(i).bits.exceptionVec := 0.U
         io.writeBack(i).bits.memAddr := respEntry.req.addr
+        io.writeBack(i).bits.isMMIO := respEntry.req.mmio
       }
     }
 

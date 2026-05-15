@@ -120,6 +120,7 @@ class CsrUnit(implicit p: Parameters) extends SSModule {
   val csrAccessException = valid && isCsrInst && !isSfenceVma && !uop.exception && !hasCsrAccess
   val csrImplementedException = valid && isCsrInst && !isSfenceVma && !uop.exception && !csrImplemented
   val csrReadOnlyException = valid && isCsrInst && !isSfenceVma && !uop.exception && csrImplemented && hasCsrAccess && csrWillWrite && csrReadOnly
+  val difftestSkipCounterRead = valid && isCsrRead && CSRAddr.isUserPerfCounter(csrAddr(11, 0))
 
   val trapReturnIllegal = (isSret && privMode < PrivMode.S) || (isMret && privMode =/= PrivMode.M)
   val systemIllegal = isDret || trapReturnIllegal
@@ -179,6 +180,7 @@ class CsrUnit(implicit p: Parameters) extends SSModule {
   io.writeBack.bits.exception   := raisesException
   io.writeBack.bits.exceptionVec:= Mux(raisesException, systemExceptionCause, 0.U)
   io.writeBack.bits.memAddr     := 0.U
+  io.writeBack.bits.isMMIO      := !raisesException && difftestSkipCounterRead
   io.writeBack.bits.redirect    := 0.U.asTypeOf(io.writeBack.bits.redirect)
   io.writeBack.bits.rfWen       := !raisesException && isCsrInst && uop.dst_rtype =/= RT_X
   io.writeBack.bits.debug_pc    := uop.pc

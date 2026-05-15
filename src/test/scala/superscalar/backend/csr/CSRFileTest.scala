@@ -149,22 +149,28 @@ class CSRFileTest extends AnyFlatSpec with ChiselScalatestTester {
     }
   }
 
-  it should "increment mcycle and minstret using commitCount" in {
+  it should "increment machine and user counter aliases using commitCount" in {
     test(new CSRFile) { dut =>
       initInputs(dut)
 
       expectRead(dut, CSRAddr.mcycle, 0)
       expectRead(dut, CSRAddr.minstret, 0)
+      expectRead(dut, CSRAddr.cycle, 0)
+      expectRead(dut, CSRAddr.instret, 0)
 
       dut.io.commitCount.poke(2.U)
       dut.clock.step(1)
       expectRead(dut, CSRAddr.mcycle, 1)
       expectRead(dut, CSRAddr.minstret, 2)
+      expectRead(dut, CSRAddr.cycle, 1)
+      expectRead(dut, CSRAddr.instret, 2)
 
       dut.io.commitCount.poke(1.U)
       dut.clock.step(1)
       expectRead(dut, CSRAddr.mcycle, 2)
       expectRead(dut, CSRAddr.minstret, 3)
+      expectRead(dut, CSRAddr.cycle, 2)
+      expectRead(dut, CSRAddr.instret, 3)
     }
   }
 

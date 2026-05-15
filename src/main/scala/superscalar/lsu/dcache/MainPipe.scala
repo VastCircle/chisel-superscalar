@@ -2,10 +2,12 @@ package superscalar.lsu.dcache
 
 import chisel3._
 import chisel3.util._
+import freechips.rocketchip.tilelink.TLPermissions
 import org.chipsalliance.cde.config.Parameters
+import bus.tilelink._
+import superscalar.backend.BackendParams
 import superscalar.common._
 import superscalar.lsu._
-import superscalar.backend.BackendParams
 import utility.DataHoldBypass
 
 /**
@@ -36,6 +38,8 @@ class MainPipeIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extend
     
     val probe_req = Flipped(Decoupled(new Bundle {
       val paddr = UInt(PAddrBits.W)
+      val source = UInt(ssParams.idBits.W)
+      val size = UInt(3.W)
       val param = UInt(3.W)
     }))
     
@@ -132,6 +136,9 @@ class MainPipeIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extend
       val cmd = UInt(2.W)  // 0: Release, 1: ProbeAck
       val has_data = Bool()
       val param = UInt(3.W)
+      val size = UInt(3.W)
+      val c_source = UInt(ssParams.idBits.W)
+      val needs_release_ack = Bool()
     })
 
     // Store miss 分配到 MissQueue
@@ -264,6 +271,8 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s1_refill_mshr_id = RegEnable(io.refill_req.bits.mshr_id, 0.U, s0_fire)
   val s1_refill_is_store = RegEnable(io.refill_req.bits.is_store, false.B, s0_fire)
   val s1_refill_store_id = RegEnable(io.refill_req.bits.store_id, 0.U, s0_fire)
+  val s1_probe_source = RegEnable(io.probe_req.bits.source, 0.U, s0_fire)
+  val s1_probe_size = RegEnable(io.probe_req.bits.size, 0.U, s0_fire)
   val s1_probe_param = RegEnable(io.probe_req.bits.param, 0.U, s0_fire)
 
   val s1_meta_resp = DataHoldBypass(io.metaArray_read.resp,RegNext(s0_fire))
@@ -328,6 +337,8 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s2_refill_mshr_id = RegEnable(s1_refill_mshr_id, 0.U, s1_fire)
   val s2_refill_is_store = RegEnable(s1_refill_is_store, false.B, s1_fire)
   val s2_refill_store_id = RegEnable(s1_refill_store_id, 0.U, s1_fire)
+  val s2_probe_source = RegEnable(s1_probe_source, 0.U, s1_fire)
+  val s2_probe_size = RegEnable(s1_probe_size, 0.U, s1_fire)
   val s2_probe_param = RegEnable(s1_probe_param, 0.U, s1_fire)
   val s2_victim_line_tag = RegEnable(s1_victim_line_tag, 0.U(tagBits.W), s1_fire)
   val s2_meta_vec = RegEnable(s1_meta_resp, 0.U.asTypeOf(io.metaArray_read.resp), s1_fire)
@@ -363,7 +374,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   io.store_miss_alloc.bits.id := s2_store_id
 
   when (io.store_miss_alloc.fire) {
-    printf(p"[MainPipe] store miss alloc paddr=0x${Hexadecimal(s2_paddr)} id=${s2_store_id}\n")
+    // printf(p"[MainPipe] store miss alloc paddr=0x${Hexadecimal(s2_paddr)} id=${s2_store_id}\n")
   }
   
   // 数据合并
@@ -410,6 +421,8 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s3_refill_mshr_id = RegEnable(s2_refill_mshr_id, 0.U, s2_fire)
   val s3_refill_is_store = RegEnable(s2_refill_is_store, false.B, s2_fire)
   val s3_refill_store_id = RegEnable(s2_refill_store_id, 0.U, s2_fire)
+  val s3_probe_source = RegEnable(s2_probe_source, 0.U, s2_fire)
+  val s3_probe_size = RegEnable(s2_probe_size, 0.U, s2_fire)
   val s3_probe_param = RegEnable(s2_probe_param, 0.U, s2_fire)
   val s3_victim_line_tag = RegEnable(s2_victim_line_tag, 0.U(tagBits.W), s2_fire)
   val s3_meta_vec = RegEnable(s2_meta_vec, 0.U.asTypeOf(s2_meta_vec), s2_fire)
@@ -421,8 +434,11 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   /** Refill miss 时写回 victim：物理块地址 = victim_tag || set_idx || block_offset(0) */
   val s3_victim_wb_paddr = Cat(s3_victim_line_tag, s3_idx, 0.U(offsetBits.W))
   val s3_victim_meta = s3_meta_vec(s3_victim_way)
-  val s3_line_valid = s3_victim_meta =/= 0.U
-  val s3_line_dirty = s3_victim_meta === 3.U
+  val s3_victim_valid = s3_victim_meta =/= 0.U
+  val s3_victim_dirty = s3_victim_meta === 3.U
+  val s3_probe_meta = Mux(s3_hit, s3_meta_vec(s3_hit_way), 0.U(2.W))
+  val s3_probe_has_line = s3_hit
+  val s3_probe_dirty = s3_probe_meta === 3.U
   
   // 写入 Tag 数组
   io.tagArray_write.valid := s3_fire && (s3_req_type === REQ_REFILL)
@@ -433,7 +449,9 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   dontTouch(io.tagArray_write)
   
   // 写入 Data 数组（所有 bank）
-  io.dataArray_write.valid := s3_fire && !(s3_req_type === REQ_STORE && !s3_hit)
+  io.dataArray_write.valid := s3_fire &&
+    !(s3_req_type === REQ_STORE && !s3_hit) &&
+    (s3_req_type =/= REQ_PROBE)
   io.dataArray_write.set := s3_idx
   io.dataArray_write.bank := 0.U
   io.dataArray_write.way := s3_access_way
@@ -444,23 +462,92 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   // // 先不管mata了
   // // 写入 Meta 数组
   val s3_new_meta = WireInit(0.U(2.W))
+  val s3_probe_report_param = WireInit(TLPermissions.NtoN)
+  val s3_probe_need_data = WireInit(false.B)
+  val s3_probe_next_meta = WireInit(0.U(2.W))
   when (s3_req_type === REQ_STORE) {
     s3_new_meta := 3.U  // Dirty
   } .elsewhen (s3_req_type === REQ_REFILL) {
     s3_new_meta := Mux(s3_refill_is_store, 3.U, 2.U)  // store refill -> Dirty
   } .elsewhen (s3_req_type === REQ_PROBE) {
-    // 根据 probe_param 更新
-    s3_new_meta := Mux(s3_probe_param === 0.U, 0.U, 1.U)  // 简化
+    switch (s3_probe_param) {
+      is (TLPermissions.toT) {
+        switch (s3_probe_meta) {
+          is (3.U) {
+            s3_probe_need_data := true.B
+            s3_probe_report_param := TLPermissions.TtoT
+            s3_probe_next_meta := 2.U
+          }
+          is (2.U) {
+            s3_probe_report_param := TLPermissions.TtoT
+            s3_probe_next_meta := 2.U
+          }
+          is (1.U) {
+            s3_probe_report_param := TLPermissions.BtoB
+            s3_probe_next_meta := 1.U
+          }
+          is (0.U) {
+            s3_probe_report_param := TLPermissions.NtoN
+            s3_probe_next_meta := 0.U
+          }
+        }
+      }
+      is (TLPermissions.toB) {
+        switch (s3_probe_meta) {
+          is (3.U) {
+            s3_probe_need_data := true.B
+            s3_probe_report_param := TLPermissions.TtoB
+            s3_probe_next_meta := 1.U
+          }
+          is (2.U) {
+            s3_probe_report_param := TLPermissions.TtoB
+            s3_probe_next_meta := 1.U
+          }
+          is (1.U) {
+            s3_probe_report_param := TLPermissions.BtoB
+            s3_probe_next_meta := 1.U
+          }
+          is (0.U) {
+            s3_probe_report_param := TLPermissions.NtoN
+            s3_probe_next_meta := 0.U
+          }
+        }
+      }
+      is (TLPermissions.toN) {
+        switch (s3_probe_meta) {
+          is (3.U) {
+            s3_probe_need_data := true.B
+            s3_probe_report_param := TLPermissions.TtoN
+            s3_probe_next_meta := 0.U
+          }
+          is (2.U) {
+            s3_probe_report_param := TLPermissions.TtoN
+            s3_probe_next_meta := 0.U
+          }
+          is (1.U) {
+            s3_probe_report_param := TLPermissions.BtoN
+            s3_probe_next_meta := 0.U
+          }
+          is (0.U) {
+            s3_probe_report_param := TLPermissions.NtoN
+            s3_probe_next_meta := 0.U
+          }
+        }
+      }
+    }
+    s3_new_meta := s3_probe_next_meta
   }
   
-  io.metaArray_write.valid := s3_fire && !(s3_req_type === REQ_STORE && !s3_hit)
+  val s3_probe_meta_change = s3_probe_has_line && (s3_probe_next_meta =/= s3_probe_meta)
+  io.metaArray_write.valid := s3_fire &&
+    (Mux(s3_req_type === REQ_PROBE, s3_probe_meta_change, !(s3_req_type === REQ_STORE && !s3_hit)))
   io.metaArray_write.set := s3_idx
-  io.metaArray_write.way := s3_access_way
+  io.metaArray_write.way := Mux(s3_req_type === REQ_PROBE, s3_hit_way, s3_access_way)
   io.metaArray_write.meta := s3_new_meta
 
   
   // 更新 PLRU
-  io.plru_update.valid := s3_fire && s3_hit
+  io.plru_update.valid := s3_fire && s3_hit && (s3_req_type =/= REQ_PROBE)
   io.plru_update.set := s3_idx
   io.plru_update.way := s3_hit_way
   
@@ -469,20 +556,25 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s3_wb_cmd = WireInit(0.U(2.W))
   val s3_wb_has_data = WireInit(false.B)
   val s3_wb_param = WireInit(0.U(3.W))
+  val s3_wb_size = WireInit(SSTileLink.lineSize.U(3.W))
+  val s3_wb_c_source = WireInit(0.U(ssParams.idBits.W))
+  val s3_wb_needs_release_ack = WireInit(false.B)
   val s3_wb_data = WireInit(s3_old_data)
   
-  when (s3_req_type === REQ_REFILL && !s3_hit && s3_line_valid && s3_line_dirty) {
+  when (s3_req_type === REQ_REFILL && !s3_hit && s3_victim_valid && s3_victim_dirty) {
     // Refill miss: victim 行有效且为 Dirty 时才写回
     s3_need_wb := true.B
     s3_wb_cmd := 0.U  // Release
     s3_wb_has_data := true.B
     s3_wb_param := 0.U
+    s3_wb_needs_release_ack := true.B
   } .elsewhen (s3_req_type === REQ_PROBE) {
-    // Probe 总是需要返回 C 通道响应；dirty 行返回 ProbeAckData，否则返回 ProbeAck。
     s3_need_wb := true.B
     s3_wb_cmd := 1.U  // ProbeAck
-    s3_wb_has_data := s3_line_valid && s3_line_dirty
-    s3_wb_param := s3_probe_param
+    s3_wb_has_data := s3_probe_has_line && s3_probe_need_data
+    s3_wb_param := Mux(s3_probe_has_line, s3_probe_report_param, TLPermissions.NtoN)
+    s3_wb_size := s3_probe_size
+    s3_wb_c_source := s3_probe_source
   }
   
   io.wb_req.valid := s3_fire && s3_need_wb
@@ -492,6 +584,9 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   io.wb_req.bits.cmd := s3_wb_cmd
   io.wb_req.bits.has_data := s3_wb_has_data
   io.wb_req.bits.param := s3_wb_param
+  io.wb_req.bits.size := s3_wb_size
+  io.wb_req.bits.c_source := s3_wb_c_source
+  io.wb_req.bits.needs_release_ack := s3_wb_needs_release_ack
   
   // 响应信号
   val s3_store_replay_fire = s3_fire && s3_store_repaly
@@ -499,7 +594,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val refill_store_fire = io.refill_resp.valid && io.refill_resp.bits.is_store
 
   when (s3_store_replay_fire) {
-    printf(p"[MainPipe] store replay paddr=0x${Hexadecimal(s3_paddr)} miss_alloc_ready=${io.store_miss_alloc.ready} wbq_block=${io.wbq_block_miss_req}\n")
+    // printf(p"[MainPipe] store replay paddr=0x${Hexadecimal(s3_paddr)} miss_alloc_ready=${io.store_miss_alloc.ready} wbq_block=${io.wbq_block_miss_req}\n")
   }
 
   io.store_resp.valid := s3_store_hit_fire || refill_store_fire || s3_store_replay_fire

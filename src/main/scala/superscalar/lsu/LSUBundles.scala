@@ -225,6 +225,7 @@ class StoreQueueAddrUpdateReq(implicit p: Parameters) extends SSBundle {
   val data = UInt(ssParams.xlen.W)
   val mask = UInt((ssParams.xlen/8).W)
   val uncache = Bool()
+  val mmio = Bool()
 }
 
 /**
@@ -325,6 +326,7 @@ class LoadUncacheReq(implicit p: Parameters) extends SSBundle {
   val uop = new MicroOp()
   val addr = UInt(ssParams.vaddrBitsExtended.W)
   val paddr = UInt(PAddrBits.W)
+  val mmio = Bool()
 }
 
 /**

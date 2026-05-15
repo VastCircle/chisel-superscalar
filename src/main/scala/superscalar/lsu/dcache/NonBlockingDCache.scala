@@ -47,6 +47,12 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   })
   
   import params._
+
+  // `io.flush` is driven by backend redirects. It can be used to squash
+  // CPU-originated transient work, but it must not drop coherence traffic
+  // that has already been accepted from TileLink or is waiting for a reply.
+  val pipelineFlush = io.flush
+  val coherenceFlush = false.B
   
   // ========== 缓存存储 ==========
   // Tag 数组
@@ -161,7 +167,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   missQueue.io.store_alloc <> mainPipe.io.store_miss_alloc
   
   // Flush 信号
-  missQueue.io.flush := io.flush
+  missQueue.io.flush := coherenceFlush
 
   // 向上层暴露 MissQueue 的 MSHR ready 信息
   io.fromMissQueue.mshr_ready := missQueue.io.mshr_ready
@@ -197,7 +203,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   io.storeResp <> mainPipe.io.store_resp
   
   // Flush 信号
-  mainPipe.io.flush := io.flush
+  mainPipe.io.flush := pipelineFlush
   
   // ========== WritebackQueue 实例化 ==========
   val writebackQueue = Module(new WritebackQueue(params))
@@ -212,23 +218,30 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   missQueue.io.wbq_block_addr := writebackQueue.io.block_addr
   
   // Flush 信号
-  writebackQueue.io.flush := io.flush
+  writebackQueue.io.flush := coherenceFlush
   
   // ========== ProbeQueue 实例化 ==========
   val probeQueue = Module(new ProbeQueue(params))
   
   // 连接 ProbeQueue 到 MainPipe
-  mainPipe.io.probe_req <> probeQueue.io.pipe_req
+  mainPipe.io.probe_req.valid := probeQueue.io.pipe_req.valid
+  mainPipe.io.probe_req.bits.paddr := probeQueue.io.pipe_req.bits.address
+  mainPipe.io.probe_req.bits.source := probeQueue.io.pipe_req.bits.source
+  mainPipe.io.probe_req.bits.size := probeQueue.io.pipe_req.bits.size
+  mainPipe.io.probe_req.bits.param := probeQueue.io.pipe_req.bits.param
+  probeQueue.io.pipe_req.ready := mainPipe.io.probe_req.ready
   probeQueue.io.pipe_resp <> mainPipe.io.probe_resp
   
   // Probe 请求来自 TileLink B 通道，由 ProbeQueue 缓存后送入 MainPipe。
   io.mem.b.ready := probeQueue.io.mem_probe.ready
   probeQueue.io.mem_probe.valid := io.mem.b.valid
-  probeQueue.io.mem_probe.bits.paddr := io.mem.b.bits.address
+  probeQueue.io.mem_probe.bits.address := io.mem.b.bits.address
+  probeQueue.io.mem_probe.bits.source := io.mem.b.bits.source
+  probeQueue.io.mem_probe.bits.size := io.mem.b.bits.size
   probeQueue.io.mem_probe.bits.param := io.mem.b.bits.param
   
   // Flush 信号
-  probeQueue.io.flush := io.flush
+  probeQueue.io.flush := coherenceFlush
   
   // ========== 连接 MainPipe 到缓存数组 ==========
   // Tag 数组读接口
@@ -362,7 +375,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     tl_c.valid := true.B
     tl_c_bits.opcode := wbq_c_opcode
     tl_c_bits.param := writebackQueue.io.mem_release.bits.param
-    tl_c_bits.size := SSTileLink.lineSize.U
+    tl_c_bits.size := writebackQueue.io.mem_release.bits.size
     tl_c_bits.source := writebackQueue.io.mem_release.bits.source
     tl_c_bits.address := writebackQueue.io.mem_release.bits.paddr
     tl_c_bits.data := writebackQueue.io.mem_release.bits.data
