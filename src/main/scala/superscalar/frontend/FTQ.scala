@@ -32,11 +32,17 @@ class ftq_pc_entry(implicit p: Parameters) extends SSBundle {
 
   def toIfuBundle = {
     val ifuBundle = Wire(new IFURequestBundle)
+    val idx = startPC(
+      log2Ceil(ssParams.fetchWidth) + log2Ceil(ssParams.coreInstBytes) - 1,
+      log2Ceil(ssParams.coreInstBytes)
+    )
+    val fetchMask = (((1 << ssParams.fetchWidth) - 1).U << idx)(ssParams.fetchWidth - 1, 0)
+    val bankAligned = ~(~startPC | (ssParams.fetchBytes - 1).U)
     ifuBundle.startPC := this.startPC
-    ifuBundle.fallThroughPC := this.startPC + 4.U
-    ifuBundle.fetchMask := 0.U.asTypeOf(ifuBundle.fetchMask)
-    ifuBundle.cfi_idx.bits := 0.U 
-    ifuBundle.cfi_idx.valid := false.B 
+    ifuBundle.fallThroughPC := bankAligned + ssParams.fetchBytes.U
+    ifuBundle.fetchMask := fetchMask
+    ifuBundle.cfi_idx.bits := 0.U
+    ifuBundle.cfi_idx.valid := false.B
     ifuBundle
   }
 
@@ -681,4 +687,3 @@ object FTQConfig {
   // 最小 FTQ 大小（需要能容纳流水线深度）
   def minSize(pipelineDepth: Int): Int = pipelineDepth * 2
 }
-

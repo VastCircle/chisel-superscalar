@@ -6,8 +6,10 @@ import superscalar._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.frontend.BPU._
+import superscalar.frontend.icache._
 import freechips.rocketchip.tilelink._
 import bus.tilelink._
+import superscalar.mmu._
 
 import superscalar.BackendtoFrontendIO
 
@@ -25,13 +27,16 @@ import superscalar.BackendtoFrontendIO
  * 4. 更灵活的流水线设计
  */
 class DecoupledFrontend(implicit p: Parameters) extends SSModule {
+  private val icacheConfig = ICacheConfig(nMSHRs = ssParams.icacheMSHRs)
+
   val io = IO(new Bundle {
     // 到后端的接口
     val toBackend = new FTQtoBackendIO
     val fromBackend = Flipped(new BackendtoFrontendIO)
     
     // ICache/内存接口
-    val imem = new TLBundle(SSTileLink.imemBundleParams(1))
+    val imem = new TLBundle(SSTileLink.imemBundleParams(icacheConfig.sourceBits))
+    val itlb = new ITLBReq
 
     
     // 初始化接口
@@ -42,7 +47,7 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
   
   // ========== 实例化模块 ==========
   
-  val icache = Module(new ICache)
+  val icache = Module(new ICache(icacheConfig))
   val bpu = Module(new BPU)
   val ftq = Module(new FTQ)
   val ifu = Module(new IFU)
@@ -61,11 +66,7 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
   ftq.io.fromBpu <> bpu.io.toFtq
   ftq.io.toIfu <> ifu.io.fromFtq
   ftq.io.fromIfu <> ifu.io.ftqResp
-  ftq.io.toIcache <> icache.io.ftqReq
-
-
-  ftq.io.toIcache.req.ready := icache.io.ftqReq.req.ready && ifu.io.fromFtq.req.ready
-  ftq.io.toIfu.req.ready := ifu.io.fromFtq.req.ready && icache.io.ftqReq.req.ready
+  ftq.io.toIcache.req.ready := true.B
 
 
   ftq.io.fromBackend <> io.fromBackend
@@ -77,17 +78,16 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
 
 
   io.imem <> icache.io.mem
+  io.itlb <> icache.io.tlb
   dontTouch(io.imem.d.bits.data)
 
-  // 目前就先不清空icache了
-  // icache.io.invalidate := false.B
-  // icache.io.icacheStop := ifu.io.icacheStop
-  icache.io.fromIfu <> ifu.io.toIcache
+  icache.io.req <> ifu.io.toIcache
+  icache.io.resp <> ifu.io.fromIcache
+  icache.io.redirect := ftq.io.toIcache.redirect.valid
 
   
   // IFU 到 IFU Buffer
   ifu.io.toIBuffer <> ifuBuffer.io.in
-  ifu.io.fromIcache <> icache.io.toIfu
   
   // ========== 连接 IFU Buffer ==========
 
@@ -98,4 +98,3 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
  
 
 }
-

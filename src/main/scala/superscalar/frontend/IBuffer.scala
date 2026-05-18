@@ -37,6 +37,7 @@ class IBufEntry(implicit p: Parameters) extends SSBundle {
   val pc = UInt(ssParams.vaddrBitsExtended.W)             // 指令PC
   val ftqPtr = new FtqPtr                  // 来自FTQ的指针
   val exception = Bool()                          // 是否有异常
+  val exceptionCause = UInt(16.W)
   val mmio = Bool()                               // 是否MMIO访问
   val predTaken = Bool()                          // 预测跳转
   val predTarget = UInt(ssParams.vaddrBitsExtended.W)     // 预测目标
@@ -137,6 +138,7 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
         ibuffer(write_idx.value).pc := io.in.bits.pc(i)
         ibuffer(write_idx.value).ftqPtr := io.in.bits.ftqPtr
         ibuffer(write_idx.value).exception := io.in.bits.exception(i)
+        ibuffer(write_idx.value).exceptionCause := io.in.bits.exceptionCause(i)
         ibuffer(write_idx.value).mmio := io.in.bits.mmio(i)
 
         // 预测信息：只有最后一条有效指令才可能有跳转预测
@@ -244,4 +246,3 @@ object IBufferConfig {
   def defaultConfig = 48 // 48条指令
   def largeConfig = 64   // 64条指令
 }
-
