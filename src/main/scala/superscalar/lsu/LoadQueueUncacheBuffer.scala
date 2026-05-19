@@ -149,7 +149,7 @@ class LoadQueueUncacheBuffer(implicit p: Parameters) extends SSModule {
     io.lqUpdate.bits.success := true.B
     io.lqUpdate.bits.mshr_id := 0.U
     io.lqUpdate.bits.replay_case := 0.U
-    io.lqUpdate.bits.stq_idx := 0.U
+    io.lqUpdate.bits.stq_ptr := 0.U.asTypeOf(new stqPtr)
   }
 
   when (respValid && (respKilled || respReady)) {

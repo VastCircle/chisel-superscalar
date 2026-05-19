@@ -109,7 +109,7 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
         entry.need_replay := cachedUpdate.bits.need_replay
         entry.mshr_id := cachedUpdate.bits.mshr_id
         entry.replay_case := cachedUpdate.bits.replay_case
-        entry.replay_stq_idx := cachedUpdate.bits.stq_idx
+        entry.replay_stq_ptr := cachedUpdate.bits.stq_ptr
         
         // 如果执行成功，清除 RAW 检查标记和 MSHR replay 标志
         when (cachedUpdate.bits.success && !cachedUpdate.bits.need_replay) {
@@ -131,7 +131,7 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
       entry.need_replay := loadUncacheBuffer.io.lqUpdate.bits.need_replay
       entry.mshr_id := loadUncacheBuffer.io.lqUpdate.bits.mshr_id
       entry.replay_case := loadUncacheBuffer.io.lqUpdate.bits.replay_case
-      entry.replay_stq_idx := loadUncacheBuffer.io.lqUpdate.bits.stq_idx
+      entry.replay_stq_ptr := loadUncacheBuffer.io.lqUpdate.bits.stq_ptr
 
       when (loadUncacheBuffer.io.lqUpdate.bits.success && !loadUncacheBuffer.io.lqUpdate.bits.need_replay) {
         entry.raw_check_valid := false.B
@@ -236,7 +236,9 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
   }
 
   entries.zipWithIndex.foreach { case (entry, idx) =>
-    when (entry.valid  && (entry.replay_case === 3.U && (io.fromStoreQueue.data_ready(entry.replay_stq_idx)))) {
+    val sqDataReady = io.fromStoreQueue.data_ready(entry.replay_stq_ptr.value)
+    val drainedPast = io.fromStoreQueue.drain_ptr > entry.replay_stq_ptr
+    when (entry.valid && (entry.replay_case === 3.U) && (sqDataReady || drainedPast)) {
       can_replay_regs(idx) := true.B
     }
   }

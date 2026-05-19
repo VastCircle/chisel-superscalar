@@ -200,7 +200,9 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s2_forward_data_ready = DataHoldBypass(io.storeForward.resp.bits.data_ready,RegNext(s1_fire && !s1_uncache))
   val s2_forward_data = DataHoldBypass(io.storeForward.resp.bits.data,RegNext(s1_fire && !s1_uncache))
   val s2_forward_mask = DataHoldBypass(io.storeForward.resp.bits.mask,RegNext(s1_fire && !s1_uncache))
-  val s2_forward_hit = s2_forward_valid && io.storeForward.resp.bits.hit
+  val s2_forward_hit_bits = DataHoldBypass(io.storeForward.resp.bits.hit, RegNext(s1_fire && !s1_uncache))
+  val s2_forward_stq_idx = DataHoldBypass(io.storeForward.resp.bits.stq_idx, RegNext(s1_fire && !s1_uncache))
+  val s2_forward_hit = s2_forward_valid && s2_forward_hit_bits
 
   s2_flush := s2_req.uop.rob_ptr.needFlush(io.redirect)
   
@@ -240,6 +242,9 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s2_forward_partial_coverage = s2_forward_hit && !s2_forward_full_coverage
   
   val s2_forward_success = s2_forward_hit && s2_forward_data_ready.asUInt.andR && s2_forward_full_coverage
+
+  dontTouch(s2_forward_success)
+
   val s2_need_replay = !s2_uncache && !s2_has_exception && (
                        s2_tlb_miss ||
                        (s2_dcache_miss && !s2_forward_success)   // forward 失败时，dcache miss 需要 replay
@@ -250,7 +255,9 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s2_replay_case = Mux((s2_forward_hit && !s2_forward_data_ready.asUInt.andR),3.U,
                        Mux(io.dcache.fromDcache.s2_replay,2.U,1.U))
 
-  val s2_stq_idx =  io.storeForward.resp.bits.stq_idx
+  val s2_stq_ptr = Wire(new stqPtr)
+  s2_stq_ptr := s2_req.uop.stq_ptr
+  s2_stq_ptr.value := s2_forward_stq_idx
 
 // 如果 forward 有效且数据就绪，需要根据 mask 合并数据
   val s2_merged_data = VecInit(Seq.fill(8)(0.U(8.W)))
@@ -307,7 +314,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s3_dcache_miss = RegEnable(s2_dcache_miss,false.B,s2_fire)
   val s3_mshr_id = RegEnable(s2_mshr_id,0.U,s2_fire)
   val s3_replay_case = RegEnable(s2_replay_case,0.U.asTypeOf(s2_replay_case),s2_fire)
-  val s3_stq_idx = RegEnable(s2_stq_idx,0.U.asTypeOf(s2_stq_idx),s2_fire)
+  val s3_stq_ptr = RegEnable(s2_stq_ptr,0.U.asTypeOf(s2_stq_ptr),s2_fire)
 
   s3_flush := s3_req.uop.rob_ptr.needFlush(io.redirect)
   
@@ -349,7 +356,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.lq.update.bits.need_replay := s3_need_replay
   io.lq.update.bits.mshr_id := s3_mshr_id
   io.lq.update.bits.replay_case := s3_replay_case
-  io.lq.update.bits.stq_idx := s3_stq_idx
+  io.lq.update.bits.stq_ptr := s3_stq_ptr
 
   io.uncache.valid := s3_valid && s3_uncache && !s3_flush
   io.uncache.bits.uop := s3_req.uop

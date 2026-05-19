@@ -26,7 +26,6 @@ import superscalar.backend.rob._
  * 
  */
 class LoadQueueEntry(implicit p: Parameters) extends SSBundle {
-  private val backendParams = BackendParams()
   private val dcacheParams = dcache.NonBlockingDCacheParams()
   
   val valid = Bool()                                    // 该项是否有效
@@ -43,11 +42,11 @@ class LoadQueueEntry(implicit p: Parameters) extends SSBundle {
 
   val mshr_id = UInt(log2Ceil(dcacheParams.nMSHRs).W)
   val replay_case = UInt(2.W)
-  val replay_stq_idx = UInt(log2Ceil(backendParams.storeQueueSize).W)
+  val replay_stq_ptr = new stqPtr
   
   // RAW 违例检测
   val raw_check_valid = Bool()                          // 是否需要 RAW 检查
-  val older_store_mask = UInt(backendParams.storeQueueSize.W)  // 更老的 Store 掩码
+  val older_store_mask = UInt(BackendParams().storeQueueSize.W)  // 更老的 Store 掩码
 }
 
 /**
@@ -154,18 +153,17 @@ class LoadQueueAllocReq(implicit p: Parameters) extends SSBundle {
  * 
  */
 class LoadQueueUpdateReq(implicit p: Parameters) extends SSBundle {
-  private val backendParams = BackendParams()
   private val DcacheParams = dcache.NonBlockingDCacheParams()
   
 
-  val lqIdx = UInt(log2Ceil(backendParams.loadQueueSize).W)
+  val lqIdx = UInt(log2Ceil(BackendParams().loadQueueSize).W)
   val paddr = Valid(UInt(PAddrBits.W))
   val data = Valid(UInt(ssParams.xlen.W))
   val need_replay = Bool()
   val success = Bool()
   val mshr_id = UInt(log2Ceil(DcacheParams.nMSHRs).W)
   val replay_case = UInt(4.W)
-  val stq_idx = UInt(log2Ceil(backendParams.storeQueueSize).W)
+  val stq_ptr = new stqPtr
 }
 
 /**
