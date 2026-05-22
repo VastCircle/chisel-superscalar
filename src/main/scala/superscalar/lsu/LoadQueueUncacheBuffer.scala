@@ -141,6 +141,7 @@ class LoadQueueUncacheBuffer(implicit p: Parameters) extends SSModule {
 
     io.lqUpdate.valid := true.B
     io.lqUpdate.bits.lqIdx := respEntry.req.uop.ldq_ptr.value
+    io.lqUpdate.bits.vaddr := respEntry.req.addr
     io.lqUpdate.bits.paddr.valid := true.B
     io.lqUpdate.bits.paddr.bits := respEntry.req.paddr
     io.lqUpdate.bits.data.valid := true.B

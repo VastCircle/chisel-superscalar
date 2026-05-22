@@ -50,6 +50,8 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
     val toIcache = Decoupled(new ICacheFetchReq)
     val toIBuffer = Decoupled(new toIBufferBundle)
     val debug = Output(new IFuDebugBundle)
+    val holdFetch = Input(Bool())
+    val idle = Output(Bool())
   })
 
   val blockOffBits = 6
@@ -74,14 +76,14 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   val f0_fire = io.toIcache.fire
   val f1_fire = f0_fire
 
-  io.toIcache.valid := io.fromFtq.req.valid && !io.fromFtq.redirect.valid
+  io.toIcache.valid := io.fromFtq.req.valid && !io.fromFtq.redirect.valid && !io.holdFetch
   io.toIcache.bits.ftqPtr := io.fromFtq.ftqPtr
   io.toIcache.bits.epoch := currentEpoch
   io.toIcache.bits.startPC := io.fromFtq.req.bits.startPC
   io.toIcache.bits.fallThroughPC := io.fromFtq.req.bits.fallThroughPC
   io.toIcache.bits.fetchMask := io.fromFtq.req.bits.fetchMask
   io.toIcache.bits.cfi_idx := io.fromFtq.req.bits.cfi_idx
-  io.fromFtq.req.ready := io.toIcache.ready && !io.fromFtq.redirect.valid
+  io.fromFtq.req.ready := io.toIcache.ready && !io.fromFtq.redirect.valid && !io.holdFetch
 
   val respQueue = Module(new Queue(new ICacheFetchResp(ICacheConfig()), 4))
   respQueue.io.enq <> io.fromIcache
@@ -228,4 +230,5 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   io.debug.f1_fire := f1_fire
   io.debug.f2_fire := f2_fire
   io.debug.f3_fire := f3_fire
+  io.idle := !io.toIcache.valid && !f2_valid && !f3_valid
 }

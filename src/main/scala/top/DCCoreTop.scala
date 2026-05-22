@@ -6,6 +6,7 @@ import freechips.rocketchip.tilelink._
 import org.chipsalliance.cde.config.Parameters
 import superscalar._
 import superscalar.common._
+import superscalar.frontend.icache._
 import bus.tilelink._
 
 /**
@@ -16,8 +17,10 @@ import bus.tilelink._
  * without the simulation-only SimTop/Difftest wrapper.
  */
 class DCCoreTop(implicit p: Parameters) extends SSModule {
+  private val icacheConfig = ICacheConfig(nMSHRs = ssParams.icacheMSHRs)
+
   val io = IO(new Bundle {
-    val imem = new TLBundle(SSTileLink.imemBundleParams(1))
+    val imem = new TLBundle(SSTileLink.imemBundleParams(icacheConfig.sourceBits))
     val dmem = new TLBundle(SSTileLink.dmemBundleParams(ssParams.idBits))
     val uncacheMem = new TLBundle(SSTileLink.uncacheBundleParams(1))
   })

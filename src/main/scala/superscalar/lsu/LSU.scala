@@ -9,11 +9,13 @@ import superscalar.backend.exu.{MemoryRequest}
 import superscalar.backend.BackendBundles.ExuOutBundle
 import superscalar._
 import freechips.rocketchip.regmapper.RRTest0Map.re
+import superscalar.lsu.dcache.NonBlockingDCacheParams
 
 
 
 class LSU(implicit p: Parameters) extends SSModule {
   private val backendParams = BackendParams()
+  private val dcacheParams = NonBlockingDCacheParams(nLoadPipes = backendParams.numLoadPipe + 1)
   
   val io = IO(new LSUIO)
   
@@ -24,7 +26,7 @@ class LSU(implicit p: Parameters) extends SSModule {
   // SBuffer
   val sbuffer = Module(new SBuffer(backendParams.sbufferSize, 64))
 
-  val dcache = Module(new superscalar.lsu.dcache.NonBlockingDCache())
+  val dcache = Module(new superscalar.lsu.dcache.NonBlockingDCache(dcacheParams))
   val uncache = Module(new Uncache(1))
 
   dcache.io.flush <> io.redirect.valid
@@ -39,7 +41,7 @@ class LSU(implicit p: Parameters) extends SSModule {
   // io.memReq.ready is driven per-port below based on routing (Load / Store AGEN / Store DGEN)
   
   // LoadUnit
-  val loadUnits = Seq.fill(backendParams.numLoadPipe)(Module(new LoadUnit()))
+  val loadUnits = Seq.fill(backendParams.numLoadPipe)(Module(new LoadUnit(dcacheParams)))
 
   // TODO : 先不管这个
   loadUnits.foreach(_.io.lq <> DontCare)
@@ -157,6 +159,7 @@ class LSU(implicit p: Parameters) extends SSModule {
 
   // LoadQueue 使用 MissQueue 的 MSHR ready 信息来控制 replay
   loadQueue.io.mshr_ready := io.fromMissQueue.mshr_ready
+  loadQueue.io.tlbWakeup := io.tlbWakeup
   loadQueue.io.robHead := io.robHead
   
   // ========== StoreQueue 连接 ==========
@@ -165,7 +168,13 @@ class LSU(implicit p: Parameters) extends SSModule {
   for (i <- 0 until backendParams.numLsuExu) {
     storeQueue.io.update_addr(i) <> storeUnits(i).io.sq.update_addr
   }
-  
+
+  storeUnits.head.io.replay <> storeQueue.io.replay
+  for (i <- 1 until backendParams.numStorePipe) {
+    storeUnits(i).io.replay.ready := false.B
+  }
+  storeQueue.io.tlbWakeup := io.tlbWakeup
+
   // StoreQueue到SBuffer的连接
   sbuffer.io.enq <> storeQueue.io.sbuffer
   uncache.io.storeReq <> storeQueue.io.uncache
@@ -183,7 +192,8 @@ class LSU(implicit p: Parameters) extends SSModule {
 
   // SBuffer flush信号
   // sbuffer.io.flush := io.redirect.valid
-  sbuffer.io.flush := false.B
+  sbuffer.io.flush := io.flushSb
+  io.sbEmpty := sbuffer.io.empty
   
   // ========== LoadUnit 连接 ==========
 
@@ -255,6 +265,34 @@ class LSU(implicit p: Parameters) extends SSModule {
     // 控制信号
     loadUnit.io.redirect := io.redirect
   }
+
+  val ptwPortIdx = backendParams.numLoadPipe
+  val ptwPort = dcache.io.load(ptwPortIdx)
+  val ptwPaddrReg = RegInit(0.U(PAddrBits.W))
+  val ptwReqS1 = RegInit(false.B)
+  val ptwReqS2 = RegInit(false.B)
+  val ptwReqFire = io.ptw.req.valid && ptwPort.fromDcache.s0_ready
+
+  io.ptw.req.ready := ptwPort.fromDcache.s0_ready
+  when (ptwReqFire) {
+    ptwPaddrReg := io.ptw.req.bits.paddr
+  }
+  ptwReqS1 := ptwReqFire
+  ptwReqS2 := ptwReqS1
+
+  ptwPort.toDcache.s0_valid := io.ptw.req.valid
+  ptwPort.toDcache.s0_vaddr := Cat(0.U((ssParams.vaddrBitsExtended - PAddrBits).W), io.ptw.req.bits.paddr)
+  ptwPort.toDcache.s1_paddr := ptwPaddrReg
+  ptwPort.toDcache.s1_kill := false.B
+  ptwPort.toDcache.s2_kill := false.B
+
+  io.ptw.resp.valid := ptwReqS2
+  io.ptw.resp.bits.data := ptwPort.fromDcache.s2_data
+  io.ptw.resp.bits.miss := ptwPort.fromDcache.s2_miss
+  io.ptw.resp.bits.mshr_id := ptwPort.fromDcache.s2_mshr_id
+  io.ptw.resp.bits.replay := ptwPort.fromDcache.s2_replay
+  io.ptw.replay := ptwReqS2 && (ptwPort.fromDcache.s2_replay || ptwPort.fromDcache.s2_miss)
+  io.maintenance.done := true.B
 
   loadQueue.io.uncache.req <> uncache.io.loadReq(0)
   loadQueue.io.uncache.resp <> uncache.io.loadResp(0)

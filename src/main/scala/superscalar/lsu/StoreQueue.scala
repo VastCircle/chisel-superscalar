@@ -5,6 +5,7 @@ import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.backend.BackendParams
+import superscalar.backend.exu.MemoryRequest
 import utility._
 import freechips.rocketchip.rocket.M_XWR
 
@@ -46,6 +47,7 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
   
   // StoreQueue 存储
   val entries = Reg(Vec(size, new StoreQueueEntry))
+  val can_replay_regs = RegInit(VecInit.fill(size)(false.B))
   
   // 分配指针和提交指针
 
@@ -92,6 +94,7 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
       new_entry.uop := io.allocate(i).bits
       new_entry.valid := true.B
       entry := new_entry
+      can_replay_regs(allocIdx.value) := false.B
       // 调试输出
       // printf(p"[StoreQueueRefactored] Allocate[$i]: sqIdx=${allocIdx}, vaddr=0x${Hexadecimal(io.allocate(i).bits.vaddr.bits)}\n")
     }
@@ -110,15 +113,40 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
       val entry = entries(idx)
       
       when (entry.valid) {
+        entry.vaddr.bits := io.update_addr(i).bits.vaddr
         entry.vaddr.valid := true.B
         entry.paddr := io.update_addr(i).bits.paddr
         entry.mask := io.update_addr(i).bits.mask
         entry.uncache := io.update_addr(i).bits.uncache
-        
-
       }
     }
   }
+
+
+  entries.zipWithIndex.foreach { case (entry, idx) =>
+    when (io.tlbWakeup.valid && entry.valid && !entry.paddr.valid &&
+      (entry.vaddr.bits(38, 12) === io.tlbWakeup.bits.vpn)) {
+      can_replay_regs(idx) := true.B
+    }
+  }
+
+  val need_replay_vec = entries.zipWithIndex.map { case (entry, idx) =>
+    entry.valid && !entry.paddr.valid && can_replay_regs(idx) 
+  }
+
+  val replayIdx = PriorityEncoder(need_replay_vec)
+  val replayEntry = entries(replayIdx)
+
+  io.replay.valid := need_replay_vec.reduce(_ || _)
+  io.replay.bits.uop := replayEntry.uop
+  io.replay.bits.addr := Mux(replayEntry.paddr.valid, replayEntry.paddr.bits, replayEntry.vaddr.bits)
+  io.replay.bits.data := replayEntry.data.bits
+  io.replay.bits.is_paddr := replayEntry.paddr.valid
+
+    
+
+
+
   
   // ========== 数据更新逻辑 ==========
   // 使用握手信号：StoreQueue 总是准备好接收数据更新（无背压）
@@ -233,16 +261,14 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
       val (final_stq_ptr, final_hit) = entries.zipWithIndex.foldLeft((stqPtr(false.B, 0.U), false.B)) { case ((bestPtr, hit), (entry, idx)) =>
 
 
-        val addrMatch = byteOverlap(entry.paddr, entry.mask, loadAddr)
-
-
-        val baseCanUse = addrMatch && olderVec(idx)  && loadMask && entry.valid
+        val addrMatch = byteOverlap(entry.paddr.bits, entry.mask, loadAddr)
+        val baseCanUse = addrMatch && olderVec(idx)  && loadMask && entry.valid && entry.vaddr.valid
 
 
         dontTouch(addrMatch)
         dontTouch(baseCanUse)
 
-        val storeByteOffset = entry.paddr(2, 0)
+        val storeByteOffset = entry.paddr.bits(2, 0)
 
         val storeIdx = loadByteAddr - storeByteOffset
         val temp_ptr = WireInit(bestPtr)
@@ -333,7 +359,7 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
   // 构造 SBuffer enq 请求（仅当 headCanDrain 时有效）
   val sbufferEntry = WireInit(0.U.asTypeOf(new SBufferEnqReq))
   when (headCanDrain) {
-    sbufferEntry.paddr := headEntry.paddr
+    sbufferEntry.paddr := headEntry.paddr.bits
     sbufferEntry.data  := headEntry.data.bits
     sbufferEntry.mask  := headEntry.mask
   }
@@ -344,7 +370,7 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
 
   io.uncache.valid := headToUncache
   io.uncache.bits.cmd := M_XWR
-  io.uncache.bits.paddr := headEntry.paddr
+  io.uncache.bits.paddr := headEntry.paddr.bits
   io.uncache.bits.size := headEntry.uop.mem_size
   io.uncache.bits.data := headEntry.data.bits
   io.uncache.bits.mask := headEntry.mask
@@ -355,6 +381,7 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
     headEntry.valid := false.B
     headEntry.uncache := false.B
     headEntry.vaddr.valid := false.B
+    headEntry.paddr.valid := false.B
     headEntry.data.valid := false.B
     // 推进提交指针
     commitPtr := commitPtr + 1.U
@@ -369,6 +396,7 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
     entries.zipWithIndex.foreach { case (entry, idx) =>
       when (entry.uop.rob_ptr.needFlush(io.redirect)) {
         entry.valid := false.B
+        can_replay_regs(idx) := false.B
       }
     }
 
@@ -397,6 +425,10 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
   
   when (io.sbuffer.fire || io.uncache.fire) {
     perfCommitCount := perfCommitCount + 1.U
+  }
+
+  when (io.replay.fire) {
+    can_replay_regs(replayIdx) := false.B
   }
   
   // 周期性输出性能统计

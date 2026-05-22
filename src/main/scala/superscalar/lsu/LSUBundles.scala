@@ -12,6 +12,7 @@ import freechips.rocketchip.tilelink._
 import bus.tilelink._
 import superscalar._
 import superscalar.backend.rob._
+import superscalar.mmu.{PTWMemResp, TLBWakeup}
 
 
 /**
@@ -41,7 +42,7 @@ class LoadQueueEntry(implicit p: Parameters) extends SSBundle {
   val data = Valid(UInt(ssParams.xlen.W))                      // Load 数据
 
   val mshr_id = UInt(log2Ceil(dcacheParams.nMSHRs).W)
-  val replay_case = UInt(2.W)
+  val replay_case = UInt(3.W)
   val replay_stq_ptr = new stqPtr
   
   // RAW 违例检测
@@ -62,10 +63,11 @@ class StoreQueueEntry(implicit p: Parameters) extends SSBundle {
   val uncache = Bool()                                  // 是否走 uncached/MMIO 通路
   
   val uop = new MicroOp()                               // 微操作
-  val paddr = UInt(PAddrBits.W)                // 物理地址
+  val paddr = Valid(UInt(PAddrBits.W))                // 物理地址
   val vaddr = Valid(UInt(ssParams.vaddrBitsExtended.W))        // 虚拟地址
   val data = Valid(UInt(ssParams.xlen.W))                      // Store 数据
   val mask = UInt((ssParams.xlen/8).W)                  // 字节掩码
+
 }
 
 /**
@@ -157,6 +159,7 @@ class LoadQueueUpdateReq(implicit p: Parameters) extends SSBundle {
   
 
   val lqIdx = UInt(log2Ceil(BackendParams().loadQueueSize).W)
+  val vaddr = UInt(ssParams.vaddrBitsExtended.W)
   val paddr = Valid(UInt(PAddrBits.W))
   val data = Valid(UInt(ssParams.xlen.W))
   val need_replay = Bool()
@@ -219,7 +222,8 @@ class StoreQueueAddrUpdateReq(implicit p: Parameters) extends SSBundle {
   private val backendParams = BackendParams()
   
   val sqIdx = UInt(log2Ceil(backendParams.storeQueueSize).W)
-  val paddr = UInt(PAddrBits.W)
+  val vaddr = UInt(ssParams.vaddrBitsExtended.W)
+  val paddr = Valid(UInt(PAddrBits.W))
   val data = UInt(ssParams.xlen.W)
   val mask = UInt((ssParams.xlen/8).W)
   val uncache = Bool()
@@ -284,6 +288,7 @@ class DCacheLoadIO(params:NonBlockingDCacheParams)(implicit p: Parameters) exten
   }
 
   val fromDcache = new Bundle {
+    val s0_ready = Input(Bool())
     val s2_hit = Input(Bool())
     val s2_data = Input(UInt(ssParams.xlen.W))
     val s2_miss = Input(Bool())
@@ -306,6 +311,22 @@ class DCacheStoreReq(implicit p: Parameters) extends SSBundle {
   val data = UInt((cacheLineBytes * 8).W)
   val mask = UInt(cacheLineBytes.W)
   val id = UInt(log2Ceil(backendParams.sbufferSize).W)
+}
+
+class DCacheReadReq(implicit p: Parameters) extends SSBundle {
+  val paddr = UInt(PAddrBits.W)
+}
+
+class DCacheReadResp(params: dcache.NonBlockingDCacheParams)(implicit p: Parameters) extends SSBundle {
+  val hit = Bool()
+  val miss = Bool()
+  val data = UInt(params.wordBits.W)
+  val mshr_id = UInt(log2Ceil(params.nMSHRs).W)
+  val replay = Bool()
+}
+
+class DCacheMaintenanceReq(implicit p: Parameters) extends SSBundle {
+  val cleanInvalidate = Bool()
 }
 
 class UncacheWordReq(implicit p: Parameters) extends SSBundle {
@@ -418,6 +439,7 @@ class LoadQueueIO(implicit p: Parameters) extends SSBundle {
   val replay = Decoupled(new LoadReplayReq)
   // 来自 MissQueue 的 MSHR ready 信息，用于控制哪些 load 可以真正 replay
   val mshr_ready = Input(Vec(dcacheParams.nMSHRs, Bool()))
+  val tlbWakeup = Input(Valid(new TLBWakeup))
   // ROB 当前 head 指针。对 !cacheable load，只有到 head 才允许真正发出外部请求。
   val robHead = Input(new RobPtr)
 
@@ -448,6 +470,9 @@ class StoreQueueIO(implicit p: Parameters) extends SSBundle {
   // Update interfaces (from StoreUnit) - support multiple updates per cycle with backpressure
   val update_addr = Vec(backendParams.numLsuExu, Flipped(Decoupled(new StoreQueueAddrUpdateReq)))
   val update_data = Vec(backendParams.numLsuExu, Flipped(Decoupled(new StoreQueueDataUpdateReq)))
+  // Replay enqueue from StoreUnit and replay dequeue back to StoreUnit
+  val replay = Decoupled(new MemoryRequest)
+  val tlbWakeup = Input(Valid(new TLBWakeup))
   
   // Store-to-Load forwarding interface - support multiple queries per cycle
   val forward = Vec(backendParams.numLsuExu, new StoreForwardIO)
@@ -481,6 +506,7 @@ class StoreQueueIO(implicit p: Parameters) extends SSBundle {
  */
 class LSUIO(implicit p: Parameters) extends SSBundle {
   private val backendParams = BackendParams()
+  private val dcacheParams = dcache.NonBlockingDCacheParams()
   
   // ========== From Dispatch (NEW) ==========
   // Multi-entry allocation interface
@@ -509,5 +535,18 @@ class LSUIO(implicit p: Parameters) extends SSBundle {
 
   // 来自 DCache/MissQueue 的状态信息（例如 MSHR ready），用于 LSU 内部控制
   val fromMissQueue = Output(new FromMissQueueIO)
+  val tlbWakeup = Input(Valid(new TLBWakeup))
+
+  val flushSb = Input(Bool())
+  val sbEmpty = Output(Bool())
+  val ptw = new Bundle {
+    val req = Flipped(Decoupled(new DCacheReadReq))
+    val resp = Output(Valid(new PTWMemResp))
+    val replay = Output(Bool())
+  }
+  val maintenance = new Bundle {
+    val req = Flipped(Valid(new DCacheMaintenanceReq))
+    val done = Output(Bool())
+  }
 
 }

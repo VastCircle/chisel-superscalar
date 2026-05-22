@@ -68,7 +68,10 @@ class AguUnit(implicit p: Parameters) extends SSModule
   io.memReq.valid := valid 
   io.memReq.bits.uop := uop
   io.memReq.bits.addr := addr
-  io.memReq.bits.is_paddr := true.B // TODO : 目前没有虚实转换
+  // Regular load/store instructions carry virtual addresses.
+  // Translation is disabled automatically when running in M mode or with satp.MODE=Bare,
+  // so AGU should not bypass the MMU here.
+  io.memReq.bits.is_paddr := false.B
   io.memReq.bits.data := storeData  // Store 数据（used by DGEN path)
   // io.memReq.bits.cmd := uop.mem_cmd  // 访存命令 (Load/Store)
   // io.memReq.bits.size := uop.mem_size  // 访存大小
@@ -87,4 +90,3 @@ class AguUnit(implicit p: Parameters) extends SSModule
   // AGU 总是 ready（单周期执行），除非 LSU 不能接收请求
   io.req.ready := io.memReq.ready || !valid
 }
-

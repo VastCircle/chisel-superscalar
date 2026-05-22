@@ -62,7 +62,7 @@ class MissQueueIO(params: NonBlockingDCacheParams)(implicit p: Parameters) exten
     })
     
     val toLoadUnit = Output(new Bundle {
-      val mshr_id = UInt(log2Ceil(params.nMSHRs).W)
+      val mshr_id = Vec(params.nLoadPipes, UInt(log2Ceil(params.nMSHRs).W))
     })
     
     val mem_acquire = Decoupled(new Bundle {
@@ -197,9 +197,9 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     }
   }
 
-  val mshr_id = Mux1H(load_primary_fire.zip(load_secondary_fire).map{case (i,j) => i | j} , load_alloc_idx)
-
-  io.toLoadUnit.mshr_id := mshr_id
+  io.toLoadUnit.mshr_id := VecInit((0 until nLoadPipes).map { i =>
+    Mux(load_primary_fire(i) || load_secondary_fire(i), load_alloc_idx(i), 0.U)
+  })
   
   // 统一处理 Load 分配
   for (i <- 0 until nMSHRs) {

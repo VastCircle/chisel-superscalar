@@ -194,7 +194,7 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
   val decodeException = frontendException || idIllegalInsn
   val decodeExceptionCause = Mux(
     frontendException,
-    Causes.fetch_access.U(16.W),
+    io.enq.exceptionCause,
     Causes.illegal_instruction.U(16.W)
   )
 //   dontTouch(cs_legal)

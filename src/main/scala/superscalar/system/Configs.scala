@@ -101,6 +101,7 @@ class SuperscalarBringupConfig extends Config(
     case BootROMLocated(InSubsystem) =>
       up(BootROMLocated(InSubsystem)).map(BootRomCompat.overrideContentFileName(_))
   }) ++
+  new WithSimPrint(0x10000000L) ++
   new WithNSuperscalarCores(1) ++
   new WithCoherentBusTopology ++
   new BaseConfig

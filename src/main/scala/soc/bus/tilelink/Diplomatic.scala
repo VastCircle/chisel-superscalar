@@ -5,8 +5,12 @@ import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
 import difftest.common.DifftestMem
 import freechips.rocketchip.diplomacy._
+import freechips.rocketchip.regmapper.RegField
+import freechips.rocketchip.resources.SimpleDevice
 import freechips.rocketchip.tilelink._
 import superscalar.common._
+import superscalar.frontend.icache._
+import superscalar.system.SimPrintIO
 
 class TLDifftestRAM(
   address: AddressSet,
@@ -158,17 +162,63 @@ class TLDifftestRAM(
   }
 }
 
+class TLDifftestSimPrint(address: BigInt = 0x10000000L)(implicit p: Parameters)
+  extends LazyModule
+  with HasSuperScalarCoreParameter {
+  private val beatBytes = SSTileLink.beatBytes
+
+  val device = new SimpleDevice("sim-print", Seq("superscalar,sim-print0"))
+  val node = TLRegisterNode(
+    address = Seq(AddressSet(address, 0xfff)),
+    device = device,
+    deviceKey = "reg/control",
+    beatBytes = beatBytes
+  )
+
+  lazy val module = new Impl
+  class Impl extends LazyModuleImp(this) {
+    val outValid = IO(Output(Bool()))
+    val outCh = IO(Output(UInt(8.W)))
+
+    val outValidReg = RegInit(false.B)
+    val outChReg = RegInit(0.U(8.W))
+    val txWrite = Wire(Decoupled(UInt(8.W)))
+
+    txWrite.ready := true.B
+
+    when (txWrite.fire) {
+      outValidReg := true.B
+      outChReg := txWrite.bits
+    }.otherwise {
+      outValidReg := false.B
+    }
+
+    outValid := outValidReg
+    outCh := outChReg
+
+    node.regmap(
+      0x00 -> Seq(RegField.w(8, txWrite))
+    )
+  }
+}
+
 class SuperscalarTLBusFabric(memByte: BigInt = 2L * 1024 * 1024 * 1024)(implicit p: Parameters)
   extends LazyModule
   with HasSSCoreParams {
   private val memBase = BigInt("80000000", 16)
   private val memAddress = AddressSet(memBase, memByte - 1)
+  private val icacheConfig = ICacheConfig(nMSHRs = ssParams.icacheMSHRs)
 
   private val imemClient = LazyModule(new TLMasterBundleBridge(TLMasterPortParameters.v1(
-    clients = Seq(TLMasterParameters.v1(
+    clients = Seq(TLMasterParameters.v2(
       name = "Superscalar ICache",
-      sourceId = IdRange(0, 1),
-      requestFifo = true
+      // ICacheMissUnit uses the MSHR index as TL source, so the sourceId
+      // range must cover the configured number of MSHRs.
+      sourceId = IdRange(0, icacheConfig.nMSHRs),
+      requestFifo = true,
+      emits = TLMasterToSlaveTransferSizes(
+        get = TransferSizes(1, SSTileLink.maxTransferBytes)
+      )
     ))
   )))
 
@@ -183,20 +233,26 @@ class SuperscalarTLBusFabric(memByte: BigInt = 2L * 1024 * 1024 * 1024)(implicit
 
   private val dcacheCork = LazyModule(new TLCacheCork())
   private val uncacheClient = LazyModule(new TLMasterBundleBridge(TLMasterPortParameters.v1(
-    clients = Seq(TLMasterParameters.v1(
+    clients = Seq(TLMasterParameters.v2(
       name = "Superscalar Uncache",
       sourceId = IdRange(0, 1),
-      requestFifo = true
+      requestFifo = true,
+      emits = TLMasterToSlaveTransferSizes(
+        get = TransferSizes(1, SSTileLink.beatBytes),
+        putPartial = TransferSizes(1, SSTileLink.beatBytes)
+      )
     )),
     minLatency = 1
   )))
   private val xbar = LazyModule(new TLXbar)
   private val mem = LazyModule(new TLDifftestRAM(memAddress, memByte))
+  private val simPrint = LazyModule(new TLDifftestSimPrint)
 
   xbar.node := imemClient.node
   xbar.node := dcacheCork.node := dmemClient.node
   xbar.node := uncacheClient.node
   mem.node := xbar.node
+  simPrint.node := xbar.node
 
   lazy val module = new Impl
   class Impl extends LazyModuleImp(this) {
@@ -204,10 +260,13 @@ class SuperscalarTLBusFabric(memByte: BigInt = 2L * 1024 * 1024 * 1024)(implicit
       val imem = chiselTypeOf(imemClient.module.io.tl)
       val dmem = chiselTypeOf(dmemClient.module.io.tl)
       val uncacheMem = chiselTypeOf(uncacheClient.module.io.tl)
+      val simPrint = Output(new SimPrintIO)
     })
 
     io.imem <> imemClient.module.io.tl
     io.dmem <> dmemClient.module.io.tl
     io.uncacheMem <> uncacheClient.module.io.tl
+    io.simPrint.valid := simPrint.module.outValid
+    io.simPrint.ch := simPrint.module.outCh
   }
 }

@@ -13,7 +13,8 @@ class ExampleSuperscalarSystem(implicit p: Parameters) extends SuperscalarSubsys
     with HasAsyncExtInterrupts
     with CanHaveMasterAXI4MemPort
     with CanHaveMasterAXI4MMIOPort
-    with CanHaveSlaveAXI4Port {
+    with CanHaveSlaveAXI4Port
+    with CanHavePeripherySimPrint {
   // BootROM drives the tile reset vector during bring-up.
   val bootROM = p(BootROMLocated(location)).map { BootROM.attach(_, this, CBUS) }
   val maskROMs = p(MaskROMLocated(location)).map { MaskROM.attach(_, this, CBUS) }

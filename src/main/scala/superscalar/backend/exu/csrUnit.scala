@@ -12,6 +12,7 @@ import freechips.rocketchip.rocket.{CSR => RocketCSR}
 import freechips.rocketchip.rocket._
 import freechips.rocketchip.rocket.Instructions._
 import superscalar.backend.decode.ImmGen
+import superscalar.mmu.MmuCsrContext
 
 /**
  * CsrExuIO - CSR 执行单元接口
@@ -37,6 +38,7 @@ class CsrExuIO(implicit p: Parameters) extends baseExuIO {
   val privMode         = Output(UInt(2.W))
   val trapTarget       = Output(UInt(ssParams.vaddrBitsExtended.W))
   val trapReturnTarget = Output(UInt(ssParams.vaddrBitsExtended.W))
+  val mmuCsr           = Output(new MmuCsrContext)
 }
 
 /*u*
@@ -88,6 +90,7 @@ class CsrUnit(implicit p: Parameters) extends SSModule {
   io.privMode         := csrFile.io.privMode
   io.trapTarget       := csrFile.io.trapTarget
   io.trapReturnTarget := csrFile.io.trapReturnTarget
+  io.mmuCsr           := csrFile.io.mmu
 
   val privMode = csrFile.io.privMode
   val csrOld   = csrFile.io.read(0).data

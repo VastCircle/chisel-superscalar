@@ -31,6 +31,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   val io = IO(new Bundle {
     // 输入：来自 AguExu 的访存请求（握手型）
     val memReq = Flipped(Decoupled(new MemoryRequest))
+    val replay = Flipped(Decoupled(new MemoryRequest))
     
     // 输出：写回请求（握手型）
     val writeBack = Decoupled(new ExuOutBundle)
@@ -42,9 +43,6 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
     val sq = new Bundle {
       val update_addr = Decoupled(new StoreQueueAddrUpdateReq)
       val redirect = Valid(new RedirectBundle)
-      val replay = Valid(new Bundle {
-        val sqIdx = UInt(log2Ceil(ssParams.storeQueueSize).W)
-      })
     }
     
     // LoadQueue 接口（用于 RAW 检查）
@@ -56,6 +54,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   })
   
   private val backendParams = BackendParams()
+
   
   // ========== 流水线控制信号（与 LoadUnit 风格一致） ==========
   val s0_valid, s1_valid, s2_valid, s3_valid = WireInit(false.B)
@@ -64,8 +63,8 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   val s0_flush, s1_flush, s2_flush, s3_flush = WireInit(false.B)
   
   // ========== Stage 0: TLB Access ==========
-  s0_valid := io.memReq.valid
-  val s0_req = io.memReq.bits
+  s0_valid := io.replay.valid || io.memReq.valid
+  val s0_req = Mux(io.replay.valid, io.replay.bits, io.memReq.bits)
   
   // 地址对齐检查
   val s0_misaligned = MuxLookup(s0_req.uop.mem_size, false.B)(Seq(
@@ -82,7 +81,10 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   // ready/fire：s0 是否能推进完全由 s1_ready 与 flush 决定
   s0_ready := s1_ready 
   s0_fire := s0_valid && s1_ready
-  io.memReq.ready := s0_ready
+
+  io.memReq.ready := !io.replay.valid && s0_ready
+  io.replay.ready := s0_ready && !s0_flush
+
 
   // TLB 请求
   io.tlb.req.valid := s0_fire && !s0_misalign_exception 
@@ -105,7 +107,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   val s1_exc_cause = DataHoldBypass(io.tlb.resp.exc_cause, RegNext(s0_fire))
   val s1_tlb_miss = DataHoldBypass(io.tlb.resp.miss, RegNext(s0_fire))
   val s1_tlb_exception = DataHoldBypass(io.tlb.resp.exception, RegNext(s0_fire))
-  val s1_cacheable = DataHoldBypass(io.tlb.resp.cacheable, RegNext(s0_fire))
+  val s1_cacheable = DataHoldBypass(!io.tlb.resp.miss && !io.tlb.resp.exception && io.tlb.resp.cacheable, RegNext(s0_fire))
   val s1_mmio = DataHoldBypass(io.tlb.resp.mmio, RegNext(s0_fire))
 
   s1_flush := s1_req.uop.rob_ptr.needFlush(io.redirect)
@@ -119,13 +121,15 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   )
   
   // 更新 StoreQueue：标记地址已就绪（只在没有异常时更新）
-  io.sq.update_addr.valid := s1_valid && !s1_tlb_miss && !s1_has_exception && !s1_flush
+  io.sq.update_addr.valid := s1_valid && !s1_has_exception && !s1_flush
   io.sq.update_addr.bits.sqIdx := s1_req.uop.stq_ptr.value
-  io.sq.update_addr.bits.paddr := s1_paddr
+  io.sq.update_addr.bits.vaddr := s1_req.addr
+  io.sq.update_addr.bits.paddr.bits := s1_paddr
   io.sq.update_addr.bits.data := s1_req.data
   io.sq.update_addr.bits.mask := GenWriteMask(s1_req.addr, s1_req.uop.mem_size)
   io.sq.update_addr.bits.uncache := !s1_cacheable
   io.sq.update_addr.bits.mmio := s1_mmio
+  io.sq.update_addr.bits.paddr.valid := !s1_tlb_miss 
   
   // ========== Stage 2: Update StoreQueue ==========
 
@@ -145,9 +149,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
 
   s2_flush := s2_req.uop.rob_ptr.needFlush(io.redirect)
 
-  // TLB miss 需要重发（异常不需要重发）
-  io.sq.replay.valid := s2_valid && s2_tlb_miss && !s2_has_exception && !s2_flush
-  io.sq.replay.bits.sqIdx := s2_req.uop.stq_ptr.value
+
   
   // ========== Stage 3: Writeback ==========
 

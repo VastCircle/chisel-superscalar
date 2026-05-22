@@ -56,19 +56,26 @@ class CommitBundle(implicit p: Parameters) extends SSBundle {
   val ftq_ptr = new FtqPtr
 }
 
+class FenceReq(implicit p: Parameters) extends SSBundle {
+  val isFence = Bool()
+  val isFenceI = Bool()
+  val isSfence = Bool()
+}
+
 
 class BackendtoFrontendIO(implicit p: Parameters) extends SSBundle {
   val redirect = Valid(new RedirectBundle)
   val commit = Vec(ssParams.commitWidth, new CommitSignal)
+  val holdFetch = Bool()
+  val fencei = Bool()
 }
 
 
 class FTQtoBackendIO(implicit p: Parameters) extends SSBundle {
   // 这个包含1.单条指令的握手  整组指令的握手
   val ibuf = Vec(ssParams.decodeWidth, Decoupled(new IBufEntry))
+  val frontendIdle = Bool()
 }
-
-
 
 
 

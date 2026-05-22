@@ -17,7 +17,7 @@ class Uncache(nLoadPipes: Int)(implicit p: Parameters) extends SSModule {
   })
 
   private val beatBytes = SSTileLink.beatBytes
-  private val beatSize = SSTileLink.beatSize.U(io.mem.a.bits.size.getWidth.W)
+  private val lgBeatBytes = log2Ceil(beatBytes)
 
   private val sIdle :: sWaitResp :: sSendLoadResp :: Nil = Enum(3)
   private val state = RegInit(sIdle)
@@ -52,41 +52,57 @@ class Uncache(nLoadPipes: Int)(implicit p: Parameters) extends SSModule {
   val loadIdReg = RegInit(0.U(log2Ceil(math.max(nLoadPipes, 1)).W))
   val loadRespDataReg = Reg(UInt(ssParams.xlen.W))
 
-  val alignedAddr = Cat(chosenReq.paddr(PAddrBits - 1, log2Ceil(beatBytes)), 0.U(log2Ceil(beatBytes).W))
-  val byteOffset = chosenReq.paddr(log2Ceil(beatBytes) - 1, 0)
+  val byteOffset = chosenReq.paddr(lgBeatBytes - 1, 0)
   val shiftedMask = (chosenReq.mask << byteOffset)(beatBytes - 1, 0)
   val shiftedData = chosenReq.data << (byteOffset << 3)
   val reqIsWrite = chosenReq.cmd === M_XWR
+  val reqByteMask = MuxLookup(chosenReq.size, 1.U(beatBytes.W))(Seq(
+    0.U -> "b00000001".U(beatBytes.W),
+    1.U -> "b00000011".U(beatBytes.W),
+    2.U -> "b00001111".U(beatBytes.W),
+    3.U -> "b11111111".U(beatBytes.W)
+  ))
+  val readMask = (reqByteMask << byteOffset)(beatBytes - 1, 0)
+  val issueReq = state === sIdle && (io.storeReq.valid || loadArb.io.out.valid)
 
-  io.mem.a.valid := state === sIdle && (io.storeReq.valid || loadArb.io.out.valid)
+  io.mem.a.valid := issueReq
   io.mem.a.bits := 0.U.asTypeOf(io.mem.a.bits)
   io.mem.a.bits.opcode := Mux(reqIsWrite, TLMessages.PutPartialData, TLMessages.Get)
   io.mem.a.bits.param := 0.U
-  io.mem.a.bits.size := beatSize
+  io.mem.a.bits.size := chosenReq.size
   io.mem.a.bits.source := 0.U
-  io.mem.a.bits.address := alignedAddr
-  io.mem.a.bits.mask := Mux(reqIsWrite, shiftedMask, Fill(beatBytes, 1.U(1.W)))
+  io.mem.a.bits.address := chosenReq.paddr
+  io.mem.a.bits.mask := Mux(reqIsWrite, shiftedMask, readMask)
   io.mem.a.bits.data := shiftedData
   io.mem.a.bits.corrupt := false.B
 
   io.mem.b.ready := false.B
   io.mem.c.valid := false.B
   io.mem.c.bits := 0.U.asTypeOf(io.mem.c.bits)
-  io.mem.d.ready := state === sWaitResp
+  io.mem.d.ready := state === sWaitResp || issueReq
   io.mem.e.valid := false.B
   io.mem.e.bits := 0.U.asTypeOf(io.mem.e.bits)
 
-  when (io.mem.a.fire) {
-    reqReg := chosenReq
-    isLoadReg := chosenIsLoad
-    loadIdReg := chosenLoadId
-    state := sWaitResp
-  }
-
-  when (io.mem.d.fire) {
+  when (state === sIdle) {
+    when (io.mem.a.fire && io.mem.d.fire) {
+      assert(!io.mem.d.bits.denied, "Uncache request should not be denied")
+      when (chosenIsLoad) {
+        loadIdReg := chosenLoadId
+        loadRespDataReg := io.mem.d.bits.data >> (chosenReq.paddr(lgBeatBytes - 1, 0) << 3)
+        state := sSendLoadResp
+      } .otherwise {
+        state := sIdle
+      }
+    } .elsewhen (io.mem.a.fire) {
+      reqReg := chosenReq
+      isLoadReg := chosenIsLoad
+      loadIdReg := chosenLoadId
+      state := sWaitResp
+    }
+  } .elsewhen (state === sWaitResp && io.mem.d.fire) {
     assert(!io.mem.d.bits.denied, "Uncache request should not be denied")
     when (isLoadReg) {
-      loadRespDataReg := io.mem.d.bits.data >> (reqReg.paddr(log2Ceil(beatBytes) - 1, 0) << 3)
+      loadRespDataReg := io.mem.d.bits.data >> (reqReg.paddr(lgBeatBytes - 1, 0) << 3)
       state := sSendLoadResp
     } .otherwise {
       state := sIdle

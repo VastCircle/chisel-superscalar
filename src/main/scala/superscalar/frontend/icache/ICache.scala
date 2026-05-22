@@ -14,11 +14,13 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
     val req = Flipped(Decoupled(new ICacheFetchReq))
     val resp = Decoupled(new ICacheFetchResp(cacheConfig))
     val redirect = Input(Bool())
+    val fencei = Input(Bool())
     val tlb = new ITLBReq
     val perf = Output(new Bundle {
       val acquire = Bool()
     })
     val mem = new TLBundle(SSTileLink.imemBundleParams(cacheConfig.sourceBits))
+    val idle = Output(Bool())
   })
 
   import cacheConfig._
@@ -111,9 +113,10 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   when(miss.io.refillSetValid) {
     vbAfterRefill := vbAfterAlloc.bitSet(Cat(miss.io.refillSetWay, miss.io.refillSetSet), true.B)
   }
-  vbArray := vbAfterRefill
+  vbArray := Mux(io.fencei, 0.U, vbAfterRefill)
 
   io.perf.acquire := miss.io.mem.a.fire
+  io.idle := !pipe.io.req.valid && !pipe.io.resp.valid && !mshrFile.io.mshrs.map(_.valid).reduce(_ || _)
 }
 
 class ICacheWrapper(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters) extends SSModule {
@@ -123,6 +126,8 @@ class ICacheWrapper(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Para
     val mem = new TLBundle(SSTileLink.imemBundleParams(cacheConfig.sourceBits))
     val tlb = new ITLBReq
     val redirect = Input(Bool())
+    val fencei = Input(Bool())
+    val idle = Output(Bool())
   })
 
   val cache = Module(new ICache(cacheConfig))
@@ -131,4 +136,6 @@ class ICacheWrapper(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Para
   cache.io.mem <> io.mem
   cache.io.tlb <> io.tlb
   cache.io.redirect := io.redirect
+  cache.io.fencei := io.fencei
+  io.idle := cache.io.idle
 }

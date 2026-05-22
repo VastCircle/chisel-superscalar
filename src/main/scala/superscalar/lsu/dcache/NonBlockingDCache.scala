@@ -150,7 +150,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   // 连接 LoadPipe 到 MissQueue
   for (i <- 0 until nLoadPipes) {
     missQueue.io.load_alloc(i) <> loadPipes(i).io.mshr_alloc
-    missQueue.io.toLoadUnit.mshr_id <> loadPipes(i).io.mshr_id
+    loadPipes(i).io.mshr_id := missQueue.io.toLoadUnit.mshr_id(i)
     
     // MSHR 前递：将 LoadPipe s2 阶段的物理地址发送给 MissQueue 查询
     // MissQueue 会检查是否有匹配的 refill 数据并返回

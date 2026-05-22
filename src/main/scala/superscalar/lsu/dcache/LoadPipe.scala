@@ -110,6 +110,7 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   s0_valid := io.req.toDcache.s0_valid
   s0_fire := s0_valid && s1_ready  
   s0_ready := s1_ready 
+  io.req.fromDcache.s0_ready := s0_ready
 
   
   val s0_vaddr = io.req.toDcache.s0_vaddr

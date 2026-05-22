@@ -1,0 +1,100 @@
+package superscalar.mmu
+
+import chisel3._
+import chisel3.util._
+import freechips.rocketchip.rocket.M_XWR
+import org.chipsalliance.cde.config.Parameters
+import superscalar.common._
+import superscalar.lsu.TLBReq
+import superscalar.lsu.DCacheReadReq
+
+class MMUIO(numLsuPorts: Int)(implicit p: Parameters) extends SSBundle {
+  val itlb = Flipped(new ITLBReq)
+  val dtlb = Vec(numLsuPorts, Flipped(new TLBReq))
+  val csr = Input(new MmuCsrContext)
+  val sfence = Input(Bool())
+  val ptw = new Bundle {
+    val req = Decoupled(new DCacheReadReq)
+    val resp = Input(Valid(new PTWMemResp))
+    val replay = Input(Bool())
+  }
+  val wakeup = Output(Valid(new TLBWakeup))
+}
+
+class MMU(
+  numLsuPorts: Int,
+  nITLBEntries: Int = 8,
+  nDTLBEntries: Int = 16
+)(implicit p: Parameters) extends SSModule {
+  val io = IO(new MMUIO(numLsuPorts))
+
+  private val itlb = Module(new TLB(nITLBEntries, 1))
+  private val dtlb = Module(new TLB(nDTLBEntries, numLsuPorts))
+  private val ptw = Module(new PTW)
+
+  private def cmdToAccess(cmd: UInt): UInt = Mux(cmd === M_XWR, MmuAccessType.store, MmuAccessType.load)
+
+  itlb.io.csr := io.csr
+  dtlb.io.csr := io.csr
+  itlb.io.flush := io.sfence
+  dtlb.io.flush := io.sfence
+
+  itlb.io.lookup(0).valid := io.itlb.req.valid
+  itlb.io.lookup(0).bits.vaddr := io.itlb.req.bits.vaddr
+  itlb.io.lookup(0).bits.cmd := 0.U
+  itlb.io.lookup(0).bits.access := MmuAccessType.fetch
+  itlb.io.lookup(0).bits.isPaddr := false.B
+  io.itlb.req.ready := itlb.io.lookup(0).ready
+  io.itlb.resp.paddr := itlb.io.resp(0).paddr
+  io.itlb.resp.miss := itlb.io.resp(0).miss
+  io.itlb.resp.exception := itlb.io.resp(0).exception
+  io.itlb.resp.excCause := itlb.io.resp(0).excCause
+  io.itlb.resp.cacheable := itlb.io.resp(0).cacheable
+  io.itlb.resp.mmio := itlb.io.resp(0).mmio
+
+  for (i <- 0 until numLsuPorts) {
+    dtlb.io.lookup(i).valid := io.dtlb(i).req.valid
+    dtlb.io.lookup(i).bits.vaddr := io.dtlb(i).req.bits.vaddr
+    dtlb.io.lookup(i).bits.cmd := io.dtlb(i).req.bits.cmd
+    dtlb.io.lookup(i).bits.access := cmdToAccess(io.dtlb(i).req.bits.cmd)
+    dtlb.io.lookup(i).bits.isPaddr := io.dtlb(i).req.bits.is_paddr
+    io.dtlb(i).req.ready := dtlb.io.lookup(i).ready
+
+    io.dtlb(i).resp.paddr := dtlb.io.resp(i).paddr
+    io.dtlb(i).resp.miss := dtlb.io.resp(i).miss
+    io.dtlb(i).resp.exception := dtlb.io.resp(i).exception
+    io.dtlb(i).resp.exc_cause := dtlb.io.resp(i).excCause
+    io.dtlb(i).resp.cacheable := dtlb.io.resp(i).cacheable
+    io.dtlb(i).resp.mmio := dtlb.io.resp(i).mmio
+  }
+
+  val hasDtlbMiss = dtlb.io.missReq.map(_.valid).reduce(_ || _)
+  val chosenDtlbMiss = PriorityEncoderOH(dtlb.io.missReq.map(_.valid))
+  val selectedDtlbReq = WireDefault(0.U.asTypeOf(new TLBMissReq))
+  when (hasDtlbMiss) {
+    selectedDtlbReq := Mux1H(chosenDtlbMiss, dtlb.io.missReq.map(_.bits))
+  }
+
+  val useItlbMiss = itlb.io.missReq(0).valid
+  ptw.io.req.valid := useItlbMiss || hasDtlbMiss
+  ptw.io.req.bits.vaddr := Mux(useItlbMiss, itlb.io.missReq(0).bits.vaddr, selectedDtlbReq.vaddr)
+  ptw.io.req.bits.access := Mux(useItlbMiss, itlb.io.missReq(0).bits.access, selectedDtlbReq.access)
+  ptw.io.req.bits.targetIsInst := useItlbMiss
+  ptw.io.csr := io.csr
+  ptw.io.flush := io.sfence
+  io.ptw.req <> ptw.io.mem.req
+  ptw.io.mem.resp := io.ptw.resp
+  ptw.io.mem.replay := io.ptw.replay
+
+  itlb.io.refill.valid := ptw.io.resp.valid && ptw.io.resp.bits.targetIsInst
+  itlb.io.refill.bits := ptw.io.resp.bits.refill
+  dtlb.io.refill.valid := ptw.io.resp.valid && !ptw.io.resp.bits.targetIsInst
+  dtlb.io.refill.bits := ptw.io.resp.bits.refill
+
+  io.wakeup.valid := ptw.io.resp.valid && !ptw.io.resp.bits.targetIsInst
+  io.wakeup.bits.vpn := ptw.io.resp.bits.refill.vpn
+}
+
+object MMU {
+  def apply(numLsuPorts: Int)(implicit p: Parameters): MMU = Module(new MMU(numLsuPorts))
+}

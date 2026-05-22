@@ -58,6 +58,7 @@ class IBufferIO(implicit p: Parameters) extends SSBundle {
   val full = Output(Bool())
   val empty = Output(Bool())
   val count = Output(UInt(log2Ceil(ssParams.ftqSize * ssParams.fetchWidth + 1).W))
+  val flush = Input(Bool())
 }
 
 /**
@@ -105,7 +106,7 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
   // val count = Mux(maybe_full && ptr_match, ssParams.IbufferSize.U,
   //             Mux(tail_ptr >= head_ptr, tail_ptr - head_ptr,
   //               ssParams.IbufferSize.U + tail_ptr - head_ptr))
-  val flush = io.in.bits.flush
+  val flush = io.flush || io.in.bits.flush
 
   // ========== 入队逻辑 ==========
   // 计算本次可以入队的指令数量
@@ -183,6 +184,8 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
     io.out.ibuf(i).valid := !empty && !flush && valid
 
   }
+
+  io.out.frontendIdle := false.B
 
   // 出队握手
 

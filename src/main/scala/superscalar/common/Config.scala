@@ -38,6 +38,7 @@ case class SSCoreParams(
   vaddrBitsExtended:Int = 40,   // 虚拟地址39 位 扩展一位数
   coreInstBytes: Int = 2,
   fetchBytes: Int = 8,
+  icacheMSHRs: Int = 2,
   IbufferSize:Int = 32,
   renameWidth:Int = 2,
   // lregSz:Int = 32,
@@ -149,4 +150,3 @@ object AluOp extends ChiselEnum {
 object FUType extends ChiselEnum {
   val ALU, LSU, BRU = Value
 }
-

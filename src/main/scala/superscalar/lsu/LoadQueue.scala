@@ -104,6 +104,8 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
       
       when (entry.valid) {
         entry.executed := cachedUpdate.bits.success
+        entry.vaddr.bits := cachedUpdate.bits.vaddr
+        entry.vaddr.valid := true.B
         entry.paddr := cachedUpdate.bits.paddr
         entry.data := cachedUpdate.bits.data
         entry.need_replay := cachedUpdate.bits.need_replay
@@ -126,6 +128,8 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
 
     when (entry.valid) {
       entry.executed := loadUncacheBuffer.io.lqUpdate.bits.success
+      entry.vaddr.bits := loadUncacheBuffer.io.lqUpdate.bits.vaddr
+      entry.vaddr.valid := true.B
       entry.paddr := loadUncacheBuffer.io.lqUpdate.bits.paddr
       entry.data := loadUncacheBuffer.io.lqUpdate.bits.data
       entry.need_replay := loadUncacheBuffer.io.lqUpdate.bits.need_replay
@@ -243,8 +247,18 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
     }
   }
 
+  val tlbWakeup_rr = RegNext(RegNext(io.tlbWakeup))
 
-  
+
+
+  entries.zipWithIndex.foreach { case (entry, idx) =>
+    when (entry.valid && entry.need_replay && !entry.paddr.valid && (entry.replay_case === 4.U) &&
+      tlbWakeup_rr.valid && (entry.vaddr.bits(38, 12) === tlbWakeup_rr.bits.vpn)) {
+      can_replay_regs(idx) := true.B
+    }
+  }
+
+
   // 2. 选择可以 replay 的 entry（直接检查 entry 的标志位，无需 Mux）
   val need_replay_vec = entries.zipWithIndex.map { case (e, idx) =>
     e.valid && e.need_replay && can_replay_regs(idx)
@@ -257,7 +271,7 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
   io.replay.valid := need_replay_vec.reduce(_ || _)
   io.replay.bits.lqIdx := replayIdx
   io.replay.bits.uop := replayEntry.uop
-  io.replay.bits.addr := replayEntry.paddr.bits // TODO : 现在一直是paddr
+  io.replay.bits.addr := Mux(replayEntry.paddr.valid, replayEntry.paddr.bits, replayEntry.vaddr.bits)
   io.replay.bits.is_paddr := replayEntry.paddr.valid
   
   when (io.replay.fire) {

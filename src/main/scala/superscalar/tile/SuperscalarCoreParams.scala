@@ -17,9 +17,9 @@ case class SuperscalarCoreParams(
   mulDiv: Option[MulDivParams] = Some(MulDivParams()),
   fpu: Option[FPUParams] = None
 ) extends CoreParams {
-  val useVM = false
+  val useVM = true
   val useHypervisor = false
-  val useSupervisor = false
+  val useSupervisor = true
   val useDebug = false
   val useAtomics = false
   val useAtomicsOnlyForIO = false
@@ -34,7 +34,7 @@ case class SuperscalarCoreParams(
   val instBits = 32
   val nLocalInterrupts = 0
   val useNMI = false
-  val nPMPs = 0
+  val nPMPs = 4
   val pmpGranularity = 4
   val nBreakpoints = 0
   val useBPWatch = false

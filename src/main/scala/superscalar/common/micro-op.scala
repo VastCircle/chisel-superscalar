@@ -235,6 +235,6 @@ class MicroOp(implicit p: Parameters) extends SSBundle
     this.pred_taken := ibuf.predTaken
     this.pred_target := ibuf.predTarget
     this.exception := ibuf.exception
-    this.exceptionVec := Mux(ibuf.exception, Causes.fetch_access.U(16.W), 0.U(16.W))
+    this.exceptionVec := Mux(ibuf.exception, ibuf.exceptionCause, 0.U(16.W))
   }
 }

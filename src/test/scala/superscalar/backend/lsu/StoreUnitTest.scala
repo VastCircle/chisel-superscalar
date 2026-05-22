@@ -29,6 +29,8 @@ class StoreUnitTest extends AnyFlatSpec with ChiselScalatestTester {
       // 初始化
       dut.io.flush.poke(false.B)
       dut.io.redirect.poke(false.B)
+      dut.io.replay.valid.poke(false.B)
+      dut.io.sq.replay.ready.poke(false.B)
       dut.io.tlb.resp.paddr.poke(0x1000.U)
       dut.io.tlb.resp.miss.poke(false.B)
       dut.io.tlb.resp.exception.poke(false.B)
@@ -73,6 +75,8 @@ class StoreUnitTest extends AnyFlatSpec with ChiselScalatestTester {
       // 初始化
       dut.io.flush.poke(false.B)
       dut.io.redirect.poke(false.B)
+      dut.io.replay.valid.poke(false.B)
+      dut.io.sq.replay.ready.poke(false.B)
       dut.io.tlb.resp.paddr.poke(0x1000.U)
       dut.io.tlb.resp.miss.poke(false.B)
       dut.io.tlb.resp.exception.poke(false.B)
@@ -141,6 +145,8 @@ class StoreUnitTest extends AnyFlatSpec with ChiselScalatestTester {
       // 初始化
       dut.io.flush.poke(false.B)
       dut.io.redirect.poke(false.B)
+      dut.io.replay.valid.poke(false.B)
+      dut.io.sq.replay.ready.poke(false.B)
       dut.io.tlb.resp.paddr.poke(0x1000.U)
       dut.io.tlb.resp.miss.poke(true.B)  // TLB miss
       dut.io.tlb.resp.exception.poke(false.B)
@@ -158,7 +164,7 @@ class StoreUnitTest extends AnyFlatSpec with ChiselScalatestTester {
       
       // 检查重发请求
       dut.io.sq.replay.valid.expect(true.B)
-      dut.io.sq.replay.bits.sqIdx.expect(0.U)
+      dut.io.sq.replay.bits.addr.expect(0x1000.U)
       
       // 不应该写回
       dut.clock.step(1)
@@ -171,6 +177,8 @@ class StoreUnitTest extends AnyFlatSpec with ChiselScalatestTester {
       // 初始化
       dut.io.flush.poke(false.B)
       dut.io.redirect.poke(false.B)
+      dut.io.replay.valid.poke(false.B)
+      dut.io.sq.replay.ready.poke(false.B)
       dut.io.tlb.resp.paddr.poke(0x1000.U)
       dut.io.tlb.resp.miss.poke(false.B)
       dut.io.tlb.resp.exception.poke(false.B)
@@ -213,6 +221,8 @@ class StoreUnitTest extends AnyFlatSpec with ChiselScalatestTester {
       // 初始化
       dut.io.flush.poke(false.B)
       dut.io.redirect.poke(false.B)
+      dut.io.replay.valid.poke(false.B)
+      dut.io.sq.replay.ready.poke(false.B)
       dut.io.tlb.resp.paddr.poke(0x1000.U)
       dut.io.tlb.resp.miss.poke(false.B)
       dut.io.tlb.resp.exception.poke(false.B)

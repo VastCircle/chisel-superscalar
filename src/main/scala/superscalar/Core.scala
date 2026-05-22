@@ -5,6 +5,7 @@ import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.frontend._
+import superscalar.frontend.icache._
 import superscalar.backend._
 import superscalar.mmu._
 import freechips.rocketchip.tilelink._
@@ -28,9 +29,11 @@ import bus.tilelink._
  * 4. 异常处理
  */
 class Core(implicit p: Parameters) extends SSModule {
+  private val icacheConfig = ICacheConfig(nMSHRs = ssParams.icacheMSHRs)
+
   val io = IO(new Bundle {
     // ========== 内存接口 ==========
-    val imem = new TLBundle(SSTileLink.imemBundleParams(1))  // 指令内存接口（TileLink-UL）
+    val imem = new TLBundle(SSTileLink.imemBundleParams(icacheConfig.sourceBits))  // 指令内存接口（TileLink-UL）
     val dmem = new TLBundle(SSTileLink.dmemBundleParams(ssParams.idBits))  // 数据内存接口（TileLink）
     val uncacheMem = new TLBundle(SSTileLink.uncacheBundleParams(1))
     
@@ -51,7 +54,7 @@ class Core(implicit p: Parameters) extends SSModule {
 
   // ========== 实例化后端模块 ==========
   val backend = Module(new Backend)
-  val mmu = SimpleMMU(BackendParams().numLsuExu * 2)
+  val mmu = MMU(BackendParams().numLsuExu * 2)
 
   backend.io.dmem <> io.dmem
   backend.io.uncacheMem <> io.uncacheMem
@@ -67,9 +70,18 @@ class Core(implicit p: Parameters) extends SSModule {
   // ========== 连接后端到前端 ==========
   // Backend 将重定向信号和提交信号发送给 Frontend
   frontend.io.fromBackend <> backend.io.toFrontend
+  frontend.io.itlb <> mmu.io.itlb
 
-  backend.io.tlb <> mmu.io.ports
- 
+  backend.io.tlb <> mmu.io.dtlb
+  mmu.io.csr := backend.io.mmuCsr
+  mmu.io.sfence := backend.io.sfence
+  backend.io.ptw.req.valid := mmu.io.ptw.req.valid
+  backend.io.ptw.req.bits := mmu.io.ptw.req.bits
+  mmu.io.ptw.req.ready := backend.io.ptw.req.ready
+  mmu.io.ptw.resp := backend.io.ptw.resp
+  mmu.io.ptw.replay := backend.io.ptw.replay
+  backend.io.tlbWakeup := mmu.io.wakeup
+
 }
 
 /**

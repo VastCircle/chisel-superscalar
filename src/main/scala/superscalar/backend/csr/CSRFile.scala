@@ -6,6 +6,7 @@ import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import freechips.rocketchip.rocket.Causes
 import difftest._
+import superscalar.mmu.MmuCsrContext
 
 
 /**
@@ -140,6 +141,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
     val hartId = Input(UInt(ssParams.xlen.W))
 
     val difftest = Output(new DiffCSRState)
+    val mmu = Output(new MmuCsrContext)
 
     // Number of instructions committed in this cycle, used by minstret.
     val commitCount = Input(UInt(log2Ceil(ssParams.commitWidth + 1).W))
@@ -148,7 +150,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
   private val xlen = ssParams.xlen
   private val sstatusWriteMask = "h00000000000c6122".U(xlen.W)
   private val sstatusReadMask = "h80000003000de122".U(xlen.W)
-  private val mstatusWriteMask = "h00000000007e7faa".U(xlen.W)
+  private val mstatusWriteMask = "h00000000007e79aa".U(xlen.W)
   private val midelegWriteMask = "h222".U(xlen.W)
   private val medelegWriteMask = "hbbff".U(xlen.W)
   private val supervisorInterruptMask = "h222".U(xlen.W)
@@ -496,4 +498,16 @@ class CSRFile(implicit p: Parameters) extends SSModule {
 
   connectDiffState(diffCSRState)
   connectDiffState(io.difftest)
+
+  io.mmu.satp := reg_satp
+  io.mmu.mstatus := reg_mstatus
+  io.mmu.privMode := reg_privMode
+  io.mmu.pmpcfg(0) := reg_pmpcfg0
+  io.mmu.pmpcfg(1) := reg_pmpcfg1
+  io.mmu.pmpcfg(2) := reg_pmpcfg2
+  io.mmu.pmpcfg(3) := reg_pmpcfg3
+  io.mmu.pmpaddr(0) := reg_pmpaddr0
+  io.mmu.pmpaddr(1) := reg_pmpaddr1
+  io.mmu.pmpaddr(2) := reg_pmpaddr2
+  io.mmu.pmpaddr(3) := reg_pmpaddr3
 }

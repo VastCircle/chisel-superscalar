@@ -9,6 +9,7 @@ import chisel3.stage.ChiselGeneratorAnnotation
 import superscalar._
 import bus.tilelink._
 import org.chipsalliance.diplomacy.lazymodule.LazyModule
+import superscalar.system.SimPrintIO
 
 
 // import ced for circt.stage in Chisel 7.0.0
@@ -35,6 +36,7 @@ import org.chipsalliance.diplomacy.lazymodule.LazyModule
  */
 class SuperscalarSim(implicit p: Parameters) extends SSModule with HasDiffTestInterfaces {
   override def cpuName: Option[String] = Some("SuperscalarCore")
+  val simPrint = IO(Output(new SimPrintIO)).suggestName("sim_print")
   
   // ========== Memory Interfaces ==========
   // Instruction memory interface
@@ -64,23 +66,20 @@ class SuperscalarSim(implicit p: Parameters) extends SSModule with HasDiffTestIn
   core.io.imem <> fabric.io.imem
   core.io.dmem <> fabric.io.dmem
   core.io.uncacheMem <> fabric.io.uncacheMem
+  simPrint.valid := fabric.io.simPrint.valid
+  simPrint.ch := fabric.io.simPrint.ch
 
   // TODO: Connect UART when implemented
   // uart.tx := true.B  // Default high
   
   // ========== Connect Top-Level IOs for Difftest ==========
-  // override def connectTopIOs(difftest: DifftestTopIO): Seq[Data] = {
-  //   // Connect UART if needed
-  //   // difftest.uart <> uart
-    
-  //   // Return any additional IOs that should be exposed at top level
-  //   // Note: clock and reset are automatically connected by the Difftest SimTop wrapper
-  //   // Note: We don't expose initPC and start here because they need to be initialized
-  //   // by the testbench, and difftest doesn't know about them. Instead, we handle them
-  //   // internally with default values.
-  //   Seq(imem)
-
-  // }
+  override def connectTopIOs(difftest: DifftestTopIO): Seq[Data] = {
+    difftest.uart := DontCare
+    difftest.uart.out.valid := simPrint.valid
+    difftest.uart.out.ch := simPrint.ch
+    difftest.uart.in.valid := false.B
+    Seq.empty
+  }
   
   // Note: The Difftest SimTop wrapper will connect clock and reset automatically
   // when it instantiates this module using Module(cpuGen)

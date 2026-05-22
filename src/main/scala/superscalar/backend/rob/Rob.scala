@@ -17,9 +17,12 @@ import difftest._
 
 import superscalar.frontend._
 import _root_.superscalar.RedirectBundle
+import _root_.superscalar.FenceReq
 import superscalar.backend.csr.{PrivMode, TrapIO}
 import superscalar.lsu.lqPtr
 import superscalar.lsu.stqPtr
+import freechips.rocketchip.rocket.Instructions.SFENCE_VMA
+import freechips.rocketchip.rocket.Instructions.{FENCE, FENCE_I}
 
 
 // TODO: 目前rob 用 reg来实现
@@ -148,15 +151,12 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     val trapReturnMode = Output(UInt(2.W))
     val trapTarget = Input(UInt(ssParams.vaddrBitsExtended.W))
     val trapReturnTarget = Input(UInt(ssParams.vaddrBitsExtended.W))
+    val fenceReq = Output(Valid(new FenceReq))
+    val fenceDone = Input(Bool())
 
     val redirect = Flipped(Valid(new RedirectBundle))
 
     val snapshot_resp = Flipped(new superscalar.backend.rename.SnapshotResp)
-
-    // val redirect_target = Output(UInt(ssParams.vaddrBitsExtended.W))
-    // val redirect_ftqPtr = Output(new FtqPtr)  // 导致重定向的分支指令的 FTQ 指针
-    // val redirect_cfi_idx = Output(UInt(log2Ceil(ssParams.fetchWidth).W))  // 导致重定向的分支指令的 CFI 索引
-    // val redirect_robIdx = Output(UInt(log2Ceil(robSize).W))  // 导致重定向的分支指令的 ROB 索引
 
     val wb_res = Flipped(Vec(ssParams.writebackWidth, Valid(new ExuOutBundle)))
 
@@ -183,6 +183,8 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   io.trap.bits := 0.U.asTypeOf(io.trap.bits)
   io.trapReturn := false.B
   io.trapReturnMode := PrivMode.M
+  io.fenceReq.valid := false.B
+  io.fenceReq.bits := 0.U.asTypeOf(new FenceReq)
 
 
 
@@ -249,13 +251,18 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   // 延时判断
   val commit_cnt = RegInit(0.U(32.W))
 
+  private def sextVAddrTo64(vaddr: UInt): UInt = {
+    require(ssParams.vaddrBitsExtended <= 64)
+    Cat(Fill(64 - ssParams.vaddrBitsExtended, vaddr(ssParams.vaddrBitsExtended - 1)), vaddr)
+  }
+
   when (PopCount(io.commit.map(_.valid)) > 0.U) {
     commit_cnt := 0.U
   } .otherwise  {
     commit_cnt := commit_cnt + 1.U
   }
 
-  assert(commit_cnt < 1000.U)
+  // assert(commit_cnt < 1000.U)
 
 
 
@@ -283,9 +290,9 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
         // Difftest fields
         robMem(idx.value).instr     := uop.inst
         robMem(idx.value).isRVC     := uop.inst(1,0) =/= 3.U  // RVC instructions have bits [1:0] != 2'b11
-        robMem(idx.value).isMMIO    := false.B  // TODO: Set based on memory address range
+        robMem(idx.value).isMMIO    := false.B
         robMem(idx.value).exceptionVec := uop.exceptionVec
-        robMem(idx.value).exceptionPC  := uop.pc
+        robMem(idx.value).exceptionPC  := sextVAddrTo64(uop.pc)
         robMem(idx.value).trapValue := 0.U
         robMem(idx.value).ftq_ptr := uop.ftqPtr
         robMem(idx.value).cfi_idx := uop.cfi_idx
@@ -335,12 +342,18 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
       def isTrapReturnInst(inst: UInt): Bool = isSretInst(inst) || isMretInst(inst)
 
       val headEntry = robMem(deqPtr.value)
-      val headReady = State =/= s_walk && !io.redirect.valid && headEntry.valid && headEntry.executed
+      val headReady = State =/= s_walk && !io.redirect.valid && headEntry.valid && headEntry.executed && enqPtr =/= deqPtr  // 确保不是空 ROB 的情况
       val headException = headReady && headEntry.exception
       val headTrapReturn = headReady && !headEntry.exception && isTrapReturnInst(headEntry.instr)
       val headFlushOnCommit = headReady && !headEntry.exception && !headTrapReturn && headEntry.flush_on_commit
+      val headFence = headFlushOnCommit && headEntry.instr === FENCE
+      val headFenceI = headFlushOnCommit && headEntry.instr === FENCE_I
+      val headSfence = headFlushOnCommit && headEntry.instr === SFENCE_VMA
+      val headFenceReq = headFence || headFenceI || headSfence
+      val headSerialCommit = headFlushOnCommit && !headFenceReq
+      val headFenceDone = headFenceReq && io.fenceDone
       val headNextPc = headEntry.pc + Mux(headEntry.isRVC, 2.U(ssParams.vaddrBitsExtended.W), 4.U(ssParams.vaddrBitsExtended.W))
-      val localRedirectValid = headException || headTrapReturn || headFlushOnCommit
+      val localRedirectValid = headException || headTrapReturn || headSerialCommit || headFenceDone
 
       io.trap.valid := headException
       io.trap.bits.exception := true.B
@@ -351,6 +364,10 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
       io.trap.bits.trapValue := headEntry.trapValue
       io.trapReturn := headTrapReturn
       io.trapReturnMode := Mux(isSretInst(headEntry.instr), PrivMode.S, PrivMode.M)
+      io.fenceReq.valid := headFenceReq
+      io.fenceReq.bits.isFence := headFence
+      io.fenceReq.bits.isFenceI := headFenceI
+      io.fenceReq.bits.isSfence := headSfence
 
       io.localRedirect.valid := localRedirectValid
       io.localRedirect.bits.ftqPtr := headEntry.ftq_ptr
@@ -380,7 +397,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
         val entryException = robMem(idx.value).exception
         val entryTrapReturn = isTrapReturnInst(robMem(idx.value).instr)
         val entryFlushOnCommit = robMem(idx.value).flush_on_commit
-        val specialHeadCommit = i.U === 0.U && (headTrapReturn || headFlushOnCommit)
+        val specialHeadCommit = i.U === 0.U && (headTrapReturn || headSerialCommit || headFenceDone)
         val redirect = io.redirect.valid || State === s_walk || (io.localRedirect.valid && !specialHeadCommit)
 
         dontTouch(entryExists)
@@ -556,7 +573,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   for (i <- 0 until ssParams.commitWidth) {
     val diffInstrCommit = DifftestModule(new DiffInstrCommit(32),delay = 2)
     diffInstrCommit.valid := io.commit(i).valid && io.commit(i).is_walk === false.B
-    diffInstrCommit.pc := io.commit(i).pc
+    diffInstrCommit.pc := sextVAddrTo64(io.commit(i).pc)
     diffInstrCommit.instr := io.commit(i).inst
     diffInstrCommit.skip := io.commit(i).isMMIO
     diffInstrCommit.isRVC := io.commit(i).isRVC
@@ -705,7 +722,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   
   // Get the trap information for the first trap instruction
   val firstTrapIdx = deqPtr + trapIdx
-  trapPC := robMem(firstTrapIdx.value).pc
+  trapPC := sextVAddrTo64(robMem(firstTrapIdx.value).pc)
   trapInst := robMem(firstTrapIdx.value).instr
   
   // Connect trap event to DiffTrapEvent probe

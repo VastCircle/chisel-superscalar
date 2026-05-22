@@ -149,7 +149,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s1_tlb_miss = DataHoldBypass(io.tlb.resp.miss, RegNext(s0_fire))
   val s1_tlb_exception = DataHoldBypass(io.tlb.resp.exception, RegNext(s0_fire))
   val s1_exc_cause = DataHoldBypass(io.tlb.resp.exc_cause, RegNext(s0_fire))
-  val s1_uncache = DataHoldBypass(!io.tlb.resp.cacheable, RegNext(s0_fire))
+  val s1_uncache = DataHoldBypass(!io.tlb.resp.miss && !io.tlb.resp.exception && !io.tlb.resp.cacheable, RegNext(s0_fire))
   val s1_mmio = DataHoldBypass(io.tlb.resp.mmio, RegNext(s0_fire))
 
   
@@ -241,19 +241,25 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s2_forward_full_coverage = s2_forward_hit && (s2_forward_mask_u8 === s2_expected_mask)
   val s2_forward_partial_coverage = s2_forward_hit && !s2_forward_full_coverage
   
+  val s2_forward_wait_replay = s2_forward_hit && !s2_forward_data_ready.asUInt.andR
   val s2_forward_success = s2_forward_hit && s2_forward_data_ready.asUInt.andR && s2_forward_full_coverage
 
   dontTouch(s2_forward_success)
 
-  val s2_need_replay = !s2_uncache && !s2_has_exception && (
-                       s2_tlb_miss ||
-                       (s2_dcache_miss && !s2_forward_success)   // forward 失败时，dcache miss 需要 replay
-                       || (s2_forward_hit && !s2_forward_data_ready.asUInt.andR)
-                       || io.dcache.fromDcache.s2_replay
-                       )
+  val s2_tlb_need_replay = s2_tlb_miss
+  val s2_cache_need_replay = !s2_uncache && (
+    (s2_dcache_miss && !s2_forward_success) ||  // forward 失败时，dcache miss 需要 replay
+    s2_forward_wait_replay ||
+    io.dcache.fromDcache.s2_replay
+  )
+  val s2_need_replay = !s2_has_exception && (
+    s2_tlb_need_replay ||
+    s2_cache_need_replay
+  )
 
-  val s2_replay_case = Mux((s2_forward_hit && !s2_forward_data_ready.asUInt.andR),3.U,
-                       Mux(io.dcache.fromDcache.s2_replay,2.U,1.U))
+  val s2_replay_case = Mux(s2_tlb_miss, 4.U,
+    Mux(s2_forward_wait_replay, 3.U,
+      Mux(io.dcache.fromDcache.s2_replay, 2.U, 1.U)))
 
   val s2_stq_ptr = Wire(new stqPtr)
   s2_stq_ptr := s2_req.uop.stq_ptr
@@ -291,6 +297,8 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
 
   // io.dcache.toDcache.s2_kill := s2_raw_violation || s2_flush
   io.dcache.toDcache.s2_kill := s2_flush
+
+  dontTouch(io.dcache.fromDcache.s0_ready)
   
   // ========== Stage 2 -> Stage 3 流水线寄存器 ==========
 
@@ -306,6 +314,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   s3_fire := s3_valid && Mux(s3_uncache, s3_uncache_ready, s3_cached_ready) && !s3_flush
   
   val s3_req = RegEnable(s2_req, s2_fire )
+  val s3_tlb_miss = RegEnable(s2_tlb_miss, false.B, s2_fire)
   val s3_paddr = RegEnable(s2_paddr, s2_fire )
   val s3_data_raw = RegEnable(s2_data_raw, s2_fire)
   val s3_need_replay = RegEnable(s2_need_replay, s2_fire )
@@ -348,8 +357,9 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   // 更新 LoadQueue（使用Decoupled握手）
   io.lq.update.valid := s3_fire && !s3_uncache
   io.lq.update.bits.lqIdx := s3_req.uop.ldq_ptr.value
+  io.lq.update.bits.vaddr := s3_req.addr
   io.lq.update.bits.paddr.bits := s3_paddr
-  io.lq.update.bits.paddr.valid := true.B // TODO : 目前没有tlb
+  io.lq.update.bits.paddr.valid := !s3_tlb_miss
   io.lq.update.bits.data.valid  := !s3_dcache_miss
   io.lq.update.bits.data.bits  := s3_data
   io.lq.update.bits.success := !s3_need_replay && !s3_has_exception
@@ -358,7 +368,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.lq.update.bits.replay_case := s3_replay_case
   io.lq.update.bits.stq_ptr := s3_stq_ptr
 
-  io.uncache.valid := s3_valid && s3_uncache && !s3_flush
+  io.uncache.valid := s3_valid && s3_uncache && !s3_flush && !s3_need_replay
   io.uncache.bits.uop := s3_req.uop
   io.uncache.bits.addr := s3_req.addr
   io.uncache.bits.paddr := s3_paddr

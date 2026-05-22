@@ -21,6 +21,8 @@ import superscalar.lsu._
 import superscalar.{FTQtoBackendIO, BackendtoFrontendIO}
 import superscalar.backend
 import superscalar.RedirectBundle
+import superscalar.FenceReq
+import superscalar.mmu.{MmuCsrContext, PTWMemResp, TLBWakeup}
 
 /**
  * Backend - 后端顶层模块
@@ -54,7 +56,15 @@ class Backend(implicit p: Parameters) extends SSModule {
     val dmem = new TLBundle(SSTileLink.dmemBundleParams(ssParams.idBits))
     val uncacheMem = new TLBundle(SSTileLink.uncacheBundleParams(1))
     val hartId = Input(UInt(ssParams.xlen.W))
-
+    val mmuCsr = Output(new MmuCsrContext)
+    val sfence = Output(Bool())
+    val fencei = Output(Bool())
+    val ptw = new Bundle {
+      val req = Flipped(Decoupled(new DCacheReadReq))
+      val resp = Output(Valid(new PTWMemResp))
+      val replay = Output(Bool())
+    }
+    val tlbWakeup = Input(Valid(new TLBWakeup))
   })
 
 
@@ -87,6 +97,9 @@ class Backend(implicit p: Parameters) extends SSModule {
 
   // ========== flush 信号（提前定义以供后续使用） ==========
   val flush = rob.io.flush
+  val fenceReqReg = RegInit(0.U.asTypeOf(new FenceReq))
+  val fenceActive = RegInit(false.B)
+  val fenceDone = WireInit(false.B)
 
   val robWbReqs = Wire(Vec(ssParams.writebackWidth, Valid(new ExuOutBundle)))
 
@@ -128,8 +141,17 @@ class Backend(implicit p: Parameters) extends SSModule {
 
   io.dmem <> lsuModule.io.dmem
   io.uncacheMem <> lsuModule.io.uncacheMem
+  lsuModule.io.ptw.req.valid := io.ptw.req.valid
+  lsuModule.io.ptw.req.bits := io.ptw.req.bits
+  io.ptw.req.ready := lsuModule.io.ptw.req.ready
+  io.ptw.resp := lsuModule.io.ptw.resp
+  io.ptw.replay := lsuModule.io.ptw.replay
+  lsuModule.io.tlbWakeup := io.tlbWakeup
 
   lsuModule.io.redirect <> RegNext(backendRedirect, 0.U.asTypeOf(backendRedirect))
+  lsuModule.io.flushSb := false.B
+  lsuModule.io.maintenance.req.valid := false.B
+  lsuModule.io.maintenance.req.bits.cleanInvalidate := false.B
 
 
   // 连接前端到译码
@@ -433,6 +455,7 @@ class Backend(implicit p: Parameters) extends SSModule {
   rob.io.redirect <> oldest_external_redirect
   rob.io.trapTarget := csrUnits.head.io.trapTarget
   rob.io.trapReturnTarget := csrUnits.head.io.trapReturnTarget
+  rob.io.fenceDone := fenceDone
 
   // TODO: 目前有快照就是选择快照，没快照就是选择deqptr
   rob.io.snapshot_resp <> rename.io.snapshot_resp
@@ -441,6 +464,9 @@ class Backend(implicit p: Parameters) extends SSModule {
   
   val commitCount = PopCount(rob.io.commit.map(i => i.valid && !i.is_walk))
   csrUnits.head.io.commitCount := commitCount
+  io.mmuCsr := csrUnits.head.io.mmuCsr
+  io.sfence := false.B
+  io.fencei := false.B
   
   // 连接执行单元到 ROB（用于标记指令完成）
 
@@ -513,6 +539,35 @@ class Backend(implicit p: Parameters) extends SSModule {
   // ========== 11. 控制信号连接 ==========
   // flush 信号
   rename.io.flush := backendRedirect.valid
+
+  io.toFrontend.holdFetch := fenceActive
+  io.toFrontend.fencei := false.B
+
+  when (!fenceActive && rob.io.fenceReq.valid) {
+    fenceActive := true.B
+    fenceReqReg := rob.io.fenceReq.bits
+  }
+
+  when (fenceActive) {
+    lsuModule.io.flushSb := true.B
+    when (fenceReqReg.isSfence && lsuModule.io.sbEmpty) {
+      io.sfence := true.B
+      fenceDone := true.B
+    }
+    when (fenceReqReg.isFence && lsuModule.io.sbEmpty) {
+      fenceDone := true.B
+    }
+    when (fenceReqReg.isFenceI && lsuModule.io.sbEmpty && io.fromFrontend.frontendIdle) {
+      io.toFrontend.fencei := true.B
+      io.fencei := true.B
+      fenceDone := true.B
+    }
+  }
+
+  when (fenceDone) {
+    fenceActive := false.B
+    fenceReqReg := 0.U.asTypeOf(new FenceReq)
+  }
   dataPath.io.redirect := backendRedirect
   
   // ========== Task 9: 连接 LSU 的 flush 信号 ==========

@@ -11,7 +11,7 @@ import freechips.rocketchip.subsystem._
 import freechips.rocketchip.system.SimAXIMem
 import freechips.rocketchip.util.AsyncResetReg
 
-import superscalar.system.{ExampleSuperscalarSystem, SuperscalarBringupConfig}
+import superscalar.system.{ExampleSuperscalarSystem, SimPrintIO, SuperscalarBringupConfig}
 
 private class SuperscalarSocDifftestConfig extends Config(
   new Config((site, _, up) => {
@@ -25,6 +25,7 @@ private class SuperscalarSocDifftestConfig extends Config(
 class SuperscalarSocSim(implicit p: Parameters) extends Module with HasDiffTestInterfaces {
   override def cpuName: Option[String] = Some("SuperscalarSoC")
   private val dramResetVector = "h80000000".U(64.W)
+  val simPrint = IO(Output(new SimPrintIO)).suggestName("sim_print")
 
   val ldut = LazyModule(new ExampleSuperscalarSystem)
   val dut = Module(ldut.module)
@@ -53,6 +54,21 @@ class SuperscalarSocSim(implicit p: Parameters) extends Module with HasDiffTestI
   ldut.module.seip.foreach(_.foreach(_ := false.B))
   require(dut.reset_vector.nonEmpty, "SoC difftest wrapper expects external tile reset vectors")
   dut.reset_vector.foreach(_ := dramResetVector)
+
+  simPrint.valid := false.B
+  simPrint.ch := 0.U
+  ldut.simPrintUart.map(_.getWrappedValue).foreach { uart =>
+    simPrint.valid := uart.valid
+    simPrint.ch := uart.ch
+  }
+
+  override def connectTopIOs(difftest: DifftestTopIO): Seq[Data] = {
+    difftest.uart := DontCare
+    difftest.uart.out.valid := simPrint.valid
+    difftest.uart.out.ch := simPrint.ch
+    difftest.uart.in.valid := false.B
+    Seq.empty
+  }
 }
 
 object GenerateSocSimTop extends App {

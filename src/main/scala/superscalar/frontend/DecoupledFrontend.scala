@@ -84,14 +84,17 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
   icache.io.req <> ifu.io.toIcache
   icache.io.resp <> ifu.io.fromIcache
   icache.io.redirect := ftq.io.toIcache.redirect.valid
+  icache.io.fencei := io.fromBackend.fencei
 
-  
+  ifu.io.holdFetch := io.fromBackend.holdFetch
+  ifuBuffer.io.flush := io.fromBackend.redirect.valid || io.fromBackend.fencei
+  io.toBackend.frontendIdle := ifu.io.idle && ifuBuffer.io.empty && icache.io.idle
+
   // IFU 到 IFU Buffer
   ifu.io.toIBuffer <> ifuBuffer.io.in
   
   // ========== 连接 IFU Buffer ==========
-
-  ifuBuffer.io.out <> io.toBackend
+  io.toBackend.ibuf <> ifuBuffer.io.out.ibuf
   
   // ========== 调试输出 ==========
   
