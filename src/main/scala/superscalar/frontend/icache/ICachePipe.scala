@@ -39,20 +39,23 @@ class ICachePipeS2(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters
   val ae = Bool()
   val pf = Bool()
   val respData = UInt(wordBits.W)
-  val mshrIdx = UInt(mshrBits.W)
   val allocTag = UInt(tagBits.W)
   val allocReplWay = UInt(log2Ceil(numWays).W)
 }
 
 class ICachePipeIO(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) extends Bundle {
   val redirect = Input(Bool())
+  val fencei = Input(Bool())
   val tlb = new ITLBReq
 
   val req = Flipped(Decoupled(new ICacheFetchReq))
   val resp = Decoupled(new ICacheFetchResp(cacheConfig))
 
   val vbArray = Input(UInt((cacheConfig.numSets * cacheConfig.numWays).W))
-  val mshrs = Input(Vec(nMSHR, new ICacheMshrState(cacheConfig)))
+  val missProbePblock = Output(UInt((cacheConfig.tagBits + cacheConfig.indexBits).W))
+  val missProbeValid = Output(Bool())
+  val missProbeHit = Input(Bool())
+  val missAlloc = Decoupled(new ICacheMissAllocReq(cacheConfig))
   val missResp = Input(Valid(new ICacheMissResp(cacheConfig)))
 
   val readReq = Output(new ICachePipeReadReq(cacheConfig))
@@ -62,8 +65,6 @@ class ICachePipeIO(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters
   val allocClearValid = Output(Bool())
   val allocClearWay = Output(UInt(log2Ceil(cacheConfig.numWays).W))
   val allocClearSet = Output(UInt(cacheConfig.indexBits.W))
-
-  val mshrWrite = Output(new ICacheMshrWrite(cacheConfig, nMSHR))
 }
 
 class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) extends SSModule {
@@ -83,14 +84,10 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   val s1_valid,s2_valid = WireInit(false.B)
   val s2 = RegInit(0.U.asTypeOf(new ICachePipeS2(cacheConfig, nMSHR)))
 
-  private def selectMshr(mask: Vec[Bool]): UInt = {
-    if (nMSHR == 1) 0.U(cacheConfig.mshrBits.W) else PriorityEncoder(mask)
-  }
-
   // ========== Stage 0: request arbitration and TLB / SRAM lookup ==========
-  s0_flush := io.redirect
-  s1_flush := io.redirect
-  s2_flush := io.redirect 
+  s0_flush := io.redirect || io.fencei
+  s1_flush := io.redirect || io.fencei
+  s2_flush := io.redirect || io.fencei 
 
   val s0_valid = io.req.valid
   val s0_req = io.req.bits
@@ -126,9 +123,13 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   io.allocClearValid := false.B
   io.allocClearWay := 0.U
   io.allocClearSet := 0.U
-  io.mshrWrite.valid := false.B
-  io.mshrWrite.idx := 0.U
-  io.mshrWrite.entry := 0.U.asTypeOf(new ICacheMshrState(cacheConfig))
+  io.missProbePblock := 0.U
+  io.missProbeValid := false.B
+  io.missAlloc.valid := false.B
+  io.missAlloc.bits.paddr := s2.paddr
+  io.missAlloc.bits.setIdx := s2.setIdx
+  io.missAlloc.bits.tag := s2.allocTag
+  io.missAlloc.bits.replWay := s2.allocReplWay
 
   // ========== Stage 1: tag compare and miss classification ==========
   s1_valid := generatePipeControl(s0_fire,s1_fire,s1_flush)
@@ -162,8 +163,9 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   val s1_cacheData = Mux(s1_cacheHit, Mux1H(s1_hitVec, s1_dataWays), 0.U)
 
 
-  val s1_sameBlockMshr = VecInit((0 until nMSHR).map(i => io.mshrs(i).valid && io.mshrs(i).pblock === s1_pblock))
-  val s1_hasSameBlockMshr = s1_sameBlockMshr.asUInt.orR
+  io.missProbePblock := s1_pblock
+  io.missProbeValid := s1_valid && !s1_tlbresp.miss && !s1_ae && !s1_pf
+  val s1_hasSameBlockMshr = io.missProbeHit
   val s1_missRespHit = io.missResp.valid && io.missResp.bits.pblock === s1_pblock
   val s1_replWay = if (isDM) 0.U else LFSR(16)(log2Ceil(numWays) - 1, 0)
 
@@ -177,7 +179,6 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   s1_resp.ae := s1_ae
   s1_resp.pf := s1_pf
   s1_resp.respData := 0.U
-  s1_resp.mshrIdx := 0.U
   s1_resp.allocTag := s1_reqTag
   s1_resp.allocReplWay := s1_replWay
 
@@ -208,22 +209,6 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
 
   s1ToS2 := s1_resp
 
-  def makeMissEntry(paddr: UInt, setIdx: UInt, tag: UInt, replWay: UInt): ICacheMshrState = {
-    // New miss entries start empty and accumulate refill data beat by beat.
-    val entry = WireDefault(0.U.asTypeOf(new ICacheMshrState(cacheConfig)))
-    entry.valid := true.B
-    entry.issued := false.B
-    entry.pblock := ICacheUtils.blockAddr(cacheConfig, paddr)
-    entry.setIdx := setIdx
-    entry.tag := tag
-    entry.replWay := replWay
-    entry.beatCount := 0.U
-    for (beat <- 0 until refillCycles) {
-      entry.data(beat) := 0.U
-    }
-    entry
-  }
-
   // ========== Stage 2: wait/resp state ==========
 
   s2_valid := generatePipeControl(s1_fire, s2_fire, s2_flush)
@@ -240,26 +225,19 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
 
   s2_fire := s2_valid && s2_canAdvance
 
-  val s2_free_mshr_mask = VecInit((0 until nMSHR).map(i => !io.mshrs(i).valid))
-  val s2_has_free_mshr = s2_free_mshr_mask.asUInt.orR
-  val s2_free_mshr_idx = selectMshr(s2_free_mshr_mask)
   val s2_miss_resp_hit = io.missResp.valid && io.missResp.bits.pblock === ICacheUtils.blockAddr(cacheConfig, s2.paddr)
   val s2_MissRespData = io.missResp.bits.data(s2.rowIdx)
-  val s2_allocFire = s2_valid && s2.action === ICachePipeAction.waitSlot && s2.needAlloc && s2_has_free_mshr
+  io.missAlloc.valid := s2_valid && s2.action === ICachePipeAction.waitSlot && s2.needAlloc && !io.redirect && !io.fencei
+  val s2_allocFire = io.missAlloc.fire
 
   switch(s2.action) {
     is(ICachePipeAction.waitSlot) {
       // Misses wait here until an MSHR opens, then allocate and advance.
       when(s2_allocFire) {
-        io.mshrWrite.valid := true.B
-        io.mshrWrite.idx := s2_free_mshr_idx
-        io.mshrWrite.entry := makeMissEntry(s2.paddr, s2.setIdx, s2.allocTag, s2.allocReplWay)
-
         io.allocClearValid := true.B
         io.allocClearWay := s2.allocReplWay
         io.allocClearSet := s2.setIdx
 
-        s2.mshrIdx := s2_free_mshr_idx
         s2.needAlloc := false.B
         s2.action := ICachePipeAction.waitFill
       }
@@ -274,7 +252,7 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
     }
   }
 
-  io.resp.valid := s2_valid && s2.action === ICachePipeAction.resp && !io.redirect
+  io.resp.valid := s2_valid && s2.action === ICachePipeAction.resp && !io.redirect && !io.fencei
   io.resp.bits.ftqPtr := s2.req.ftqPtr
   io.resp.bits.epoch := s2.req.epoch
   io.resp.bits.startPC := s2.req.startPC
@@ -286,7 +264,7 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   io.resp.bits.pf := s2.pf
 
 
-  when(io.redirect) {
+  when(io.redirect || io.fencei) {
     // Redirect only flushes the frontend demand state.
     // Existing backend refills keep running and may still populate the cache.
     s1_wait_itlb := false.B

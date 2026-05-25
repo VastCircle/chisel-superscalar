@@ -13,6 +13,7 @@ class Uncache(nLoadPipes: Int)(implicit p: Parameters) extends SSModule {
     val loadReq = Vec(nLoadPipes, Flipped(Decoupled(new UncacheWordReq)))
     val loadResp = Vec(nLoadPipes, Decoupled(new UncacheWordResp))
     val storeReq = Flipped(Decoupled(new UncacheWordReq))
+    val storeBusy = Output(Bool())
     val mem = new TLBundle(SSTileLink.uncacheBundleParams(1))
   })
 
@@ -34,6 +35,7 @@ class Uncache(nLoadPipes: Int)(implicit p: Parameters) extends SSModule {
   val chosenLoadId = WireDefault(0.U(log2Ceil(math.max(nLoadPipes, 1)).W))
 
   io.storeReq.ready := false.B
+  io.storeBusy := state =/= sIdle || io.storeReq.valid
 
   when (io.storeReq.valid) {
     chosenReq := io.storeReq.bits

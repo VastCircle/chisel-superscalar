@@ -37,8 +37,6 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   val dataBanks = Seq.fill(numBanks)(SyncReadMem(numSets, Vec(numWays, Vec(rowsPerBank, UInt(wordBits.W)))))
   val vbArray = RegInit(0.U((numSets * numWays).W))
 
-  val mshrFile = Module(new ICacheMSHRFile(cacheConfig, nMSHR))
-
   // Main pipe owns the single active demand request.
   // It does TLB lookup, hit/miss classification, and decides whether to
   // respond directly or allocate/wait for a miss backend entry.
@@ -46,8 +44,8 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   pipe.io.req <> io.req
   pipe.io.resp <> io.resp
   pipe.io.redirect := io.redirect
+  pipe.io.fencei := io.fencei
   pipe.io.vbArray := vbArray
-  pipe.io.mshrs := mshrFile.io.mshrs
   io.tlb.req <> pipe.io.tlb.req
   pipe.io.tlb.resp := io.tlb.resp
 
@@ -76,12 +74,13 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   // It issues TileLink Get, collects the whole line, updates arrays, then
   // sends a full-line response back to the pipe.
   val miss = Module(new ICacheMissUnit(cacheConfig, nMSHR))
-  miss.io.mshrs := mshrFile.io.mshrs
+  miss.io.fencei := io.fencei
+  miss.io.probePblock := pipe.io.missProbePblock
+  miss.io.probeValid := pipe.io.missProbeValid
+  pipe.io.missProbeHit := miss.io.probeHit
+  miss.io.allocReq <> pipe.io.missAlloc
   pipe.io.missResp := miss.io.fetchResp
   io.mem <> miss.io.mem
-
-  mshrFile.io.mainWrite := pipe.io.mshrWrite
-  mshrFile.io.missWrite := miss.io.mshrWrite
 
   when(miss.io.dataWrite.valid) {
     for (bankIdx <- 0 until numBanks) {
@@ -116,7 +115,7 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   vbArray := Mux(io.fencei, 0.U, vbAfterRefill)
 
   io.perf.acquire := miss.io.mem.a.fire
-  io.idle := !pipe.io.req.valid && !pipe.io.resp.valid && !mshrFile.io.mshrs.map(_.valid).reduce(_ || _)
+  io.idle := !pipe.io.req.valid && !pipe.io.resp.valid && !miss.io.busy
 }
 
 class ICacheWrapper(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters) extends SSModule {

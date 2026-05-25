@@ -8,6 +8,7 @@ import superscalar.common._
 
 import superscalar.frontend._
 import superscalar.backend.BackendBundles.CommitSignal
+import superscalar.mmu.SfenceReq
 import utility._
 import superscalar.backend.rob.RobPtr
 import superscalar.lsu.lqPtr
@@ -60,6 +61,7 @@ class FenceReq(implicit p: Parameters) extends SSBundle {
   val isFence = Bool()
   val isFenceI = Bool()
   val isSfence = Bool()
+  val sfence = new SfenceReq
 }
 
 
@@ -76,7 +78,6 @@ class FTQtoBackendIO(implicit p: Parameters) extends SSBundle {
   val ibuf = Vec(ssParams.decodeWidth, Decoupled(new IBufEntry))
   val frontendIdle = Bool()
 }
-
 
 
 

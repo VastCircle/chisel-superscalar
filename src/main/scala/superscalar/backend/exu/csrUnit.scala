@@ -12,7 +12,7 @@ import freechips.rocketchip.rocket.{CSR => RocketCSR}
 import freechips.rocketchip.rocket._
 import freechips.rocketchip.rocket.Instructions._
 import superscalar.backend.decode.ImmGen
-import superscalar.mmu.MmuCsrContext
+import superscalar.mmu.{MmuConstants, MmuCsrContext}
 
 /**
  * CsrExuIO - CSR 执行单元接口
@@ -67,6 +67,7 @@ class CsrUnit(implicit p: Parameters) extends SSModule {
   val valid = io.req.valid
   val uop   = io.req.bits.uop
   val rs1   = io.req.bits.prs1_data
+  val rs2   = io.req.bits.prs2_data
   val inst  = uop.inst
 
   // 指令字段
@@ -77,9 +78,16 @@ class CsrUnit(implicit p: Parameters) extends SSModule {
 
   // 源操作数：rs1 或 zimm（zimm 自动零扩展）
   val src     = Mux(uop.op2_sel === OP2_IMMC, zimm, rs1)
+  val isCsrRW  = uop.csr_cmd === CSR.W
+  val isCsrRS  = uop.csr_cmd === CSR.S
+  val isCsrRC  = uop.csr_cmd === CSR.C
+  val isCsrRead = uop.csr_cmd === CSR.R
+  val isCsrOp  = isCsrRW || isCsrRS || isCsrRC
+  val isCsrInst = isCsrOp || isCsrRead
+  val csrWillWrite = isCsrRW || ((isCsrRS || isCsrRC) && src =/= 0.U)
 
   // CSRFile 下沉到 CsrUnit 内部，由 ROB 在提交点驱动异常/返回更新。
-  csrFile.io.read(0).addr := csrAddr
+  csrFile.io.read(0).addr := Mux(isCsrInst, csrAddr, 0.U)
   csrFile.io.read(1).addr := 0.U
   csrFile.io.trap         := io.trap
   csrFile.io.trapReturn   := io.trapReturn
@@ -95,23 +103,17 @@ class CsrUnit(implicit p: Parameters) extends SSModule {
   val privMode = csrFile.io.privMode
   val csrOld   = csrFile.io.read(0).data
 
-  val isCsrRW  = uop.csr_cmd === CSR.W
-  val isCsrRS  = uop.csr_cmd === CSR.S
-  val isCsrRC  = uop.csr_cmd === CSR.C
-  val isCsrRead = uop.csr_cmd === CSR.R
-  val isCsrOp  = isCsrRW || isCsrRS || isCsrRC
-  val isCsrInst = isCsrOp || isCsrRead
-  val csrWillWrite = isCsrRW || ((isCsrRS || isCsrRC) && src =/= 0.U)
-
   val isEcall = inst === ECALL
   val isEbreak = inst === EBREAK
   val isSret = inst === SRET
   val isMret = inst === MRET
   val isDret = inst === DRET
   val isWfi = inst === WFI
+  val isFence = inst === FENCE
+  val isFenceI = inst === FENCE_I
   val isSfenceVma = inst === SFENCE_VMA
   val isTrapReturn = isSret || isMret
-  val isSystemInsn = uop.csr_cmd === CSR.I || isSfenceVma
+  val isSystemInsn = uop.csr_cmd === CSR.I || isSfenceVma || isFence || isFenceI
 
   val csrImplemented = CSRAddr.isImplemented(csrAddr(11, 0))
 
@@ -152,7 +154,7 @@ class CsrUnit(implicit p: Parameters) extends SSModule {
     isEbreak ||
     systemIllegal
   )
-  val commitsWithoutCsrAccess = valid && (isTrapReturn || isWfi || isSfenceVma)
+  val commitsWithoutCsrAccess = valid && (isTrapReturn || isWfi || isSfenceVma || isFence || isFenceI)
   val responds = valid && (isCsrInst || isSystemInsn || uop.exception)
 
   // 计算写回 CSR 的新值
@@ -177,7 +179,7 @@ class CsrUnit(implicit p: Parameters) extends SSModule {
 
   io.writeBack.valid            := responds || commitsWithoutCsrAccess
   io.writeBack.bits.uop         := uop
-  io.writeBack.bits.data        := csrOld
+  io.writeBack.bits.data        := Mux(isCsrInst, csrOld, 0.U)
   io.writeBack.bits.robPtr      := uop.rob_ptr
   io.writeBack.bits.pdest       := uop.pdst
   io.writeBack.bits.exception   := raisesException
@@ -187,6 +189,11 @@ class CsrUnit(implicit p: Parameters) extends SSModule {
   io.writeBack.bits.redirect    := 0.U.asTypeOf(io.writeBack.bits.redirect)
   io.writeBack.bits.rfWen       := !raisesException && isCsrInst && uop.dst_rtype =/= RT_X
   io.writeBack.bits.debug_pc    := uop.pc
+  io.writeBack.bits.sfence.valid := valid && isSfenceVma && !raisesException
+  io.writeBack.bits.sfence.bits.addr := rs1
+  io.writeBack.bits.sfence.bits.asid := rs2(MmuConstants.asidBits - 1, 0)
+  io.writeBack.bits.sfence.bits.rs1Zero := uop.lrs1 === 0.U
+  io.writeBack.bits.sfence.bits.rs2Zero := uop.lrs2 === 0.U
 
   // 单周期执行：总是 ready（可以以后根据 CSRFile 写口 back‑pressure 再细化）
   io.req.ready := true.B

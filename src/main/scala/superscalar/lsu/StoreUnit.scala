@@ -209,6 +209,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   io.writeBack.bits.exceptionVec := s3_exception_cause(15, 0)
   io.writeBack.bits.memAddr := s3_req.addr
   io.writeBack.bits.isMMIO := s3_mmio
+  io.writeBack.bits.sfence := 0.U.asTypeOf(io.writeBack.bits.sfence)
 
 
   s3_fire := s3_valid && io.writeBack.ready && !s3_flush

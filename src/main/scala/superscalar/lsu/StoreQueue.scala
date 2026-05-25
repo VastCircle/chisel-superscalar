@@ -80,6 +80,7 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
   // 输出分配响应
   io.allocateResp.stq_num := numFree
   io.allocateResp.stq_idx := allocPtr
+  io.empty := !entries.map(_.valid).reduce(_ || _)
 
   dontTouch(io.allocateResp)
   

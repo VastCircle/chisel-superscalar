@@ -18,6 +18,7 @@ object MmuConstants extends HasSuperScalarCoreParameter {
   val vpnLevels = 3
   val vpnLevelBits = vpnBits / vpnLevels
   val ppnBits = PAddrBits - pageOffsetBits
+  val asidBits = 16
   val satpModeBits = 4
   val satpModeBare = 0.U(satpModeBits.W)
   val satpModeSv39 = 8.U(satpModeBits.W)
@@ -31,8 +32,16 @@ class MmuCsrContext(implicit p: Parameters) extends SSBundle {
   val pmpaddr = Vec(4, UInt(ssParams.xlen.W))
 }
 
+class SfenceReq(implicit p: Parameters) extends SSBundle {
+  val addr = UInt(ssParams.vaddrBitsExtended.W)
+  val asid = UInt(MmuConstants.asidBits.W)
+  val rs1Zero = Bool()
+  val rs2Zero = Bool()
+}
+
 class TranslationReq(implicit p: Parameters) extends SSBundle {
   val vaddr = UInt(ssParams.vaddrBitsExtended.W)
+  val asid = UInt(MmuConstants.asidBits.W)
   val cmd = UInt(freechips.rocketchip.rocket.M_SZ.W)
   val access = UInt(MmuAccessType.width.W)
   val isPaddr = Bool()
@@ -70,6 +79,7 @@ class TLBMissReq(implicit p: Parameters) extends SSBundle {
 class TLBRefill(implicit p: Parameters) extends SSBundle {
   val vpn = UInt(MmuConstants.vpnBits.W)
   val ppn = UInt(MmuConstants.ppnBits.W)
+  val asid = UInt(MmuConstants.asidBits.W)
   val level = UInt(2.W)
   val r = Bool()
   val w = Bool()

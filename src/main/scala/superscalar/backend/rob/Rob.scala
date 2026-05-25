@@ -23,6 +23,7 @@ import superscalar.lsu.lqPtr
 import superscalar.lsu.stqPtr
 import freechips.rocketchip.rocket.Instructions.SFENCE_VMA
 import freechips.rocketchip.rocket.Instructions.{FENCE, FENCE_I}
+import superscalar.mmu.SfenceReq
 
 
 // TODO: 目前rob 用 reg来实现
@@ -61,6 +62,7 @@ class RobEntry(implicit p: Parameters) extends SSBundle {
   val uses_stq         = Bool()
   val is_unique = Bool()
   val flush_on_commit = Bool()
+  val sfence = Valid(new SfenceReq)
 
 
   val ftq_ptr = new FtqPtr  // 通过ftq表项和 offset 就可以直接寻址pc
@@ -304,6 +306,8 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
         robMem(idx.value).uses_stq := uop.uses_stq
         robMem(idx.value).is_unique := uop.is_unique
         robMem(idx.value).flush_on_commit := uop.flush_on_commit
+        robMem(idx.value).sfence.valid := false.B
+        robMem(idx.value).sfence.bits := 0.U.asTypeOf(new SfenceReq)
 
         robMem(idx.value).is_br := uop.allocate_snapshot  // 简单判断是否是分支指令，后续可以根据具体的 br_type 进行更细粒度的分类
 
@@ -330,6 +334,9 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
           robMem(idx).exceptionVec := wb.bits.exceptionVec
           robMem(idx).trapValue := wb.bits.memAddr
           // exceptionPC is already set during dispatch
+        }
+        when (wb.bits.sfence.valid) {
+          robMem(idx).sfence := wb.bits.sfence
         }
         robMem(idx).isMMIO := wb.bits.isMMIO
           // 如果是分支指令且预测失败 (假设 ExuOutput 有 redirect 标志)
@@ -368,6 +375,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
       io.fenceReq.bits.isFence := headFence
       io.fenceReq.bits.isFenceI := headFenceI
       io.fenceReq.bits.isSfence := headSfence
+      io.fenceReq.bits.sfence := headEntry.sfence.bits
 
       io.localRedirect.valid := localRedirectValid
       io.localRedirect.bits.ftqPtr := headEntry.ftq_ptr

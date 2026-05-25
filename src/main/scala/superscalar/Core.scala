@@ -74,7 +74,7 @@ class Core(implicit p: Parameters) extends SSModule {
 
   backend.io.tlb <> mmu.io.dtlb
   mmu.io.csr := backend.io.mmuCsr
-  mmu.io.sfence := backend.io.sfence
+  mmu.io.sfence <> backend.io.sfence
   backend.io.ptw.req.valid := mmu.io.ptw.req.valid
   backend.io.ptw.req.bits := mmu.io.ptw.req.bits
   mmu.io.ptw.req.ready := backend.io.ptw.req.ready

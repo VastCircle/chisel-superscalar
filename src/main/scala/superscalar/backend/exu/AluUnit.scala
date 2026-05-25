@@ -83,6 +83,7 @@ class AluUnit(implicit p: Parameters) extends SSModule
   io.writeBack.bits.exceptionVec := 0.U
   io.writeBack.bits.memAddr := 0.U
   io.writeBack.bits.isMMIO := false.B
+  io.writeBack.bits.sfence := 0.U.asTypeOf(io.writeBack.bits.sfence)
  
 
 

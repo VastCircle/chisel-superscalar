@@ -201,4 +201,5 @@ class MguUnit(implicit p: Parameters) extends SSModule
   io.writeBack.bits.memAddr := 0.U
   io.writeBack.bits.isMMIO := false.B
   io.writeBack.bits.debug_pc := final_wb_uop.pc
+  io.writeBack.bits.sfence := 0.U.asTypeOf(io.writeBack.bits.sfence)
 }

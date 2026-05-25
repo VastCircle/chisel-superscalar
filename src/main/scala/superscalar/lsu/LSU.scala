@@ -132,6 +132,7 @@ class LSU(implicit p: Parameters) extends SSModule {
 
   io.todispatch.ldq_idx := loadQueue.io.allocateResp.ldq_idx
   io.todispatch.stq_idx := storeQueue.io.allocateResp.stq_idx
+  io.storeDrainEmpty := storeQueue.io.empty && sbuffer.io.empty && !uncache.io.storeBusy
 
   
   // ========== LoadQueue 连接 ==========

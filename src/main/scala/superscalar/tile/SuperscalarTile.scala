@@ -13,7 +13,7 @@ import freechips.rocketchip.prci.ClockCrossingType
 import freechips.rocketchip.resources.{Description, Resource, ResourceAddress, ResourceAnchors, ResourceBinding, ResourceBindings, SimpleDevice}
 import freechips.rocketchip.subsystem.HierarchicalElementCrossingParamsLike
 import freechips.rocketchip.tile.{BaseTile, BaseTileModuleImp, LookupByHartIdImpl, SinksExternalInterrupts, SourcesExternalNotifications}
-import freechips.rocketchip.tilelink.{TLIdentityNode, TLMasterParameters, TLMasterPortParameters}
+import freechips.rocketchip.tilelink.{TLIdentityNode, TLMasterParameters, TLMasterPortParameters, TLMasterToSlaveTransferSizes}
 
 import superscalar.common.SSCoreParamsKey
 
@@ -53,10 +53,13 @@ class SuperscalarTile private (
   val masterNode = visibilityNode
 
   val imemBridge = LazyModule(new TLMasterBundleBridge(TLMasterPortParameters.v1(
-    clients = Seq(TLMasterParameters.v1(
+    clients = Seq(TLMasterParameters.v2(
       name = s"${superscalarParams.uniqueName}-imem",
-      sourceId = IdRange(0, 1),
-      requestFifo = true
+      sourceId = IdRange(0, superscalarParams.core.ss.icacheMSHRs),
+      requestFifo = true,
+      emits = TLMasterToSlaveTransferSizes(
+        get = TransferSizes(1, SSTileLink.maxTransferBytes)
+      )
     ))
   )))
 
@@ -70,10 +73,14 @@ class SuperscalarTile private (
   )))
 
   val uncacheBridge = LazyModule(new TLMasterBundleBridge(TLMasterPortParameters.v1(
-    clients = Seq(TLMasterParameters.v1(
+    clients = Seq(TLMasterParameters.v2(
       name = s"${superscalarParams.uniqueName}-uncache",
       sourceId = IdRange(0, 1),
-      requestFifo = true
+      requestFifo = true,
+      emits = TLMasterToSlaveTransferSizes(
+        get = TransferSizes(1, SSTileLink.beatBytes),
+        putPartial = TransferSizes(1, SSTileLink.beatBytes)
+      )
     )),
     minLatency = 1
   )))

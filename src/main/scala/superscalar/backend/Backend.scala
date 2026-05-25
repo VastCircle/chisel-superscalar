@@ -22,7 +22,7 @@ import superscalar.{FTQtoBackendIO, BackendtoFrontendIO}
 import superscalar.backend
 import superscalar.RedirectBundle
 import superscalar.FenceReq
-import superscalar.mmu.{MmuCsrContext, PTWMemResp, TLBWakeup}
+import superscalar.mmu.{MmuCsrContext, PTWMemResp, SfenceReq, TLBWakeup}
 
 /**
  * Backend - 后端顶层模块
@@ -57,7 +57,7 @@ class Backend(implicit p: Parameters) extends SSModule {
     val uncacheMem = new TLBundle(SSTileLink.uncacheBundleParams(1))
     val hartId = Input(UInt(ssParams.xlen.W))
     val mmuCsr = Output(new MmuCsrContext)
-    val sfence = Output(Bool())
+    val sfence = Output(Valid(new SfenceReq))
     val fencei = Output(Bool())
     val ptw = new Bundle {
       val req = Flipped(Decoupled(new DCacheReadReq))
@@ -149,7 +149,6 @@ class Backend(implicit p: Parameters) extends SSModule {
   lsuModule.io.tlbWakeup := io.tlbWakeup
 
   lsuModule.io.redirect <> RegNext(backendRedirect, 0.U.asTypeOf(backendRedirect))
-  lsuModule.io.flushSb := false.B
   lsuModule.io.maintenance.req.valid := false.B
   lsuModule.io.maintenance.req.bits.cleanInvalidate := false.B
 
@@ -465,7 +464,8 @@ class Backend(implicit p: Parameters) extends SSModule {
   val commitCount = PopCount(rob.io.commit.map(i => i.valid && !i.is_walk))
   csrUnits.head.io.commitCount := commitCount
   io.mmuCsr := csrUnits.head.io.mmuCsr
-  io.sfence := false.B
+  io.sfence.valid := false.B
+  io.sfence.bits := 0.U.asTypeOf(new SfenceReq)
   io.fencei := false.B
   
   // 连接执行单元到 ROB（用于标记指令完成）
@@ -543,21 +543,25 @@ class Backend(implicit p: Parameters) extends SSModule {
   io.toFrontend.holdFetch := fenceActive
   io.toFrontend.fencei := false.B
 
+  // Fence-like ops must actively drain the store buffer; otherwise a quiet
+  // sbuffer can stay non-empty forever and block storeDrainEmpty.
+  lsuModule.io.flushSb := fenceActive && (fenceReqReg.isFence || fenceReqReg.isFenceI || fenceReqReg.isSfence)
+
   when (!fenceActive && rob.io.fenceReq.valid) {
     fenceActive := true.B
     fenceReqReg := rob.io.fenceReq.bits
   }
 
   when (fenceActive) {
-    lsuModule.io.flushSb := true.B
-    when (fenceReqReg.isSfence && lsuModule.io.sbEmpty) {
-      io.sfence := true.B
+    when (fenceReqReg.isSfence && lsuModule.io.storeDrainEmpty) {
+      io.sfence.valid := true.B
+      io.sfence.bits := fenceReqReg.sfence
       fenceDone := true.B
     }
-    when (fenceReqReg.isFence && lsuModule.io.sbEmpty) {
+    when (fenceReqReg.isFence && lsuModule.io.storeDrainEmpty) {
       fenceDone := true.B
     }
-    when (fenceReqReg.isFenceI && lsuModule.io.sbEmpty && io.fromFrontend.frontendIdle) {
+    when (fenceReqReg.isFenceI && lsuModule.io.storeDrainEmpty) {
       io.toFrontend.fencei := true.B
       io.fencei := true.B
       fenceDone := true.B

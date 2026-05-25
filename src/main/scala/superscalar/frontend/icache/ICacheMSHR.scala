@@ -12,6 +12,7 @@ class ICacheMshrState(cacheConfig: ICacheConfig)(implicit p: Parameters) extends
   // Frontend waiters are not stored here anymore; the main pipe is blocking.
   val valid = Bool()
   val issued = Bool()
+  val cancelled = Bool()
   val pblock = UInt((PAddrBits - offsetBits).W)
   val setIdx = UInt(indexBits.W)
   val tag = UInt(tagBits.W)
@@ -21,9 +22,7 @@ class ICacheMshrState(cacheConfig: ICacheConfig)(implicit p: Parameters) extends
 }
 
 class ICacheMSHRFileIO(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) extends Bundle {
-  val mainWrite = Input(new ICacheMshrWrite(cacheConfig, nMSHR))
-  val missWrite = Input(new ICacheMshrWrite(cacheConfig, nMSHR))
-
+  val next = Input(Vec(nMSHR, new ICacheMshrState(cacheConfig)))
   val mshrs = Output(Vec(nMSHR, new ICacheMshrState(cacheConfig)))
 }
 
@@ -31,19 +30,6 @@ class ICacheMSHRFile(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Paramete
   val io = IO(new ICacheMSHRFileIO(cacheConfig, nMSHR))
 
   val mshrs = RegInit(VecInit(Seq.fill(nMSHR)(0.U.asTypeOf(new ICacheMshrState(cacheConfig)))))
-  val nextMshrs = WireDefault(mshrs)
-
-  // `mainWrite` comes from the demand pipe (allocate/wait-slot transition),
-  // `missWrite` comes from the refill engine (issue/Get response/update/free).
-  // If both write in one cycle, miss-side update wins.
-  when(io.mainWrite.valid) {
-    nextMshrs(io.mainWrite.idx) := io.mainWrite.entry
-  }
-
-  when(io.missWrite.valid) {
-    nextMshrs(io.missWrite.idx) := io.missWrite.entry
-  }
-
-  mshrs := nextMshrs
+  mshrs := io.next
   io.mshrs := mshrs
 }

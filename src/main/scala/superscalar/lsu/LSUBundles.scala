@@ -466,6 +466,7 @@ class StoreQueueIO(implicit p: Parameters) extends SSBundle {
   // Multi-entry allocation (from Dispatch via LSU)
   val allocate = Vec(ssParams.dispatchWidth,Flipped(Valid(new MicroOp)))
   val allocateResp = Output(new StoreQueueAllocateResp)
+  val empty = Output(Bool())
   
   // Update interfaces (from StoreUnit) - support multiple updates per cycle with backpressure
   val update_addr = Vec(backendParams.numLsuExu, Flipped(Decoupled(new StoreQueueAddrUpdateReq)))
@@ -532,6 +533,7 @@ class LSUIO(implicit p: Parameters) extends SSBundle {
 
   val dmem = new TLBundle(SSTileLink.dmemBundleParams(ssParams.idBits))
   val uncacheMem = new TLBundle(SSTileLink.uncacheBundleParams(1))
+  val storeDrainEmpty = Output(Bool())
 
   // 来自 DCache/MissQueue 的状态信息（例如 MSHR ready），用于 LSU 内部控制
   val fromMissQueue = Output(new FromMissQueueIO)

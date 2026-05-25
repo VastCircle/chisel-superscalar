@@ -89,11 +89,14 @@ class PTW(implicit p: Parameters) extends SSModule {
     respReg.bits := 0.U.asTypeOf(new PTWResp)
   }
 
+  private def satpAsid(): UInt = satpReg(59, 44)
+
   private def finishFault(cause: UInt): Unit = {
     respReg.valid := true.B
     respReg.bits.targetIsInst := reqReg.targetIsInst
     respReg.bits.refill.vpn := reqReg.vaddr(38, 12)
     respReg.bits.refill.ppn := 0.U
+    respReg.bits.refill.asid := satpAsid()
     respReg.bits.refill.level := 0.U
     respReg.bits.refill.r := false.B
     respReg.bits.refill.w := false.B
@@ -112,6 +115,7 @@ class PTW(implicit p: Parameters) extends SSModule {
     respReg.bits.targetIsInst := reqReg.targetIsInst
     respReg.bits.refill.vpn := reqReg.vaddr(38, 12)
     respReg.bits.refill.ppn := pte(10 + ppnBits - 1, 10)
+    respReg.bits.refill.asid := satpAsid()
     respReg.bits.refill.level := levelReg
     respReg.bits.refill.r := pte(1)
     respReg.bits.refill.w := pte(2)

@@ -11,6 +11,13 @@ class ICacheMshrWrite(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Paramet
   val entry = new ICacheMshrState(cacheConfig)
 }
 
+class ICacheMissAllocReq(cacheConfig: ICacheConfig)(implicit p: Parameters) extends SSBundle {
+  val paddr = UInt(PAddrBits.W)
+  val setIdx = UInt(cacheConfig.indexBits.W)
+  val tag = UInt(cacheConfig.tagBits.W)
+  val replWay = UInt(log2Ceil(cacheConfig.numWays).W)
+}
+
 class ICachePipeReadReq(cacheConfig: ICacheConfig)(implicit p: Parameters) extends SSBundle {
   val valid = Bool()
   val setIdx = UInt(cacheConfig.indexBits.W)

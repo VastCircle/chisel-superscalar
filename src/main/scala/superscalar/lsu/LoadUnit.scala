@@ -352,6 +352,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.writeBack.bits.exceptionVec := s3_exception_cause(15, 0)
   io.writeBack.bits.memAddr := s3_req.addr
   io.writeBack.bits.isMMIO := s3_mmio
+  io.writeBack.bits.sfence := 0.U.asTypeOf(io.writeBack.bits.sfence)
 
   
   // 更新 LoadQueue（使用Decoupled握手）

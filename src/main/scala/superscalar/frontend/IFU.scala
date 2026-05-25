@@ -51,6 +51,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
     val toIBuffer = Decoupled(new toIBufferBundle)
     val debug = Output(new IFuDebugBundle)
     val holdFetch = Input(Bool())
+    val fencei = Input(Bool())
     val idle = Output(Bool())
   })
 
@@ -69,28 +70,28 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   def fetchAlign(addr: UInt): UInt = addrAlign(addr, ssParams.fetchBytes)
 
   val currentEpoch = RegInit(0.U(8.W))
-  when (io.fromFtq.redirect.valid) {
+  when (io.fromFtq.redirect.valid || io.fencei) {
     currentEpoch := currentEpoch + 1.U
   }
 
   val f0_fire = io.toIcache.fire
   val f1_fire = f0_fire
 
-  io.toIcache.valid := io.fromFtq.req.valid && !io.fromFtq.redirect.valid && !io.holdFetch
+  io.toIcache.valid := io.fromFtq.req.valid && !io.fromFtq.redirect.valid && !io.holdFetch && !io.fencei
   io.toIcache.bits.ftqPtr := io.fromFtq.ftqPtr
   io.toIcache.bits.epoch := currentEpoch
   io.toIcache.bits.startPC := io.fromFtq.req.bits.startPC
   io.toIcache.bits.fallThroughPC := io.fromFtq.req.bits.fallThroughPC
   io.toIcache.bits.fetchMask := io.fromFtq.req.bits.fetchMask
   io.toIcache.bits.cfi_idx := io.fromFtq.req.bits.cfi_idx
-  io.fromFtq.req.ready := io.toIcache.ready && !io.fromFtq.redirect.valid && !io.holdFetch
+  io.fromFtq.req.ready := io.toIcache.ready && !io.fromFtq.redirect.valid && !io.holdFetch && !io.fencei
 
   val respQueue = Module(new Queue(new ICacheFetchResp(ICacheConfig()), 4))
   respQueue.io.enq <> io.fromIcache
 
   val f2_valid = RegInit(false.B)
   val f2_resp = Reg(new ICacheFetchResp(ICacheConfig()))
-  val f2_flush = io.fromFtq.redirect.valid
+  val f2_flush = io.fromFtq.redirect.valid || io.fencei
 
   val respCurrent = respQueue.io.deq.bits.epoch === currentEpoch
   respQueue.io.deq.ready := (!f2_valid && respCurrent && !f2_flush) || !respCurrent || f2_flush
@@ -134,7 +135,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   f2_reqBundle.fetchMask := f2_resp.fetchMask
   f2_reqBundle.cfi_idx := f2_resp.cfi_idx
 
-  val f3_flush = io.fromFtq.redirect.valid
+  val f3_flush = io.fromFtq.redirect.valid || io.fencei
   val f3_fire = Wire(Bool())
   val f3_valid = generatePipeControl(f2_fire, f3_fire, f3_flush, f2_flush)
 

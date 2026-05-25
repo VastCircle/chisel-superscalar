@@ -8,6 +8,7 @@ import superscalar.frontend._
 import superscalar.RedirectBundle
 import superscalar.backend.rob.RobPtr
 import superscalar._
+import superscalar.mmu.SfenceReq
 import superscalar.lsu.lqPtr
 import superscalar.lsu.stqPtr
 /**
@@ -116,6 +117,7 @@ object BackendBundles {
     val memAddr = UInt(ssParams.vaddrBitsExtended.W)
 
     val isMMIO = Bool() 
+    val sfence = Valid(new SfenceReq)
 
 
   }

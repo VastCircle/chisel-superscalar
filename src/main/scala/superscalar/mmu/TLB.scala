@@ -13,7 +13,7 @@ class TLBIO(nPorts: Int)(implicit p: Parameters) extends SSBundle {
   val csr = Input(new MmuCsrContext)
   val refill = Flipped(Valid(new TLBRefill))
   val missReq = Output(Vec(nPorts, Valid(new TLBMissReq)))
-  val flush = Input(Bool())
+  val sfence = Input(Valid(new SfenceReq))
 }
 
 class TLB(nEntries: Int, nPorts: Int)(implicit p: Parameters) extends SSModule {
@@ -64,6 +64,8 @@ class TLB(nEntries: Int, nPorts: Int)(implicit p: Parameters) extends SSModule {
     )))
   }
 
+  private def entryAsidHit(entry: TLBRefill, asid: UInt): Bool = entry.g || entry.asid === asid
+
   private def composePaddr(entry: TLBRefill, vaddr: UInt): UInt = {
     val leaf4K = Cat(entry.ppn, vaddr(11, 0))
     val leaf2M = Cat(entry.ppn(MmuConstants.ppnBits - 1, 9), vaddr(20, 0))
@@ -100,8 +102,16 @@ class TLB(nEntries: Int, nPorts: Int)(implicit p: Parameters) extends SSModule {
     port.ready := true.B
   }
 
-  when (io.flush) {
-    entries.foreach(_.valid := false.B)
+  when (io.sfence.valid) {
+    val sfenceVpn = io.sfence.bits.addr(38, 12)
+    for (i <- 0 until nEntries) {
+      val entry = entries(i)
+      val vpnMatch = io.sfence.bits.rs1Zero || entryHit(entry.bits, sfenceVpn)
+      val asidMatch = io.sfence.bits.rs2Zero || (!entry.bits.g && entry.bits.asid === io.sfence.bits.asid)
+      when (entry.valid && vpnMatch && asidMatch) {
+        entry.valid := false.B
+      }
+    }
   } .elsewhen (io.refill.valid) {
     entries(replacePtr).valid := true.B
     entries(replacePtr).bits := io.refill.bits
@@ -120,9 +130,10 @@ class TLB(nEntries: Int, nPorts: Int)(implicit p: Parameters) extends SSModule {
     val reqValid = reqValidReg(i)
     val needTranslate = translationEnabled(req)
     val vpn = req.vaddr(38, 12)
-    val hits = VecInit(entries.map(entry => entry.valid && entryHit(entry.bits, vpn)))
+    val hits = VecInit(entries.map(entry => entry.valid && entryHit(entry.bits, vpn) && entryAsidHit(entry.bits, req.asid)))
     // PTW refill can satisfy the request before the new entry is visible in the array.
-    val refillHit = io.refill.valid && !io.flush && entryHit(io.refill.bits, vpn)
+    val refillHit = io.refill.valid && !io.sfence.valid && entryHit(io.refill.bits, vpn) &&
+      (io.refill.bits.g || io.refill.bits.asid === req.asid)
     val entryHitAny = hits.reduce(_ || _)
     val hit = entryHitAny || refillHit
     val hitEntry = WireDefault(0.U.asTypeOf(new TLBRefill))

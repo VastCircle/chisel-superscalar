@@ -12,7 +12,7 @@ class MMUIO(numLsuPorts: Int)(implicit p: Parameters) extends SSBundle {
   val itlb = Flipped(new ITLBReq)
   val dtlb = Vec(numLsuPorts, Flipped(new TLBReq))
   val csr = Input(new MmuCsrContext)
-  val sfence = Input(Bool())
+  val sfence = Input(Valid(new SfenceReq))
   val ptw = new Bundle {
     val req = Decoupled(new DCacheReadReq)
     val resp = Input(Valid(new PTWMemResp))
@@ -36,11 +36,12 @@ class MMU(
 
   itlb.io.csr := io.csr
   dtlb.io.csr := io.csr
-  itlb.io.flush := io.sfence
-  dtlb.io.flush := io.sfence
+  itlb.io.sfence := io.sfence
+  dtlb.io.sfence := io.sfence
 
   itlb.io.lookup(0).valid := io.itlb.req.valid
   itlb.io.lookup(0).bits.vaddr := io.itlb.req.bits.vaddr
+  itlb.io.lookup(0).bits.asid := io.csr.satp(59, 44)
   itlb.io.lookup(0).bits.cmd := 0.U
   itlb.io.lookup(0).bits.access := MmuAccessType.fetch
   itlb.io.lookup(0).bits.isPaddr := false.B
@@ -55,6 +56,7 @@ class MMU(
   for (i <- 0 until numLsuPorts) {
     dtlb.io.lookup(i).valid := io.dtlb(i).req.valid
     dtlb.io.lookup(i).bits.vaddr := io.dtlb(i).req.bits.vaddr
+    dtlb.io.lookup(i).bits.asid := io.csr.satp(59, 44)
     dtlb.io.lookup(i).bits.cmd := io.dtlb(i).req.bits.cmd
     dtlb.io.lookup(i).bits.access := cmdToAccess(io.dtlb(i).req.bits.cmd)
     dtlb.io.lookup(i).bits.isPaddr := io.dtlb(i).req.bits.is_paddr
@@ -81,7 +83,7 @@ class MMU(
   ptw.io.req.bits.access := Mux(useItlbMiss, itlb.io.missReq(0).bits.access, selectedDtlbReq.access)
   ptw.io.req.bits.targetIsInst := useItlbMiss
   ptw.io.csr := io.csr
-  ptw.io.flush := io.sfence
+  ptw.io.flush := io.sfence.valid
   io.ptw.req <> ptw.io.mem.req
   ptw.io.mem.resp := io.ptw.resp
   ptw.io.mem.replay := io.ptw.replay
