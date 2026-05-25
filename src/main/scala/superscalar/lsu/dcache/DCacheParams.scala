@@ -31,5 +31,16 @@ case class NonBlockingDCacheParams(
   val tagBits = 40 - untagBits                 // 标签位数（假设 40 位物理地址）
   val bankBytes = blockBytes / nBanks          // 每个 bank 的字节数（8字节）
   val bankOffsetBits = log2Ceil(bankBytes)     // bank 内偏移位数（3位）
-}
+  val pageOffsetBits = 12                      // 当前仅支持 4KB page
+  val aliasBits = (untagBits - pageOffsetBits).max(0)
 
+  def getIdx(addr: UInt): UInt = addr(untagBits - 1, offsetBits)
+
+  def getBankIdx(addr: UInt): UInt = addr(offsetBits - 1, bankOffsetBits)
+
+  def getAlias(vaddr: UInt): UInt =
+    if (aliasBits > 0) vaddr(untagBits - 1, pageOffsetBits) else 0.U(1.W)
+
+  def isAliasMatch(vaddr0: UInt, vaddr1: UInt): Bool =
+    if (aliasBits > 0) getAlias(vaddr0) === getAlias(vaddr1) else true.B
+}

@@ -55,6 +55,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     
     // 地址查询接口（用于外部匹配检查）
     val req_addr = Output(Valid(UInt(PAddrBits.W)))
+    val req_vaddr = Output(Valid(UInt(ssParams.vaddrBitsExtended.W)))
     
     // 内存接口
     val mem_acquire = Decoupled(new Bundle {
@@ -79,6 +80,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     // Refill 接口
     val refill_req = Decoupled(new Bundle {
       val paddr = UInt(PAddrBits.W)
+      val vaddr = UInt(ssParams.vaddrBitsExtended.W)
       val is_store = Bool()
       val store_id = UInt(log2Ceil(BackendParams().sbufferSize).W)
     })
@@ -163,6 +165,8 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   // 输出当前 Entry 的地址，供 MissQueue 进行匹配检查
   io.req_addr.valid := valid
   io.req_addr.bits := paddr
+  io.req_vaddr.valid := valid
+  io.req_vaddr.bits := vaddr
   
   // ========== 状态转移 ==========
   state := next_state
@@ -322,8 +326,9 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   
   io.refill_req.valid := valid && state === MissEntryState.s_send_refill_req
   io.refill_req.bits.paddr := paddr
-    io.refill_req.bits.is_store := is_primary_store || merged_store
-    io.refill_req.bits.store_id := store_id_reg
+  io.refill_req.bits.vaddr := vaddr
+  io.refill_req.bits.is_store := is_primary_store || merged_store
+  io.refill_req.bits.store_id := store_id_reg
   
   // ========== 数据前递 ==========
   for (i <- 0 until nLoadPipes) {

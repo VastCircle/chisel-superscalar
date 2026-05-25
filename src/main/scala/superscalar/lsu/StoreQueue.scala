@@ -360,6 +360,7 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
   // 构造 SBuffer enq 请求（仅当 headCanDrain 时有效）
   val sbufferEntry = WireInit(0.U.asTypeOf(new SBufferEnqReq))
   when (headCanDrain) {
+    sbufferEntry.vaddr := headEntry.vaddr.bits
     sbufferEntry.paddr := headEntry.paddr.bits
     sbufferEntry.data  := headEntry.data.bits
     sbufferEntry.mask  := headEntry.mask

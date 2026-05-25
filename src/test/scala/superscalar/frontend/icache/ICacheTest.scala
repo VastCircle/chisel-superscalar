@@ -82,6 +82,7 @@ class ICacheTest extends AnyFlatSpec with ChiselScalatestTester {
     pokeDefaultReq(dut)
     dut.io.resp.ready.poke(false.B)
     dut.io.redirect.poke(false.B)
+    dut.io.fencei.poke(false.B)
     dut.io.tlb.req.ready.poke(false.B)
     pokeDefaultTlbResp(dut)
     dut.io.mem.a.ready.poke(false.B)
@@ -93,6 +94,12 @@ class ICacheTest extends AnyFlatSpec with ChiselScalatestTester {
     dut.io.redirect.poke(true.B)
     dut.clock.step()
     dut.io.redirect.poke(false.B)
+  }
+
+  private def pulseFencei(dut: ICache): Unit = {
+    dut.io.fencei.poke(true.B)
+    dut.clock.step()
+    dut.io.fencei.poke(false.B)
   }
 
   private def issueFetchReq(dut: ICache, ftqPtr: Int, startPC: BigInt, epoch: Int = 0): Unit = {
@@ -326,6 +333,100 @@ class ICacheTest extends AnyFlatSpec with ChiselScalatestTester {
       issueFetchReq(dut, ftqPtr = 1, startPC = vaddr)
       acceptTlbLookup(dut, expectedVaddr = vaddr, paddr = vaddr)
       dut.io.mem.a.valid.expect(false.B)
+      expectFrontendResp(dut, ftqPtr = 1, startPC = vaddr, data = beat0)
+    }
+  }
+
+  it should "merge a same-block request after redirect without issuing another acquire" in {
+    test(new ICache(cacheConfig)) { dut =>
+      initDut(dut)
+
+      val vaddr = BigInt("9000", 16)
+      val beat0 = BigInt("0102030405060708", 16)
+      val beat1 = BigInt("1112131415161718", 16)
+
+      issueFetchReq(dut, ftqPtr = 0, startPC = vaddr)
+      acceptTlbLookup(dut, expectedVaddr = vaddr, paddr = vaddr)
+      val source = acceptMemAcquire(dut, expectedAddress = vaddr)
+
+      pulseRedirect(dut)
+
+      issueFetchReq(dut, ftqPtr = 1, startPC = vaddr)
+      acceptTlbLookup(dut, expectedVaddr = vaddr, paddr = vaddr)
+      dut.clock.step(3)
+      dut.io.mem.a.valid.expect(false.B)
+
+      sendRefillBeat(dut, source, beat0)
+      dut.io.resp.valid.expect(false.B)
+      sendRefillBeat(dut, source, beat1)
+      expectFrontendResp(dut, ftqPtr = 1, startPC = vaddr, data = beat0)
+    }
+  }
+
+  it should "drain an issued miss on fencei without filling the cache or responding" in {
+    test(new ICache(cacheConfig)) { dut =>
+      initDut(dut)
+
+      val vaddr = BigInt("a000", 16)
+      val beat0 = BigInt("2122232425262728", 16)
+      val beat1 = BigInt("3132333435363738", 16)
+      val beat2 = BigInt("4142434445464748", 16)
+      val beat3 = BigInt("5152535455565758", 16)
+
+      issueFetchReq(dut, ftqPtr = 0, startPC = vaddr)
+      acceptTlbLookup(dut, expectedVaddr = vaddr, paddr = vaddr)
+      val source = acceptMemAcquire(dut, expectedAddress = vaddr)
+
+      pulseFencei(dut)
+      dut.io.mem.a.valid.expect(false.B)
+      dut.io.resp.valid.expect(false.B)
+      dut.io.idle.expect(false.B)
+
+      sendRefillBeat(dut, source, beat0)
+      dut.io.resp.valid.expect(false.B)
+      dut.io.idle.expect(false.B)
+      sendRefillBeat(dut, source, beat1)
+      dut.io.resp.valid.expect(false.B)
+      dut.io.idle.expect(true.B)
+
+      issueFetchReq(dut, ftqPtr = 1, startPC = vaddr)
+      acceptTlbLookup(dut, expectedVaddr = vaddr, paddr = vaddr)
+      val sourceRetry = acceptMemAcquire(dut, expectedAddress = vaddr)
+
+      sendRefillBeat(dut, sourceRetry, beat2)
+      dut.io.resp.valid.expect(false.B)
+      sendRefillBeat(dut, sourceRetry, beat3)
+      expectFrontendResp(dut, ftqPtr = 1, startPC = vaddr, data = beat2)
+    }
+  }
+
+  it should "drop an unissued miss immediately on fencei and allow reallocation" in {
+    test(new ICache(cacheConfig)) { dut =>
+      initDut(dut)
+
+      val vaddr = BigInt("b000", 16)
+      val beat0 = BigInt("6162636465666768", 16)
+      val beat1 = BigInt("7172737475767778", 16)
+
+      issueFetchReq(dut, ftqPtr = 0, startPC = vaddr)
+      acceptTlbLookup(dut, expectedVaddr = vaddr, paddr = vaddr)
+      stepUntil(dut, maxCycles = 20) {
+        dut.io.mem.a.valid.peek().litToBoolean
+      }
+      dut.io.mem.a.valid.expect(true.B)
+
+      pulseFencei(dut)
+      dut.io.mem.a.valid.expect(false.B)
+      dut.io.resp.valid.expect(false.B)
+      dut.io.idle.expect(true.B)
+
+      issueFetchReq(dut, ftqPtr = 1, startPC = vaddr)
+      acceptTlbLookup(dut, expectedVaddr = vaddr, paddr = vaddr)
+      val source = acceptMemAcquire(dut, expectedAddress = vaddr)
+
+      sendRefillBeat(dut, source, beat0)
+      dut.io.resp.valid.expect(false.B)
+      sendRefillBeat(dut, source, beat1)
       expectFrontendResp(dut, ftqPtr = 1, startPC = vaddr, data = beat0)
     }
   }

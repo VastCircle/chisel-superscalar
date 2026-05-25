@@ -186,6 +186,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   // ========== Store 接口连接 ==========
   // 将 Store 请求转换为 MainPipe 格式
   mainPipe.io.store_req.valid := io.store.valid
+  mainPipe.io.store_req.bits.vaddr := io.store.bits.vaddr
   mainPipe.io.store_req.bits.paddr := io.store.bits.paddr
   
   // 将 cache line 数据转换为 word 数组

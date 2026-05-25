@@ -75,6 +75,7 @@ class StoreQueueEntry(implicit p: Parameters) extends SSBundle {
  * 不再在 StoreQueue 里预先组织成整个 cache line，只携带单条 64bit store 信息。
  */
 class SBufferEnqReq(implicit p: Parameters) extends SSBundle {
+  val vaddr = UInt(ssParams.vaddrBitsExtended.W) // store 的虚拟地址
   val paddr = UInt(PAddrBits.W)                // store 的物理地址
   val data  = UInt(ssParams.xlen.W)           // store 数据（64bit）
   val mask  = UInt((ssParams.xlen/8).W)       // 字节掩码（8bit）
@@ -307,6 +308,7 @@ class DCacheStoreReq(implicit p: Parameters) extends SSBundle {
   val cacheLineBytes = 64  // 假设 cache line 为 64 字节
   private val backendParams = BackendParams()
   
+  val vaddr = UInt(ssParams.vaddrBitsExtended.W)
   val paddr = UInt(PAddrBits.W)
   val data = UInt((cacheLineBytes * 8).W)
   val mask = UInt(cacheLineBytes.W)

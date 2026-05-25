@@ -21,6 +21,7 @@ class MainPipeIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extend
 
     // 输入请求
     val store_req = Flipped(Decoupled(new Bundle {
+      val vaddr = UInt(ssParams.vaddrBitsExtended.W)
       val paddr = UInt(PAddrBits.W)
       val data = Vec(params.wordsPerBlock, UInt(params.wordBits.W))
       val mask = UInt(params.blockBytes.W)
@@ -29,6 +30,7 @@ class MainPipeIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extend
     
     val refill_req = Flipped(Decoupled(new Bundle {
       val paddr = UInt(PAddrBits.W)
+      val vaddr = UInt(ssParams.vaddrBitsExtended.W)
       val mshr_id = UInt(log2Ceil(params.nMSHRs).W)
       val is_store = Bool()
       val store_id = UInt(log2Ceil(BackendParams().sbufferSize).W)
@@ -209,19 +211,23 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   
   // 优先级仲裁：probe > refill > store
   val s0_req_type = WireInit(REQ_STORE)
+  val s0_req_vaddr = WireInit(0.U(ssParams.vaddrBitsExtended.W))
   val s0_req_paddr = WireInit(0.U(PAddrBits.W))
   val s0_req_valid = WireInit(false.B)
   
   when (io.probe_req.valid) {
     s0_req_type := REQ_PROBE
+    s0_req_vaddr := io.probe_req.bits.paddr.asTypeOf(UInt(ssParams.vaddrBitsExtended.W))
     s0_req_paddr := io.probe_req.bits.paddr
     s0_req_valid := true.B
   } .elsewhen (io.refill_req.valid) {
     s0_req_type := REQ_REFILL
+    s0_req_vaddr := io.refill_req.bits.vaddr
     s0_req_paddr := io.refill_req.bits.paddr
     s0_req_valid := true.B
   } .elsewhen (io.store_req.valid) {
     s0_req_type := REQ_STORE
+    s0_req_vaddr := io.store_req.bits.vaddr
     s0_req_paddr := io.store_req.bits.paddr
     s0_req_valid := true.B
   }
@@ -229,7 +235,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   s0_valid := s0_req_valid
   
   // Set 冲突检查
-  val s0_idx = s0_req_paddr(untagBits-1, offsetBits)
+  val s0_idx = getIdx(s0_req_vaddr)
   val s1_idx = WireInit(0.U(indexBits.W))
   val s2_idx = WireInit(0.U(indexBits.W))
   val s3_idx = WireInit(0.U(indexBits.W))
@@ -266,6 +272,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   s1_ready := s2_ready || !s1_valid
   
   val s1_req_type = RegEnable(s0_req_type, 0.U, s0_fire)
+  val s1_vaddr = RegEnable(s0_req_vaddr, 0.U(ssParams.vaddrBitsExtended.W), s0_fire)
   val s1_paddr = RegEnable(s0_req_paddr, 0.U, s0_fire)
   val s1_store_data = RegEnable(io.store_req.bits.data, 0.U.asTypeOf(io.store_req.bits.data), s0_fire)
   val s1_store_mask = RegEnable(io.store_req.bits.mask, 0.U, s0_fire)
@@ -329,6 +336,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   s2_ready := s3_ready || !s2_valid
   
   val s2_req_type = RegEnable(s1_req_type, 0.U, s1_fire)
+  val s2_vaddr = RegEnable(s1_vaddr, 0.U(ssParams.vaddrBitsExtended.W), s1_fire)
   val s2_paddr = RegEnable(s1_paddr, 0.U, s1_fire)
   val s2_hit = RegEnable(s1_hit, false.B, s1_fire)
   val s2_hit_way = RegEnable(s1_hit_way, 0.U, s1_fire)
@@ -372,7 +380,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   // Store miss 分配到 MissQueue
   io.store_miss_alloc.valid := s2_valid && s2_store_miss
   io.store_miss_alloc.bits.paddr := s2_paddr
-  io.store_miss_alloc.bits.vaddr := 0.U
+  io.store_miss_alloc.bits.vaddr := s2_vaddr
   io.store_miss_alloc.bits.data := s2_store_data.asUInt
   io.store_miss_alloc.bits.mask := s2_store_mask
   io.store_miss_alloc.bits.id := s2_store_id
@@ -414,6 +422,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   s3_fire := s3_valid && s4_ready
   
   val s3_req_type = RegEnable(s2_req_type, 0.U, s2_fire)
+  val s3_vaddr = RegEnable(s2_vaddr, 0.U(ssParams.vaddrBitsExtended.W), s2_fire)
   val s3_paddr = RegEnable(s2_paddr, 0.U, s2_fire)
   val s3_hit = RegEnable(s2_hit, false.B, s2_fire)
   val s3_hit_way = RegEnable(s2_hit_way, 0.U, s2_fire)

@@ -144,6 +144,7 @@ class SbufferData(size: Int, cacheLineBytes: Int, nFwdPorts: Int)(implicit p: Pa
 class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SSModule {
   override lazy val ssParams = p(SSCoreParamsKey)
   private val backendParams = BackendParams()
+  private val dcacheParams = superscalar.lsu.dcache.NonBlockingDCacheParams()
   private val nFwdPorts = backendParams.numLsuExu
   val SbufferIndexWidth = log2Ceil(size)
   val CacheLineBytes = 64
@@ -215,6 +216,18 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   def getPTag(pa: UInt): UInt = pa(PAddrBits - 1, OffsetWidth)
   def getVTag(va: UInt): UInt = va(ssParams.vaddrBitsExtended - 1, OffsetWidth)
   def getAddr(ptag: UInt): UInt = Cat(ptag, 0.U(OffsetWidth.W))
+  def getAliasFromVTag(tag: UInt): UInt =
+    if (dcacheParams.aliasBits > 0) {
+      tag(dcacheParams.untagBits - OffsetWidth - 1, dcacheParams.pageOffsetBits - OffsetWidth)
+    } else {
+      0.U(1.W)
+    }
+  def getAlias(va: UInt): UInt =
+    if (dcacheParams.aliasBits > 0) {
+      va(dcacheParams.untagBits - 1, dcacheParams.pageOffsetBits)
+    } else {
+      0.U(1.W)
+    }
   def getWordOffset(pa: UInt): UInt = pa(OffsetWidth-1, 3)
   def getCacheLineOffset(pa: UInt): UInt = pa(5, 0)
   def getCacheLineOffset_align8(pa: UInt): UInt = pa(5, 3) << 3
@@ -275,20 +288,23 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   val validMask = VecInit(stateVec.map(s => s.isValid()))
   val invalidMask = VecInit(stateVec.map(s => s.isInvalid()))
   
+  val enqVTag = getVTag(io.enq.bits.vaddr)
   val enqPTag = getPTag(io.enq.bits.paddr)
+  val enqAlias = getAlias(io.enq.bits.vaddr)
 
-  dontTouch(enqPTag)
-
-  // TODO：SBufferEntry没有vaddr，这里先使用paddr作为vtag
-  // 实际应该从StoreQueue传入vaddr
-  val enqVTag = getVTag(io.enq.bits.paddr.asTypeOf(UInt(ssParams.vaddrBitsExtended.W)))
-  
   // 查找是否有相同 cache 块的 entry（合并）
   val mergeMask = VecInit((0 until size).map(i =>
-    enqPTag === ptag(i) && activeMask(i)
+    enqPTag === ptag(i) &&
+      enqAlias === getAliasFromVTag(vtag(i)) &&
+      activeMask(i)
   ))
   val canMerge = mergeMask.asUInt.orR
   val mergeIdx = PriorityEncoder(mergeMask)
+  val aliasConflict = VecInit((0 until size).map(i =>
+    enqPTag === ptag(i) &&
+      enqAlias =/= getAliasFromVTag(vtag(i)) &&
+      validMask(i)
+  )).asUInt.orR
   
   // 查找空闲 entry（插入）
   val hasFree = invalidMask.asUInt.orR
@@ -296,7 +312,7 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   
   // 选择目标 entry
   val targetIdx = Mux(canMerge, mergeIdx, freeIdx)
-  val canEnqueue = canMerge || (hasFree && sbuffer_state =/= x_drain_all)
+  val canEnqueue = !aliasConflict && (canMerge || (hasFree && sbuffer_state =/= x_drain_all))
   
   io.enq.ready := canEnqueue
   
@@ -318,7 +334,6 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
     when (canMerge) {
       // 合并到现有 entry
       cohCount(targetIdx) := 0.U
-      // 检查vtag是否匹配（简化：假设匹配）
     } .otherwise {
       // 分配新 entry
       stateVec(targetIdx).state_valid := true.B
@@ -392,6 +407,7 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
 
   // DCache 写请求（S1 阶段）
   io.dcache.valid := s1_valid && !mergeBlocksS1Send
+  io.dcache.bits.vaddr := getAddr(vtag(s1_idx))
   io.dcache.bits.paddr := getAddr(ptag(s1_idx))
   io.dcache.bits.data := s1_data
   io.dcache.bits.mask := s1_mask

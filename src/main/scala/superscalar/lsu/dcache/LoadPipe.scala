@@ -140,9 +140,9 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s1_paddr = io.req.toDcache.s1_paddr
   val s1_kill = io.req.toDcache.s1_kill
   
-  val s1_idx = s1_paddr(untagBits-1, offsetBits)
+  val s1_idx = getIdx(s1_vaddr)
   val s1_tag = s1_paddr(PAddrBits-1, untagBits)
-  val s1_bank_idx = s1_paddr(offsetBits-1, bankOffsetBits)
+  val s1_bank_idx = getBankIdx(s1_vaddr)
 
   dontTouch(s1_idx)
   dontTouch(s1_tag)
@@ -228,7 +228,7 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   
   // // 更新 PLRU（仅在 hit 时）
   io.plru_update.valid := s2_valid && s2_hit
-  io.plru_update.set := 0.U
+  io.plru_update.set := getIdx(s2_vaddr)
   io.plru_update.way := s2_hit_way
   
   // // ========== 性能计数器 ==========

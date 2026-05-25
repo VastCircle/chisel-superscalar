@@ -35,6 +35,7 @@ class MissQueueIO(params: NonBlockingDCacheParams)(implicit p: Parameters) exten
     // Refill 接口（到 MainPipe）
     val refill_req = Decoupled(new Bundle {
       val paddr = UInt(PAddrBits.W)
+      val vaddr = UInt(ssParams.vaddrBitsExtended.W)
       val mshr_id = UInt(log2Ceil(params.nMSHRs).W)
       val is_store = Bool()
       val store_id = UInt(log2Ceil(backendParams.sbufferSize).W)
@@ -122,6 +123,8 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     paddr(PAddrBits-1, params.offsetBits)
   }
 
+  def isAliasMatch(vaddr0: UInt, vaddr1: UInt): Bool = params.isAliasMatch(vaddr0, vaddr1)
+
   def addr_align_block(paddr:UInt): UInt = {
     getBlockAddr(paddr) << params.offsetBits
   }
@@ -154,10 +157,17 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     val match_vec = VecInit(entries.map { e =>
       valid && e.io.req_addr.valid && getBlockAddr(e.io.req_addr.bits) === getBlockAddr(paddr)
     })
+    val alias_match_vec = VecInit(entries.map(e => isAliasMatch(e.io.req_vaddr.bits, req.bits.vaddr)))
 
     val secondary_ready_vec = VecInit(entries.map(_.io.secondary_ready))
-    val can_merge = Cat(match_vec.zip(secondary_ready_vec).map { case (m, r) => m && r }).orR
-    val merge_idx = PriorityEncoder(match_vec.zip(secondary_ready_vec).map { case (m, r) => m && r })
+    val merge_vec = match_vec.zip(alias_match_vec).zip(secondary_ready_vec).map {
+      case ((m, a), r) => m && a && r
+    }
+    val reject_vec = match_vec.zip(alias_match_vec).zip(secondary_ready_vec).map {
+      case ((m, a), r) => m && (!a || !r)
+    }
+    val can_merge = Cat(merge_vec).orR
+    val merge_idx = PriorityEncoder(merge_vec)
 
     dontTouch(can_merge)
     dontTouch(merge_idx)
@@ -169,9 +179,7 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     ).reduce(_||_)
     
     // 检查是否需要阻塞（地址匹配但不能合并）
-    val should_block = Cat(match_vec.zip(secondary_ready_vec).map { 
-      case (m, r) => m && !r 
-    }).orR
+    val should_block = Cat(reject_vec).orR
     
     // 连接到仲裁器
     // 所有分配请求（Primary 和 Secondary）都需要通过仲裁器
@@ -247,8 +255,8 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
       entries(i).io.secondary_bits.is_load := true.B
       entries(i).io.secondary_bits.is_store := false.B
       entries(i).io.secondary_bits.pipe_id := secondary_idx
-      entries(i).io.secondary_bits.paddr := 0.U  // Secondary 不需要地址
-      entries(i).io.secondary_bits.vaddr := 0.U
+      entries(i).io.secondary_bits.paddr := io.load_alloc(secondary_idx).bits.paddr
+      entries(i).io.secondary_bits.vaddr := io.load_alloc(secondary_idx).bits.vaddr
       entries(i).io.secondary_bits.cmd := 0.U
       entries(i).io.secondary_bits.store_data := 0.U
       entries(i).io.secondary_bits.store_mask := 0.U
@@ -275,13 +283,16 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   val store_match_vec = VecInit(entries.map { e =>
     e.io.req_addr.valid && getBlockAddr(e.io.req_addr.bits) === getBlockAddr(store_paddr)
   })
+  val store_alias_match_vec = VecInit(entries.map(e => isAliasMatch(e.io.req_vaddr.bits, store_req.bits.vaddr)))
   val store_secondary_ready_vec = VecInit(entries.map(_.io.secondary_ready))
-  val store_can_merge = Cat(store_match_vec.zip(store_secondary_ready_vec).map { 
-    case (m, r) => m && r 
-  }).orR
-  val store_merge_idx = PriorityEncoder(store_match_vec.zip(store_secondary_ready_vec).map { 
-    case (m, r) => m && r 
-  })
+  val store_merge_vec = store_match_vec.zip(store_alias_match_vec).zip(store_secondary_ready_vec).map {
+    case ((m, a), r) => m && a && r
+  }
+  val store_reject_vec = store_match_vec.zip(store_alias_match_vec).zip(store_secondary_ready_vec).map {
+    case ((m, a), r) => m && (!a || !r)
+  }
+  val store_can_merge = Cat(store_merge_vec).orR
+  val store_merge_idx = PriorityEncoder(store_merge_vec)
   
   // 检查是否需要阻塞（与 WBQ 冲突）
   val store_wbq_conflict = io.wbq_block_addr.map(wb => 
@@ -289,9 +300,7 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   ).reduce(_||_)
   
   // 检查是否需要阻塞（地址匹配但不能合并）
-  val store_should_block = Cat(store_match_vec.zip(store_secondary_ready_vec).map { 
-    case (m, r) => m && !r 
-  }).orR
+  val store_should_block = Cat(store_reject_vec).orR
   
   // 连接到仲裁器（使用最后一个端口）
   // 所有分配请求（Primary 和 Secondary）都需要通过仲裁器
@@ -367,8 +376,8 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
       entries(i).io.secondary_bits.is_load := false.B
       entries(i).io.secondary_bits.is_store := true.B
       entries(i).io.secondary_bits.pipe_id := 0.U
-      entries(i).io.secondary_bits.paddr := 0.U
-      entries(i).io.secondary_bits.vaddr := 0.U
+      entries(i).io.secondary_bits.paddr := store_req.bits.paddr
+      entries(i).io.secondary_bits.vaddr := store_req.bits.vaddr
       entries(i).io.secondary_bits.cmd := 1.U
       entries(i).io.secondary_bits.store_data := store_req.bits.data
       entries(i).io.secondary_bits.store_mask := store_req.bits.mask
@@ -413,6 +422,7 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   // Refill 请求仲裁
   val refill_arb = Module(new Arbiter(new Bundle {
     val paddr = UInt(PAddrBits.W)
+    val vaddr = UInt(ssParams.vaddrBitsExtended.W)
     val is_store = Bool()
     val store_id = UInt(log2Ceil(backendParams.sbufferSize).W)
   }, nMSHRs))
@@ -424,6 +434,7 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   // 连接 refill 请求，添加 MSHR ID
   io.refill_req.valid := refill_arb.io.out.valid
   io.refill_req.bits.paddr := refill_arb.io.out.bits.paddr
+  io.refill_req.bits.vaddr := refill_arb.io.out.bits.vaddr
   io.refill_req.bits.mshr_id := refill_arb.io.chosen
   io.refill_req.bits.is_store := refill_arb.io.out.bits.is_store
   io.refill_req.bits.store_id := refill_arb.io.out.bits.store_id
