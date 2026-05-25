@@ -244,6 +244,17 @@ class SuperscalarTLBusFabric(memByte: BigInt = 2L * 1024 * 1024 * 1024)(implicit
     )),
     minLatency = 1
   )))
+  private val ptwClient = LazyModule(new TLMasterBundleBridge(TLMasterPortParameters.v1(
+    clients = Seq(TLMasterParameters.v2(
+      name = "Superscalar PTW",
+      sourceId = IdRange(0, 1),
+      requestFifo = true,
+      emits = TLMasterToSlaveTransferSizes(
+        get = TransferSizes(SSTileLink.beatBytes, SSTileLink.beatBytes)
+      )
+    )),
+    minLatency = 1
+  )))
   private val xbar = LazyModule(new TLXbar)
   private val mem = LazyModule(new TLDifftestRAM(memAddress, memByte))
   private val simPrint = LazyModule(new TLDifftestSimPrint)
@@ -251,6 +262,7 @@ class SuperscalarTLBusFabric(memByte: BigInt = 2L * 1024 * 1024 * 1024)(implicit
   xbar.node := imemClient.node
   xbar.node := dcacheCork.node := dmemClient.node
   xbar.node := uncacheClient.node
+  xbar.node := ptwClient.node
   mem.node := xbar.node
   simPrint.node := xbar.node
 
@@ -260,12 +272,14 @@ class SuperscalarTLBusFabric(memByte: BigInt = 2L * 1024 * 1024 * 1024)(implicit
       val imem = chiselTypeOf(imemClient.module.io.tl)
       val dmem = chiselTypeOf(dmemClient.module.io.tl)
       val uncacheMem = chiselTypeOf(uncacheClient.module.io.tl)
+      val ptwMem = chiselTypeOf(ptwClient.module.io.tl)
       val simPrint = Output(new SimPrintIO)
     })
 
     io.imem <> imemClient.module.io.tl
     io.dmem <> dmemClient.module.io.tl
     io.uncacheMem <> uncacheClient.module.io.tl
+    io.ptwMem <> ptwClient.module.io.tl
     io.simPrint.valid := simPrint.module.outValid
     io.simPrint.ch := simPrint.module.outCh
   }

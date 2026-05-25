@@ -22,7 +22,7 @@ import superscalar.{FTQtoBackendIO, BackendtoFrontendIO}
 import superscalar.backend
 import superscalar.RedirectBundle
 import superscalar.FenceReq
-import superscalar.mmu.{MmuCsrContext, PTWMemResp, SfenceReq, TLBWakeup}
+import superscalar.mmu.{MmuCsrContext, SfenceReq, TLBWakeup}
 
 /**
  * Backend - 后端顶层模块
@@ -59,11 +59,6 @@ class Backend(implicit p: Parameters) extends SSModule {
     val mmuCsr = Output(new MmuCsrContext)
     val sfence = Output(Valid(new SfenceReq))
     val fencei = Output(Bool())
-    val ptw = new Bundle {
-      val req = Flipped(Decoupled(new DCacheReadReq))
-      val resp = Output(Valid(new PTWMemResp))
-      val replay = Output(Bool())
-    }
     val tlbWakeup = Input(Valid(new TLBWakeup))
   })
 
@@ -141,11 +136,6 @@ class Backend(implicit p: Parameters) extends SSModule {
 
   io.dmem <> lsuModule.io.dmem
   io.uncacheMem <> lsuModule.io.uncacheMem
-  lsuModule.io.ptw.req.valid := io.ptw.req.valid
-  lsuModule.io.ptw.req.bits := io.ptw.req.bits
-  io.ptw.req.ready := lsuModule.io.ptw.req.ready
-  io.ptw.resp := lsuModule.io.ptw.resp
-  io.ptw.replay := lsuModule.io.ptw.replay
   lsuModule.io.tlbWakeup := io.tlbWakeup
 
   lsuModule.io.redirect <> RegNext(backendRedirect, 0.U.asTypeOf(backendRedirect))

@@ -229,6 +229,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   mainPipe.io.probe_req.bits.source := probeQueue.io.pipe_req.bits.source
   mainPipe.io.probe_req.bits.size := probeQueue.io.pipe_req.bits.size
   mainPipe.io.probe_req.bits.param := probeQueue.io.pipe_req.bits.param
+  mainPipe.io.probe_req.bits.id := probeQueue.io.pipe_req.bits.id
   probeQueue.io.pipe_req.ready := mainPipe.io.probe_req.ready
   probeQueue.io.pipe_resp <> mainPipe.io.probe_resp
   

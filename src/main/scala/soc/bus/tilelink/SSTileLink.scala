@@ -53,4 +53,6 @@ object SSTileLink extends HasSuperScalarCoreParameter {
     responseFields = Nil,
     hasBCE = false
   )
+
+  def ptwBundleParams(sourceBits: Int): TLBundleParameters = uncacheBundleParams(sourceBits)
 }

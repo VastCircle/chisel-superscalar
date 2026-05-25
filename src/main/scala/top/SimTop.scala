@@ -66,6 +66,7 @@ class SuperscalarSim(implicit p: Parameters) extends SSModule with HasDiffTestIn
   core.io.imem <> fabric.io.imem
   core.io.dmem <> fabric.io.dmem
   core.io.uncacheMem <> fabric.io.uncacheMem
+  core.io.ptwMem <> fabric.io.ptwMem
   simPrint.valid := fabric.io.simPrint.valid
   simPrint.ch := fabric.io.simPrint.ch
 

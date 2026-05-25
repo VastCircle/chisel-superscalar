@@ -15,7 +15,7 @@ import superscalar.lsu.dcache.NonBlockingDCacheParams
 
 class LSU(implicit p: Parameters) extends SSModule {
   private val backendParams = BackendParams()
-  private val dcacheParams = NonBlockingDCacheParams(nLoadPipes = backendParams.numLoadPipe + 1)
+  private val dcacheParams = NonBlockingDCacheParams(nLoadPipes = backendParams.numLoadPipe)
   
   val io = IO(new LSUIO)
   
@@ -267,32 +267,6 @@ class LSU(implicit p: Parameters) extends SSModule {
     loadUnit.io.redirect := io.redirect
   }
 
-  val ptwPortIdx = backendParams.numLoadPipe
-  val ptwPort = dcache.io.load(ptwPortIdx)
-  val ptwPaddrReg = RegInit(0.U(PAddrBits.W))
-  val ptwReqS1 = RegInit(false.B)
-  val ptwReqS2 = RegInit(false.B)
-  val ptwReqFire = io.ptw.req.valid && ptwPort.fromDcache.s0_ready
-
-  io.ptw.req.ready := ptwPort.fromDcache.s0_ready
-  when (ptwReqFire) {
-    ptwPaddrReg := io.ptw.req.bits.paddr
-  }
-  ptwReqS1 := ptwReqFire
-  ptwReqS2 := ptwReqS1
-
-  ptwPort.toDcache.s0_valid := io.ptw.req.valid
-  ptwPort.toDcache.s0_vaddr := Cat(0.U((ssParams.vaddrBitsExtended - PAddrBits).W), io.ptw.req.bits.paddr)
-  ptwPort.toDcache.s1_paddr := ptwPaddrReg
-  ptwPort.toDcache.s1_kill := false.B
-  ptwPort.toDcache.s2_kill := false.B
-
-  io.ptw.resp.valid := ptwReqS2
-  io.ptw.resp.bits.data := ptwPort.fromDcache.s2_data
-  io.ptw.resp.bits.miss := ptwPort.fromDcache.s2_miss
-  io.ptw.resp.bits.mshr_id := ptwPort.fromDcache.s2_mshr_id
-  io.ptw.resp.bits.replay := ptwPort.fromDcache.s2_replay
-  io.ptw.replay := ptwReqS2 && (ptwPort.fromDcache.s2_replay || ptwPort.fromDcache.s2_miss)
   io.maintenance.done := true.B
 
   loadQueue.io.uncache.req <> uncache.io.loadReq(0)

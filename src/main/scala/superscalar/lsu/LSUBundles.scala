@@ -12,7 +12,7 @@ import freechips.rocketchip.tilelink._
 import bus.tilelink._
 import superscalar._
 import superscalar.backend.rob._
-import superscalar.mmu.{PTWMemResp, TLBWakeup}
+import superscalar.mmu.TLBWakeup
 
 
 /**
@@ -541,11 +541,6 @@ class LSUIO(implicit p: Parameters) extends SSBundle {
 
   val flushSb = Input(Bool())
   val sbEmpty = Output(Bool())
-  val ptw = new Bundle {
-    val req = Flipped(Decoupled(new DCacheReadReq))
-    val resp = Output(Valid(new PTWMemResp))
-    val replay = Output(Bool())
-  }
   val maintenance = new Bundle {
     val req = Flipped(Valid(new DCacheMaintenanceReq))
     val done = Output(Bool())

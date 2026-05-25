@@ -168,6 +168,7 @@ class WritebackQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) ex
   private val firstWBSource = nMSHRs
   private val totalSources = 1 << ssParams.idBits
   private val nWBSources = totalSources - firstWBSource
+  private def getBlockAddr(addr: UInt): UInt = addr(PAddrBits - 1, params.offsetBits)
   require(nWBSources > 0, s"WritebackQueue requires free TileLink source IDs beyond ${firstWBSource - 1}")
   require(nWBQEntries <= nWBSources, s"WritebackQueue has $nWBQEntries entries but only $nWBSources TileLink sources are available")
 
@@ -178,10 +179,13 @@ class WritebackQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) ex
   val entryReadyVec = VecInit(entries.map(_.io.req.ready))
   val hasFree = entryReadyVec.asUInt.orR
   val freeIdx = PriorityEncoder(entryReadyVec.asUInt)
-  io.req.ready := hasFree
+  val blockConflict = VecInit(entries.map { entry =>
+    entry.io.block_addr.valid && getBlockAddr(entry.io.block_addr.bits) === getBlockAddr(io.req.bits.paddr)
+  }).asUInt.orR
+  io.req.ready := hasFree && !blockConflict
 
   for (i <- 0 until nWBQEntries) {
-    entries(i).io.req.valid := io.req.valid && hasFree && (freeIdx === i.U)
+    entries(i).io.req.valid := io.req.valid && hasFree && !blockConflict && (freeIdx === i.U)
     entries(i).io.req.bits := io.req.bits
     entries(i).io.fixed_source := (firstWBSource + i).U
     entries(i).io.mem_release.ready := false.B

@@ -7,7 +7,8 @@ import superscalar.common._
 import superscalar.lsu._
 
 class ProbeQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends SSModule {
-  private val ptrWidth = log2Ceil(params.nProbeQEntries)
+  private val sInvalid :: sPending :: sWaitResp :: Nil = Enum(3)
+  private def getBlockAddr(addr: UInt): UInt = addr(PAddrBits - 1, params.offsetBits)
 
   val io = IO(new Bundle {
     val mem_probe = Flipped(Decoupled(new Bundle {
@@ -22,53 +23,57 @@ class ProbeQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extend
       val source = UInt(ssParams.idBits.W)
       val size = UInt(3.W)
       val param = UInt(3.W)
+      val id = UInt(log2Ceil(params.nProbeQEntries).W)
     })
 
     val pipe_resp = Flipped(Valid(new Bundle {
       val success = Bool()
+      val id = UInt(log2Ceil(params.nProbeQEntries).W)
     }))
 
     val flush = Input(Bool())
   })
 
   val entries = Reg(Vec(params.nProbeQEntries, io.mem_probe.bits.cloneType))
-  val head = RegInit(0.U(ptrWidth.W))
-  val tail = RegInit(0.U(ptrWidth.W))
-  val count = RegInit(0.U(log2Ceil(params.nProbeQEntries + 1).W))
-  val probeInFlight = RegInit(false.B)
+  val states = RegInit(VecInit(Seq.fill(params.nProbeQEntries)(sInvalid)))
 
-  val canEnqueue = count =/= params.nProbeQEntries.U
-  val hasQueuedProbe = count =/= 0.U
+  val freeVec = VecInit(states.map(_ === sInvalid))
+  val pendingVec = VecInit(states.map(_ === sPending))
+  val waitRespVec = VecInit(states.map(_ === sWaitResp))
 
-  io.mem_probe.ready := canEnqueue
+  val hasFreeEntry = freeVec.asUInt.orR
+  val allocIdx = PriorityEncoder(freeVec.asUInt)
+  val hasPendingProbe = pendingVec.asUInt.orR
+  val issueIdx = PriorityEncoder(pendingVec.asUInt)
+
+  val blockConflict = VecInit((0 until params.nProbeQEntries).map { i =>
+    states(i) =/= sInvalid && getBlockAddr(entries(i).address) === getBlockAddr(io.mem_probe.bits.address)
+  }).asUInt.orR
+
+  io.mem_probe.ready := hasFreeEntry && !blockConflict
   when (io.mem_probe.fire) {
-    entries(tail) := io.mem_probe.bits
-    tail := Mux(tail === (params.nProbeQEntries - 1).U, 0.U, tail + 1.U)
-    count := count + 1.U
+    entries(allocIdx) := io.mem_probe.bits
+    states(allocIdx) := sPending
   }
 
-  io.pipe_req.valid := hasQueuedProbe && !probeInFlight
-  io.pipe_req.bits := entries(head)
+  io.pipe_req.valid := hasPendingProbe
+  io.pipe_req.bits.address := entries(issueIdx).address
+  io.pipe_req.bits.source := entries(issueIdx).source
+  io.pipe_req.bits.size := entries(issueIdx).size
+  io.pipe_req.bits.param := entries(issueIdx).param
+  io.pipe_req.bits.id := issueIdx
 
   when (io.pipe_req.fire) {
-    probeInFlight := true.B
+    states(issueIdx) := sWaitResp
   }
 
   when (io.pipe_resp.valid) {
-    when (probeInFlight) {
-      probeInFlight := false.B
-      when (hasQueuedProbe) {
-        head := Mux(head === (params.nProbeQEntries - 1).U, 0.U, head + 1.U)
-        count := count - 1.U
-      }
-    }
+    assert(states(io.pipe_resp.bits.id) === sWaitResp, "ProbeQueue response must match an inflight probe entry")
+    states(io.pipe_resp.bits.id) := sInvalid
   }
 
   when (io.flush) {
-    head := 0.U
-    tail := 0.U
-    count := 0.U
-    probeInFlight := false.B
+    states.foreach(_ := sInvalid)
   }
 }
 

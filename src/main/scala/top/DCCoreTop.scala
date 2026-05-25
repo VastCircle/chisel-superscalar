@@ -23,6 +23,7 @@ class DCCoreTop(implicit p: Parameters) extends SSModule {
     val imem = new TLBundle(SSTileLink.imemBundleParams(icacheConfig.sourceBits))
     val dmem = new TLBundle(SSTileLink.dmemBundleParams(ssParams.idBits))
     val uncacheMem = new TLBundle(SSTileLink.uncacheBundleParams(1))
+    val ptwMem = new TLBundle(SSTileLink.ptwBundleParams(1))
   })
 
   private val core = Module(new Core)
@@ -30,6 +31,7 @@ class DCCoreTop(implicit p: Parameters) extends SSModule {
   core.io.imem <> io.imem
   core.io.dmem <> io.dmem
   core.io.uncacheMem <> io.uncacheMem
+  core.io.ptwMem <> io.ptwMem
 
   core.io.hartId := 0.U
   core.io.initPC := "h80000000".U(ssParams.vaddrBitsExtended.W)

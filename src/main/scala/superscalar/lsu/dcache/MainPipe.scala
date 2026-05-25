@@ -41,6 +41,7 @@ class MainPipeIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extend
       val source = UInt(ssParams.idBits.W)
       val size = UInt(3.W)
       val param = UInt(3.W)
+      val id = UInt(log2Ceil(params.nProbeQEntries).W)
     }))
     
     // 输出响应
@@ -61,6 +62,7 @@ class MainPipeIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extend
     
     val probe_resp = Valid(new Bundle {
       val success = Bool()
+      val id = UInt(log2Ceil(params.nProbeQEntries).W)
     })
     
     // Tag 数组读写接口
@@ -274,6 +276,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s1_probe_source = RegEnable(io.probe_req.bits.source, 0.U, s0_fire)
   val s1_probe_size = RegEnable(io.probe_req.bits.size, 0.U, s0_fire)
   val s1_probe_param = RegEnable(io.probe_req.bits.param, 0.U, s0_fire)
+  val s1_probe_id = RegEnable(io.probe_req.bits.id, 0.U, s0_fire)
 
   val s1_meta_resp = DataHoldBypass(io.metaArray_read.resp,RegNext(s0_fire))
 
@@ -340,6 +343,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s2_probe_source = RegEnable(s1_probe_source, 0.U, s1_fire)
   val s2_probe_size = RegEnable(s1_probe_size, 0.U, s1_fire)
   val s2_probe_param = RegEnable(s1_probe_param, 0.U, s1_fire)
+  val s2_probe_id = RegEnable(s1_probe_id, 0.U, s1_fire)
   val s2_victim_line_tag = RegEnable(s1_victim_line_tag, 0.U(tagBits.W), s1_fire)
   val s2_meta_vec = RegEnable(s1_meta_resp, 0.U.asTypeOf(io.metaArray_read.resp), s1_fire)
 
@@ -424,6 +428,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s3_probe_source = RegEnable(s2_probe_source, 0.U, s2_fire)
   val s3_probe_size = RegEnable(s2_probe_size, 0.U, s2_fire)
   val s3_probe_param = RegEnable(s2_probe_param, 0.U, s2_fire)
+  val s3_probe_id = RegEnable(s2_probe_id, 0.U, s2_fire)
   val s3_victim_line_tag = RegEnable(s2_victim_line_tag, 0.U(tagBits.W), s2_fire)
   val s3_meta_vec = RegEnable(s2_meta_vec, 0.U.asTypeOf(s2_meta_vec), s2_fire)
   val s3_store_repaly = RegEnable(s2_store_replay, false.B, s2_fire)
@@ -615,6 +620,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   
   io.probe_resp.valid := s3_fire && (s3_req_type === REQ_PROBE)
   io.probe_resp.bits.success := true.B
+  io.probe_resp.bits.id := s3_probe_id
   
   // ========== 调试信息 ==========
   when (s3_fire) {

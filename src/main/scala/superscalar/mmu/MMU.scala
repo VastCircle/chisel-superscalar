@@ -3,21 +3,18 @@ package superscalar.mmu
 import chisel3._
 import chisel3.util._
 import freechips.rocketchip.rocket.M_XWR
+import freechips.rocketchip.tilelink._
 import org.chipsalliance.cde.config.Parameters
+import bus.tilelink._
 import superscalar.common._
 import superscalar.lsu.TLBReq
-import superscalar.lsu.DCacheReadReq
 
 class MMUIO(numLsuPorts: Int)(implicit p: Parameters) extends SSBundle {
   val itlb = Flipped(new ITLBReq)
   val dtlb = Vec(numLsuPorts, Flipped(new TLBReq))
   val csr = Input(new MmuCsrContext)
   val sfence = Input(Valid(new SfenceReq))
-  val ptw = new Bundle {
-    val req = Decoupled(new DCacheReadReq)
-    val resp = Input(Valid(new PTWMemResp))
-    val replay = Input(Bool())
-  }
+  val ptwMem = new TLBundle(SSTileLink.ptwBundleParams(1))
   val wakeup = Output(Valid(new TLBWakeup))
 }
 
@@ -31,6 +28,7 @@ class MMU(
   private val itlb = Module(new TLB(nITLBEntries, 1))
   private val dtlb = Module(new TLB(nDTLBEntries, numLsuPorts))
   private val ptw = Module(new PTW)
+  private val ptwMemBridge = Module(new PTWMemBridge)
 
   private def cmdToAccess(cmd: UInt): UInt = Mux(cmd === M_XWR, MmuAccessType.store, MmuAccessType.load)
 
@@ -84,9 +82,10 @@ class MMU(
   ptw.io.req.bits.targetIsInst := useItlbMiss
   ptw.io.csr := io.csr
   ptw.io.flush := io.sfence.valid
-  io.ptw.req <> ptw.io.mem.req
-  ptw.io.mem.resp := io.ptw.resp
-  ptw.io.mem.replay := io.ptw.replay
+  ptwMemBridge.io.req <> ptw.io.mem.req
+  ptw.io.mem.resp := ptwMemBridge.io.resp
+  ptw.io.mem.replay := ptwMemBridge.io.replay
+  ptwMemBridge.io.mem <> io.ptwMem
 
   itlb.io.refill.valid := ptw.io.resp.valid && ptw.io.resp.bits.targetIsInst
   itlb.io.refill.bits := ptw.io.resp.bits.refill

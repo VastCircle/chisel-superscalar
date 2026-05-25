@@ -85,9 +85,22 @@ class SuperscalarTile private (
     minLatency = 1
   )))
 
+  val ptwBridge = LazyModule(new TLMasterBundleBridge(TLMasterPortParameters.v1(
+    clients = Seq(TLMasterParameters.v2(
+      name = s"${superscalarParams.uniqueName}-ptw",
+      sourceId = IdRange(0, 1),
+      requestFifo = true,
+      emits = TLMasterToSlaveTransferSizes(
+        get = TransferSizes(SSTileLink.beatBytes, SSTileLink.beatBytes)
+      )
+    )),
+    minLatency = 1
+  )))
+
   tlMasterXbar.node := imemBridge.node
   tlMasterXbar.node := dmemBridge.node
   tlMasterXbar.node := uncacheBridge.node
+  tlMasterXbar.node := ptwBridge.node
   tlOtherMastersNode := tlMasterXbar.node
   masterNode :=* tlOtherMastersNode
   DisableMonitors { implicit p => tlSlaveXbar.node :*= slaveNode }
@@ -106,6 +119,7 @@ class SuperscalarTileModuleImp(outer: SuperscalarTile) extends BaseTileModuleImp
   core.io.imem <> outer.imemBridge.module.io.tl
   core.io.dmem <> outer.dmemBridge.module.io.tl
   core.io.uncacheMem <> outer.uncacheBridge.module.io.tl
+  core.io.ptwMem <> outer.ptwBridge.module.io.tl
   core.io.hartId := outer.hartIdSinkNode.bundle
   core.io.initPC := outer.resetVectorSinkNode.bundle
   core.io.start := start
