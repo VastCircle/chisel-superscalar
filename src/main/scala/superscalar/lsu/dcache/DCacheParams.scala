@@ -8,7 +8,7 @@ import chisel3.util._
  * 
  */
 case class NonBlockingDCacheParams(
-  nSets: Int = 128,           // 缓存组数
+  nSets: Int = 64,           // 缓存组数
   nWays: Int = 4,             // 路数
   blockBytes: Int = 64,       // 缓存块大小
   nLoadPipes: Int = 1,        // Load 流水线数量

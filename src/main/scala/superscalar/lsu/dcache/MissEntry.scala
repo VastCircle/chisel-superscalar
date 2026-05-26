@@ -336,7 +336,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     val fwd_block_addr = getBlockAddr(fwd_paddr)
     val fwd_word_idx = fwd_paddr(offsetBits-1, 3)
     
-    val match_valid =  refill_valid_reg && getBlockAddr(paddr) === fwd_block_addr
+    val match_valid =  refill_valid && getBlockAddr(paddr) === fwd_block_addr
 
 // when (match_valid) {
 //   printf(
