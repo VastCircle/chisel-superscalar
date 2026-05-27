@@ -63,53 +63,112 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   }
 
   def fetchMask(addr: UInt): UInt = {
-    val idx = addr(log2Ceil(ssParams.fetchWidth) + log2Ceil(ssParams.coreInstBytes) - 1, log2Ceil(ssParams.coreInstBytes))
+    val idx = addr(
+      log2Ceil(ssParams.fetchWidth) + log2Ceil(ssParams.coreInstBytes) - 1,
+      log2Ceil(ssParams.coreInstBytes)
+    )
     (((1 << ssParams.fetchWidth) - 1).U << idx)(ssParams.fetchWidth - 1, 0)
   }
 
   def fetchAlign(addr: UInt): UInt = addrAlign(addr, ssParams.fetchBytes)
 
+  val f0_valid, f1_valid, f2_valid, f3_valid = WireInit(false.B)
+  val f0_ready, f1_ready, f2_ready, f3_ready = WireInit(false.B)
+  val f0_fire, f1_fire, f2_fire, f3_fire = WireInit(false.B)
+  val f0_flush, f1_flush, f2_flush, f3_flush = WireInit(false.B)
+
+  dontTouch(f0_flush)
+  dontTouch(f1_flush)
+  dontTouch(f2_flush)
+  dontTouch(f3_flush)
+  dontTouch(f0_ready)
+  dontTouch(f1_ready)
+  dontTouch(f2_ready)
+  dontTouch(f3_ready)
+  dontTouch(f0_fire)
+  dontTouch(f1_fire)
+  dontTouch(f2_fire)
+  dontTouch(f3_fire)
+
+  val redirectFlush = io.fromFtq.redirect.valid || io.fencei
+
   val currentEpoch = RegInit(0.U(8.W))
-  when (io.fromFtq.redirect.valid || io.fencei) {
+  when (redirectFlush) {
     currentEpoch := currentEpoch + 1.U
   }
 
-  val f0_fire = io.toIcache.fire
-  val f1_fire = f0_fire
+  /**
+   * ******************************************************************************
+   * IFU Stage 0 (F0): FTQ request accept + ICache request launch
+   * ******************************************************************************
+   */
+  val f0_ftq_req = io.fromFtq.req.bits
+  val f0_ptr = io.fromFtq.ftqPtr
+  f0_valid := io.fromFtq.req.valid
+  f0_flush := redirectFlush
 
-  io.toIcache.valid := io.fromFtq.req.valid && !io.fromFtq.redirect.valid && !io.holdFetch && !io.fencei
-  io.toIcache.bits.ftqPtr := io.fromFtq.ftqPtr
+  f1_ready := !f1_valid || f1_fire
+  f0_ready := io.toIcache.ready && f1_ready && !f0_flush && !io.holdFetch
+  f0_fire := f0_valid && f0_ready
+
+
+  io.fromFtq.req.ready := f0_ready
+  io.toIcache.valid := f0_valid && !f0_flush && !io.holdFetch
+  io.toIcache.bits.ftqPtr := f0_ptr
   io.toIcache.bits.epoch := currentEpoch
-  io.toIcache.bits.startPC := io.fromFtq.req.bits.startPC
-  io.toIcache.bits.fallThroughPC := io.fromFtq.req.bits.fallThroughPC
-  io.toIcache.bits.fetchMask := io.fromFtq.req.bits.fetchMask
-  io.toIcache.bits.cfi_idx := io.fromFtq.req.bits.cfi_idx
-  io.fromFtq.req.ready := io.toIcache.ready && !io.fromFtq.redirect.valid && !io.holdFetch && !io.fencei
+  io.toIcache.bits.startPC := f0_ftq_req.startPC
+  io.toIcache.bits.fallThroughPC := f0_ftq_req.fallThroughPC
+  io.toIcache.bits.fetchMask := f0_ftq_req.fetchMask
+  io.toIcache.bits.cfi_idx := f0_ftq_req.cfi_idx
 
-  val respQueue = Module(new Queue(new ICacheFetchResp(ICacheConfig()), 4))
-  respQueue.io.enq <> io.fromIcache
+  /**
+   * ******************************************************************************
+   * IFU Stage 1 (F1): request bookkeeping
+   * ******************************************************************************
+   */
+  f1_flush := redirectFlush
+  f1_valid := generatePipeControl(f0_fire, f1_fire, f1_flush, f0_flush)
+  f1_fire := f1_valid && !f1_flush
 
-  val f2_valid = RegInit(false.B)
+  val f1_ftq_req = RegEnable(f0_ftq_req, 0.U.asTypeOf(f0_ftq_req), f0_fire)
+  val f1_ptr = RegEnable(f0_ptr, 0.U.asTypeOf(f0_ptr), f0_fire)
+  val f1_epoch = RegEnable(currentEpoch, 0.U(currentEpoch.getWidth.W), f0_fire)
+  dontTouch(f1_ftq_req)
+  dontTouch(f1_ptr)
+  dontTouch(f1_epoch)
+
+  /**
+   * ******************************************************************************
+   * IFU Stage 2 (F2): wait for ICache response
+   * ******************************************************************************
+   */
+  val f2_validReg = RegInit(false.B)
   val f2_resp = Reg(new ICacheFetchResp(ICacheConfig()))
-  val f2_flush = io.fromFtq.redirect.valid || io.fencei
+  f2_valid := f2_validReg
+  f2_flush := redirectFlush
 
-  val respCurrent = respQueue.io.deq.bits.epoch === currentEpoch
-  respQueue.io.deq.ready := (!f2_valid && respCurrent && !f2_flush) || !respCurrent || f2_flush
+  val respCurrent = io.fromIcache.bits.epoch === currentEpoch
+  val takeResp = !f2_validReg && io.fromIcache.valid && respCurrent && !f2_flush
+  io.fromIcache.ready := (!f2_validReg && respCurrent && !f2_flush) || !respCurrent || f2_flush
 
   when (f2_flush) {
-    f2_valid := false.B
+    f2_validReg := false.B
   }
 
-  when (!f2_valid && respQueue.io.deq.fire && respCurrent && !f2_flush) {
-    f2_resp := respQueue.io.deq.bits
-    f2_valid := true.B
+  when (f2_fire) {
+    f2_validReg := false.B
   }
 
-  val f2_pcs = VecInit((0 until ssParams.fetchWidth).map(i => fetchAlign(f2_resp.startPC) + (i * instBytes).U))
+  when (takeResp) {
+    f2_resp := io.fromIcache.bits
+    f2_validReg := true.B
+  }
+
   val icacheRespData = f2_resp.data
   val icacheRespAe = f2_resp.ae
   val icacheRespPf = f2_resp.pf
 
+  val f2_pcs = VecInit((0 until ssParams.fetchWidth).map(i => fetchAlign(f2_resp.startPC) + (i * instBytes).U))
   val f2_base_inst_mask = VecInit.tabulate(ssParams.fetchWidth)(i => f2_resp.fetchMask(i) && (i % 2 == 0).B)
   val f2_has_exception = icacheRespAe || icacheRespPf
   val f2_exception_cause = Mux(icacheRespPf, Causes.fetch_page_fault.U(16.W), Causes.fetch_access.U(16.W))
@@ -123,11 +182,9 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
     if (i == ssParams.fetchWidth - 1) 0.U(32.W) else icacheRespData((i + 2) * 16 - 1, i * 16)
   }
 
-  val f3_ready = Wire(Bool())
-  val f2_fire = f2_valid && f3_ready && !f2_flush
-  when (f2_fire) {
-    f2_valid := false.B
-  }
+  f3_ready := !f3_valid || f3_fire
+  f2_ready := !f2_validReg
+  f2_fire := f2_validReg && f3_ready && !f2_flush
 
   val f2_reqBundle = Wire(new IFURequestBundle)
   f2_reqBundle.startPC := f2_resp.startPC
@@ -135,9 +192,13 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   f2_reqBundle.fetchMask := f2_resp.fetchMask
   f2_reqBundle.cfi_idx := f2_resp.cfi_idx
 
-  val f3_flush = io.fromFtq.redirect.valid || io.fencei
-  val f3_fire = Wire(Bool())
-  val f3_valid = generatePipeControl(f2_fire, f3_fire, f3_flush, f2_flush)
+  /**
+   * ******************************************************************************
+   * IFU Stage 3 (F3): predecode and output
+   * ******************************************************************************
+   */
+  f3_flush := redirectFlush
+  f3_valid := generatePipeControl(f2_fire, f3_fire, f3_flush, f2_flush)
 
   val f3_ftq_req = RegEnable(f2_reqBundle, 0.U.asTypeOf(f2_reqBundle), f2_fire)
   val f3_ptr = RegEnable(f2_resp.ftqPtr, 0.U.asTypeOf(f2_resp.ftqPtr), f2_fire)
@@ -150,7 +211,9 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
     f2_fire
   )
   val f3_instExceptionCause = RegEnable(
-    VecInit((0 until ssParams.fetchWidth).map(i => Mux(f2_has_exception && f2_inst_mask(i), f2_exception_cause, 0.U(16.W)))),
+    VecInit((0 until ssParams.fetchWidth).map(i =>
+      Mux(f2_has_exception && f2_inst_mask(i), f2_exception_cause, 0.U(16.W))
+    )),
     0.U.asTypeOf(Vec(ssParams.fetchWidth, UInt(16.W))),
     f2_fire
   )
@@ -169,12 +232,12 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   val f3_final_valid_mask = VecInit(f3_inst_mask.zip(before_taken_flags).map {
     case (inst_valid, has_taken_before) => inst_valid && !has_taken_before
   })
+
   val f3_pred_taken = f3_ftq_req.cfi_idx.valid
   val f3_pred_target = Mux(f3_pred_taken, f3_brsigs(f3_ftq_req.cfi_idx.bits).target, 0.U)
   val f3_instMMIO = VecInit((0 until ssParams.fetchWidth).map(_ => false.B))
 
   f3_fire := f3_valid && io.toIBuffer.ready && !f3_flush
-  f3_ready := f3_fire || !f3_valid
 
   io.toIBuffer.valid := f3_fire
   io.toIBuffer.bits.ftqPtr := f3_ptr
@@ -189,6 +252,11 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   io.toIBuffer.bits.crossPageIPFFix := false.B
   io.toIBuffer.bits.flush := f3_flush
 
+  /**
+   * ******************************************************************************
+   * IFU writeback to FTQ
+   * ******************************************************************************
+   */
   val wb_enable = RegNext(f2_fire && !f2_flush, init = false.B) && !f3_flush
   val wb_valid = RegNext(wb_enable, init = false.B)
   val wb_cfi_idx = RegEnable(f3_ftq_req.cfi_idx.bits, wb_enable)
@@ -231,5 +299,5 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   io.debug.f1_fire := f1_fire
   io.debug.f2_fire := f2_fire
   io.debug.f3_fire := f3_fire
-  io.idle := !io.toIcache.valid && !f2_valid && !f3_valid
+  io.idle := !f0_valid && !f1_valid && !f2_valid && !f3_valid
 }

@@ -191,9 +191,11 @@ class LoadReplayReq(implicit p: Parameters) extends SSBundle {
   
   val lqIdx = UInt(log2Ceil(backendParams.loadQueueSize).W)
   val uop = new MicroOp()
-  val addr = UInt(ssParams.vaddrBitsExtended.W)
-  val is_paddr = Bool()
+  val vaddr = UInt(ssParams.vaddrBitsExtended.W)
+  val paddr = UInt(PAddrBits.W)
+  val paddr_valid = Bool()
 }
+
 
 
 class FromMissQueueIO(implicit p: Parameters) extends SSBundle {

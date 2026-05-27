@@ -556,7 +556,12 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
                        ((1.U << next_idx) - 1.U)(ssParams.bankWidth - 1, 0))
     val mask = (~mask_low)(ssParams.bankWidth - 1, 0)
     // 将掩码转换为 Vec[Bool] 格式
-    commitqueue(io.fromBackend.redirect.bits.ftqPtr.value) := commitqueue(io.fromBackend.redirect.bits.ftqPtr.value).zip(VecInit(mask.asBools)).map({case (a, b) => a | b})
+    when (io.fromBackend.redirect.bits.flushItself) {
+
+    }.otherwise(
+      commitqueue(io.fromBackend.redirect.bits.ftqPtr.value) := commitqueue(io.fromBackend.redirect.bits.ftqPtr.value).zip(VecInit(mask.asBools)).map({case (a, b) => a | b})
+    )
+
   }.elsewhen(fromifu_valid) {
     commitqueue(fromifu_bits.ftqPtr.value) := ifu_wb_data.inst_mask.asTypeOf(commitqueue(fromifu_bits.ftqPtr.value)).map(~_)
   }
@@ -657,21 +662,14 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   }
 
 
-  val s1_backend_redirect = RegNext(s0_backend_redirect, false.B)
+  // redirect 必须在后端给出的当拍就送到 IFU/ICache。
+  // 否则会出现：
+  // cycle 0 更新 ifuPtr 到 redirect 目标；
+  // cycle 1 FTQ 开始发送新目标请求，但延迟一拍的 redirect 也正好到 IFU，
+  // 结果这拍请求被 IFU 直接冲掉。
+  io.toIfu.redirect := backend_redirect
 
-  // TODO : cfi_idx 先不管
-  // new_entry.cfi_idx.valid := backend_redirect_bits.taken
-  // new_entry.cfi_idx.bits := backend_redirect_bits.cfi_idx
-
-
-
-
-
-  io.toIfu.redirect.valid := s1_backend_redirect
-  io.toIfu.redirect.bits := backend_redirect_bits
-
-  io.toIcache.redirect.valid := s1_backend_redirect
-  io.toIcache.redirect.bits := backend_redirect_bits
+  io.toIcache.redirect := backend_redirect
 
 
 }

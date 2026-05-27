@@ -93,9 +93,11 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   // 从重发请求构造 MemoryRequest
   val s0_replay_req = Wire(new MemoryRequest)
   s0_replay_req.uop := io.replay.bits.uop
-  s0_replay_req.addr := io.replay.bits.addr
-  s0_replay_req.is_paddr := io.replay.bits.is_paddr
+  s0_replay_req.vaddr := io.replay.bits.vaddr
+  s0_replay_req.paddr_valid := io.replay.bits.paddr_valid
+  s0_replay_req.paddr := io.replay.bits.paddr
   s0_replay_req.data := 0.U
+
   
   val s0_req = Mux(io.replay.valid, s0_replay_req, io.memReq.bits)
 
@@ -104,13 +106,14 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   // 地址对齐检查
   val s0_misaligned = MuxLookup(s0_req.uop.mem_size, false.B)(Seq(
     0.U -> false.B,                    // Byte: 总是对齐
-    1.U -> (s0_req.addr(0) =/= 0.U),   // Half: 检查最低位
-    2.U -> (s0_req.addr(1, 0) =/= 0.U), // Word: 检查低2位
-    3.U -> (s0_req.addr(2, 0) =/= 0.U)  // Double: 检查低3位
+    1.U -> (s0_req.vaddr(0) =/= 0.U),   // Half: 检查最低位
+    2.U -> (s0_req.vaddr(1, 0) =/= 0.U), // Word: 检查低2位
+    3.U -> (s0_req.vaddr(2, 0) =/= 0.U)  // Double: 检查低3位
   ))
+
   
   // 检查是否跨16B边界
-  val s0_cross_16b = (s0_req.addr(3, 0) + (1.U << s0_req.uop.mem_size)) > 16.U
+  val s0_cross_16b = (s0_req.vaddr(3, 0) + (1.U << s0_req.uop.mem_size)) > 16.U
   val s0_misalign_exception = s0_misaligned && s0_cross_16b
   
   // s0_ready取决于s1是否能接收（s1_ready）且没有flush
@@ -121,14 +124,16 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.memReq.ready := !io.replay.valid && s0_ready && !s0_flush
   io.replay.ready := s0_ready && !s0_flush
 
+  // TLBReq 沿用旧契约：当 is_paddr=1 时，vaddr 字段实际承载物理地址。
+  // replay 仍然保留原始 vaddr 供 VIPT/store-forward 使用，但送 TLB 时需要复用旧编码。
   io.tlb.req.valid := s0_fire && !s0_misalign_exception && !s0_flush
-  io.tlb.req.bits.vaddr := s0_req.addr
+  io.tlb.req.bits.vaddr := Mux(s0_req.paddr_valid, s0_req.paddr, s0_req.vaddr)
   io.tlb.req.bits.cmd := s0_req.uop.mem_cmd
-  io.tlb.req.bits.is_paddr := s0_req.is_paddr
+  io.tlb.req.bits.is_paddr := s0_req.paddr_valid
   
   // DCache tag 访问
   io.dcache.toDcache.s0_valid := s0_fire && !s0_misalign_exception
-  io.dcache.toDcache.s0_vaddr := s0_req.addr
+  io.dcache.toDcache.s0_vaddr := s0_req.vaddr
   
   // ========== Stage 0 -> Stage 1 流水线寄存器 ==========
   
@@ -168,7 +173,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   // Store 前递查询
 
   io.storeForward.req.valid := s1_fire && !s1_uncache
-  io.storeForward.req.bits.vaddr := s1_req.addr
+  io.storeForward.req.bits.vaddr := s1_req.vaddr
   io.storeForward.req.bits.paddr := s1_paddr
   io.storeForward.req.bits.size := s1_req.uop.mem_size
   io.storeForward.req.bits.stqIdx := s1_req.uop.stq_ptr
@@ -270,7 +275,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
 
   // s2_dcache_data 是按照8字节进行对齐的
   // forward 是从load 的地址开始计算的
-  val offset = s2_req.addr(2, 0)
+  val offset = s2_req.vaddr(2, 0)
   s2_merged_data := (s2_dcache_data >> (offset << 3)).asTypeOf(s2_merged_data)  // 默认使用 dcache 数据
 
   
@@ -333,7 +338,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   
   // 数据扩展和对齐
   // val s3_data = LoadDataGen(s3_data_raw, s3_req.addr, s3_req.uop.mem_size, s3_req.uop.mem_signed)
-  val s3_data = LoadDataGen(s3_data_raw.asUInt, s3_req.addr, s3_req.uop.mem_size, s3_req.uop.mem_signed)
+  val s3_data = LoadDataGen(s3_data_raw.asUInt, s3_req.vaddr, s3_req.uop.mem_size, s3_req.uop.mem_signed)
   
   // 写回逻辑
   io.writeBack.valid := s3_fire && !s3_need_replay && !s3_uncache
@@ -350,7 +355,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.writeBack.bits.exception := s3_has_exception
   io.writeBack.bits.rfWen := s3_req.uop.dst_rtype =/= RT_X
   io.writeBack.bits.exceptionVec := s3_exception_cause(15, 0)
-  io.writeBack.bits.memAddr := s3_req.addr
+  io.writeBack.bits.memAddr := s3_req.vaddr
   io.writeBack.bits.isMMIO := s3_mmio
   io.writeBack.bits.sfence := 0.U.asTypeOf(io.writeBack.bits.sfence)
 
@@ -358,7 +363,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   // 更新 LoadQueue（使用Decoupled握手）
   io.lq.update.valid := s3_fire && !s3_uncache
   io.lq.update.bits.lqIdx := s3_req.uop.ldq_ptr.value
-  io.lq.update.bits.vaddr := s3_req.addr
+  io.lq.update.bits.vaddr := s3_req.vaddr
   io.lq.update.bits.paddr.bits := s3_paddr
   io.lq.update.bits.paddr.valid := !s3_tlb_miss
   io.lq.update.bits.data.valid  := !s3_dcache_miss
@@ -371,7 +376,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
 
   io.uncache.valid := s3_valid && s3_uncache && !s3_flush && !s3_need_replay
   io.uncache.bits.uop := s3_req.uop
-  io.uncache.bits.addr := s3_req.addr
+  io.uncache.bits.addr := s3_req.vaddr
   io.uncache.bits.paddr := s3_paddr
   io.uncache.bits.mmio := s3_mmio
  

@@ -69,13 +69,13 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   // 地址对齐检查
   val s0_misaligned = MuxLookup(s0_req.uop.mem_size, false.B)(Seq(
     0.U -> false.B,                    // Byte: 总是对齐
-    1.U -> (s0_req.addr(0) =/= 0.U),   // Half: 检查最低位
-    2.U -> (s0_req.addr(1, 0) =/= 0.U), // Word: 检查低2位
-    3.U -> (s0_req.addr(2, 0) =/= 0.U)  // Double: 检查低3位
+    1.U -> (s0_req.vaddr(0) =/= 0.U),   // Half: 检查最低位
+    2.U -> (s0_req.vaddr(1, 0) =/= 0.U), // Word: 检查低2位
+    3.U -> (s0_req.vaddr(2, 0) =/= 0.U)  // Double: 检查低3位
   ))
   
   // 检查是否跨16B边界（简化实现：假设不支持跨边界访存）
-  val s0_cross_16b = (s0_req.addr(3, 0) + (1.U << s0_req.uop.mem_size)) > 16.U
+  val s0_cross_16b = (s0_req.vaddr(3, 0) + (1.U << s0_req.uop.mem_size)) > 16.U
   val s0_misalign_exception = s0_misaligned && s0_cross_16b
   
   // ready/fire：s0 是否能推进完全由 s1_ready 与 flush 决定
@@ -87,10 +87,11 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
 
 
   // TLB 请求
+  // TLBReq 沿用旧契约：当 is_paddr=1 时，vaddr 字段实际承载物理地址。
   io.tlb.req.valid := s0_fire && !s0_misalign_exception 
-  io.tlb.req.bits.vaddr := s0_req.addr
+  io.tlb.req.bits.vaddr := Mux(s0_req.paddr_valid, s0_req.paddr, s0_req.vaddr)
   io.tlb.req.bits.cmd := s0_req.uop.mem_cmd
-  io.tlb.req.bits.is_paddr := s0_req.is_paddr
+  io.tlb.req.bits.is_paddr := s0_req.paddr_valid
   
   // ========== Stage 1: RAW Violation Check ==========
 
@@ -123,10 +124,10 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   // 更新 StoreQueue：标记地址已就绪（只在没有异常时更新）
   io.sq.update_addr.valid := s1_valid && !s1_has_exception && !s1_flush
   io.sq.update_addr.bits.sqIdx := s1_req.uop.stq_ptr.value
-  io.sq.update_addr.bits.vaddr := s1_req.addr
+  io.sq.update_addr.bits.vaddr := s1_req.vaddr
   io.sq.update_addr.bits.paddr.bits := s1_paddr
   io.sq.update_addr.bits.data := s1_req.data
-  io.sq.update_addr.bits.mask := GenWriteMask(s1_req.addr, s1_req.uop.mem_size)
+  io.sq.update_addr.bits.mask := GenWriteMask(s1_req.vaddr, s1_req.uop.mem_size)
   io.sq.update_addr.bits.uncache := !s1_cacheable
   io.sq.update_addr.bits.mmio := s1_mmio
   io.sq.update_addr.bits.paddr.valid := !s1_tlb_miss 
@@ -170,7 +171,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   io.lq_raw.check.valid := s3_valid && !s3_tlb_miss && !s3_has_exception && !s3_flush && !io.redirect.valid
   io.lq_raw.check.bits.sqIdx := s3_req.uop.stq_ptr
   io.lq_raw.check.bits.paddr := s3_paddr
-  io.lq_raw.check.bits.mask := GenWriteMask(s3_req.addr, s3_req.uop.mem_size)
+  io.lq_raw.check.bits.mask := GenWriteMask(s3_req.vaddr, s3_req.uop.mem_size)
 
   val s3_raw_violation = io.lq_raw.check.resp.violation
   val s3_raw_ldIdx = io.lq_raw.check.resp.ldIdx
@@ -207,7 +208,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   io.writeBack.bits.exception := s3_has_exception
   io.writeBack.bits.rfWen := s3_req.uop.dst_rtype =/= RT_X
   io.writeBack.bits.exceptionVec := s3_exception_cause(15, 0)
-  io.writeBack.bits.memAddr := s3_req.addr
+  io.writeBack.bits.memAddr := s3_req.vaddr
   io.writeBack.bits.isMMIO := s3_mmio
   io.writeBack.bits.sfence := 0.U.asTypeOf(io.writeBack.bits.sfence)
 

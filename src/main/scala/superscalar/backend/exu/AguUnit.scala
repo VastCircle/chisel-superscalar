@@ -67,11 +67,12 @@ class AguUnit(implicit p: Parameters) extends SSModule
   // - DGEN: send store data update request (LSU will route by fu_code)
   io.memReq.valid := valid 
   io.memReq.bits.uop := uop
-  io.memReq.bits.addr := addr
+  io.memReq.bits.vaddr := addr
+  io.memReq.bits.paddr := 0.U
   // Regular load/store instructions carry virtual addresses.
   // Translation is disabled automatically when running in M mode or with satp.MODE=Bare,
   // so AGU should not bypass the MMU here.
-  io.memReq.bits.is_paddr := false.B
+  io.memReq.bits.paddr_valid := false.B
   io.memReq.bits.data := storeData  // Store 数据（used by DGEN path)
   // io.memReq.bits.cmd := uop.mem_cmd  // 访存命令 (Load/Store)
   // io.memReq.bits.size := uop.mem_size  // 访存大小

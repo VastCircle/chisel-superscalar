@@ -140,9 +140,10 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
 
   io.replay.valid := need_replay_vec.reduce(_ || _)
   io.replay.bits.uop := replayEntry.uop
-  io.replay.bits.addr := Mux(replayEntry.paddr.valid, replayEntry.paddr.bits, replayEntry.vaddr.bits)
+  io.replay.bits.vaddr := replayEntry.vaddr.bits
+  io.replay.bits.paddr := replayEntry.paddr.bits
   io.replay.bits.data := replayEntry.data.bits
-  io.replay.bits.is_paddr := replayEntry.paddr.valid
+  io.replay.bits.paddr_valid := replayEntry.paddr.valid
 
     
 

@@ -239,8 +239,10 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
     }
   }
 
+  val data_ready = RegNext(RegNext(io.fromStoreQueue.data_ready))
+
   entries.zipWithIndex.foreach { case (entry, idx) =>
-    val sqDataReady = io.fromStoreQueue.data_ready(entry.replay_stq_ptr.value)
+    val sqDataReady = data_ready(entry.replay_stq_ptr.value)
     val drainedPast = io.fromStoreQueue.drain_ptr > entry.replay_stq_ptr
     when (entry.valid && (entry.replay_case === 3.U) && (sqDataReady || drainedPast)) {
       can_replay_regs(idx) := true.B
@@ -271,8 +273,9 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
   io.replay.valid := need_replay_vec.reduce(_ || _)
   io.replay.bits.lqIdx := replayIdx
   io.replay.bits.uop := replayEntry.uop
-  io.replay.bits.addr := Mux(replayEntry.paddr.valid, replayEntry.paddr.bits, replayEntry.vaddr.bits)
-  io.replay.bits.is_paddr := replayEntry.paddr.valid
+  io.replay.bits.vaddr := replayEntry.vaddr.bits
+  io.replay.bits.paddr := replayEntry.paddr.bits
+  io.replay.bits.paddr_valid := replayEntry.paddr.valid
   
   when (io.replay.fire) {
     entries(replayIdx).need_replay := false.B

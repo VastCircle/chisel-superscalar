@@ -58,8 +58,9 @@ class BypassData(implicit p: Parameters) extends SSBundle {
  */
 class MemoryRequest(implicit p: Parameters) extends SSBundle {
   val uop  = new MicroOp()                                   // 微操作（包含 pdst 等信息）
-  val addr = UInt(ssParams.vaddrBitsExtended.W)              // 访存地址
-  val is_paddr = Bool()                                      // 访存地址是否为物理地址
+  val vaddr = UInt(ssParams.vaddrBitsExtended.W)              // 访存地址
+  val paddr = UInt(ssParams.vaddrBitsExtended.W)              // 访存地址
+  val paddr_valid = Bool()                                      // 访存地址是否为物理地址
   val data = UInt(ssParams.xlen.W)                           // Store 数据
 }
 
