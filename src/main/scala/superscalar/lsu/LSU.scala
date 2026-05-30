@@ -16,6 +16,7 @@ import superscalar.lsu.dcache.NonBlockingDCacheParams
 class LSU(implicit p: Parameters) extends SSModule {
   private val backendParams = BackendParams()
   private val dcacheParams = NonBlockingDCacheParams(nLoadPipes = backendParams.numLoadPipe)
+  require(backendParams.numLsuExu == 1, "Atomic routing currently assumes a single LSU execute pipe")
   
   val io = IO(new LSUIO)
   
@@ -49,6 +50,14 @@ class LSU(implicit p: Parameters) extends SSModule {
   
   // StoreUnit
   val storeUnits = Seq.fill(backendParams.numStorePipe)(Module(new StoreUnit))
+  val atomicsUnit = Module(new AtomicsUnit(dcacheParams))
+
+  atomicsUnit.io.memReq.bits := io.memReq(0).bits
+  atomicsUnit.io.memReq.valid := io.memReq(0).valid && io.memReq(0).bits.uop.isAtomic
+  atomicsUnit.io.redirect := io.redirect
+  atomicsUnit.io.tlbWakeup := io.tlbWakeup
+  atomicsUnit.io.mshrReady := io.fromMissQueue.mshr_ready
+  atomicsUnit.io.storeDrainEmpty := io.storeDrainEmpty
   
   // agu 发起请求
   for (i <- 0 until backendParams.numLsuExu) {
@@ -58,6 +67,7 @@ class LSU(implicit p: Parameters) extends SSModule {
 
     val isLoad  = memReq.bits.uop.uses_ldq
     val isStore = memReq.bits.uop.uses_stq
+    val isAtomic = memReq.bits.uop.isAtomic
     val isAgen  = memReq.bits.uop.iw_issued_partial_agen
     val isDgen  = memReq.bits.uop.iw_issued_partial_dgen
 
@@ -75,27 +85,34 @@ class LSU(implicit p: Parameters) extends SSModule {
     storeQueue.io.update_data(i).bits.data := memReq.bits.data
 
     // Backpressure / ready: accept when the selected sink is ready
-    val sinkReady = Mux(isLoad, loadUnit.io.memReq.ready,
+    val sinkReady = Mux(isAtomic, atomicsUnit.io.memReq.ready,
+                    Mux(isLoad, loadUnit.io.memReq.ready,
                     Mux(isStore && isAgen, storeUnit.io.memReq.ready,
                       Mux(isStore && isDgen, storeQueue.io.update_data(i).ready,
-                        true.B)))
+                        true.B))))
     memReq.ready := sinkReady
       
   }
   
   // 聚合LoadUnit和StoreUnit的writeBack
   for (i <- 0 until backendParams.numLsuExu) {
+    val atomicWb = atomicsUnit.io.writeBack
     val loadWb = loadUnits(i).io.writeBack
     val loadUncacheWb = loadQueue.io.uncacheWriteBack(i)
     val storeWb = storeUnits(i).io.writeBack
     
-    // 优先级：LoadUnit(cacheable) > LoadQueueUncache > StoreUnit
-    io.writeBack(i).bits := Mux(loadWb.valid, loadWb.bits, Mux(loadUncacheWb.valid, loadUncacheWb.bits, storeWb.bits))
-    io.writeBack(i).valid := loadWb.valid || loadUncacheWb.valid || storeWb.valid
+    // 优先级：Atomics > LoadUnit(cacheable) > LoadQueueUncache > StoreUnit
+    io.writeBack(i).bits := Mux(
+      atomicWb.valid,
+      atomicWb.bits,
+      Mux(loadWb.valid, loadWb.bits, Mux(loadUncacheWb.valid, loadUncacheWb.bits, storeWb.bits))
+    )
+    io.writeBack(i).valid := atomicWb.valid || loadWb.valid || loadUncacheWb.valid || storeWb.valid
 
-    loadWb.ready := true.B
-    loadUncacheWb.ready := !loadWb.valid
-    storeWb.ready := !loadWb.valid && !loadUncacheWb.valid
+    atomicWb.ready := true.B
+    loadWb.ready := !atomicWb.valid
+    loadUncacheWb.ready := !atomicWb.valid && !loadWb.valid
+    storeWb.ready := !atomicWb.valid && !loadWb.valid && !loadUncacheWb.valid
 
   }
 
@@ -193,7 +210,7 @@ class LSU(implicit p: Parameters) extends SSModule {
 
   // SBuffer flush信号
   // sbuffer.io.flush := io.redirect.valid
-  sbuffer.io.flush := io.flushSb
+  sbuffer.io.flush := io.flushSb || atomicsUnit.io.flushSbReq
   io.sbEmpty := sbuffer.io.empty
   
   // ========== LoadUnit 连接 ==========
@@ -267,6 +284,9 @@ class LSU(implicit p: Parameters) extends SSModule {
     loadUnit.io.redirect := io.redirect
   }
 
+  dcache.io.atomicReq <> atomicsUnit.io.dcache.req
+  atomicsUnit.io.dcache.resp := dcache.io.atomicResp
+
   io.maintenance.done := true.B
 
   loadQueue.io.uncache.req <> uncache.io.loadReq(0)
@@ -295,6 +315,8 @@ class LSU(implicit p: Parameters) extends SSModule {
     // 控制信号
     storeUnit.io.redirect := io.redirect
   }
+
+  io.tlb(backendParams.numLsuExu * 2) <> atomicsUnit.io.tlb
   
   // ========== 重定向信号仲裁 ==========
 

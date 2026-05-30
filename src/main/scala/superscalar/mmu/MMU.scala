@@ -2,7 +2,6 @@ package superscalar.mmu
 
 import chisel3._
 import chisel3.util._
-import freechips.rocketchip.rocket.M_XWR
 import freechips.rocketchip.tilelink._
 import org.chipsalliance.cde.config.Parameters
 import bus.tilelink._
@@ -22,7 +21,8 @@ class MMU(
   numLsuPorts: Int,
   nITLBEntries: Int = 8,
   nDTLBEntries: Int = 16
-)(implicit p: Parameters) extends SSModule {
+)(implicit p: Parameters) extends SSModule
+  with freechips.rocketchip.rocket.constants.MemoryOpConstants {
   val io = IO(new MMUIO(numLsuPorts))
 
   private val itlb = Module(new TLB(nITLBEntries, 1))
@@ -30,7 +30,10 @@ class MMU(
   private val ptw = Module(new PTW)
   private val ptwMemBridge = Module(new PTWMemBridge)
 
-  private def cmdToAccess(cmd: UInt): UInt = Mux(cmd === M_XWR, MmuAccessType.store, MmuAccessType.load)
+  private def cmdToAccess(cmd: UInt): UInt = {
+    val isStoreLike = cmd === M_XWR || cmd === M_XSC || isAMO(cmd)
+    Mux(isStoreLike, MmuAccessType.store, MmuAccessType.load)
+  }
 
   itlb.io.csr := io.csr
   dtlb.io.csr := io.csr

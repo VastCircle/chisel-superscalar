@@ -32,6 +32,12 @@ class MissQueueIO(params: NonBlockingDCacheParams)(implicit p: Parameters) exten
       val id = UInt(log2Ceil(backendParams.sbufferSize).W)
     }))
     
+    val atomic_alloc = Flipped(Decoupled(new Bundle {
+      val paddr = UInt(PAddrBits.W)
+      val vaddr = UInt(ssParams.vaddrBitsExtended.W)
+    }))
+    val atomic_mshr_id = Output(UInt(log2Ceil(params.nMSHRs).W))
+    
     // Refill 接口（到 MainPipe）
     val refill_req = Decoupled(new Bundle {
       val paddr = UInt(PAddrBits.W)
@@ -140,7 +146,7 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   dontTouch(free_idx)
   
   // ========== 分配仲裁器 ==========
-  val alloc_arb = Module(new RRArbiter(UInt(2.W), nLoadPipes + 1))
+  val alloc_arb = Module(new RRArbiter(UInt(2.W), nLoadPipes + 2))
   
   // ========== Load 分配逻辑 ==========
   // 为每个 Load pipe 创建分配请求信号
@@ -321,6 +327,36 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   dontTouch(store_primary_fire)
   dontTouch(store_secondary_fire)
 
+  val atomic_req = io.atomic_alloc
+  val atomic_paddr = atomic_req.bits.paddr
+  val atomic_match_vec = VecInit(entries.map { e =>
+    atomic_req.valid && e.io.req_addr.valid && getBlockAddr(e.io.req_addr.bits) === getBlockAddr(atomic_paddr)
+  })
+  val atomic_alias_match_vec = VecInit(entries.map(e => isAliasMatch(e.io.req_vaddr.bits, atomic_req.bits.vaddr)))
+  val atomic_secondary_ready_vec = VecInit(entries.map(_.io.secondary_ready))
+  val atomic_merge_vec = atomic_match_vec.zip(atomic_alias_match_vec).zip(atomic_secondary_ready_vec).map {
+    case ((m, a), r) => m && a && r
+  }
+  val atomic_reject_vec = atomic_match_vec.zip(atomic_alias_match_vec).zip(atomic_secondary_ready_vec).map {
+    case ((m, a), r) => m && (!a || !r)
+  }
+  val atomic_can_merge = Cat(atomic_merge_vec).orR
+  val atomic_merge_idx = PriorityEncoder(atomic_merge_vec)
+  val atomic_wbq_conflict = io.wbq_block_addr.map(wb =>
+    wb.valid && getBlockAddr(wb.bits) === getBlockAddr(atomic_paddr)
+  ).reduce(_||_)
+  val atomic_should_block = Cat(atomic_reject_vec).orR
+  val atomic_need_alloc = atomic_req.valid && !atomic_wbq_conflict && !atomic_should_block &&
+    ((atomic_can_merge && !atomic_should_block) || (!atomic_can_merge && has_free))
+  alloc_arb.io.in(nLoadPipes + 1).valid := atomic_need_alloc
+  alloc_arb.io.in(nLoadPipes + 1).bits := 2.U
+  atomic_req.ready := alloc_arb.io.in(nLoadPipes + 1).ready
+
+  val atomic_primary_fire = atomic_req.fire && !atomic_can_merge
+  val atomic_secondary_fire = atomic_req.fire && atomic_can_merge
+  val atomic_alloc_idx = Mux(atomic_can_merge, atomic_merge_idx, free_idx)
+  io.atomic_mshr_id := Mux(atomic_req.fire, atomic_alloc_idx, 0.U)
+
   
   // when (store_req.fire) {
   //   // when (store_can_merge) {
@@ -333,11 +369,13 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   
   // 仲裁器输出（用于调试）
   alloc_arb.io.out.ready := true.B
-  when (alloc_arb.io.out.fire) {
+    when (alloc_arb.io.out.fire) {
     when (alloc_arb.io.out.bits === 0.U) {
       // printf(p"[MissQueue] Arbiter granted Load allocation\n")
-    } .otherwise {
+    } .elsewhen (alloc_arb.io.out.bits === 1.U) {
       // printf(p"[MissQueue] Arbiter granted Store allocation\n")
+    } .otherwise {
+      // printf(p"[MissQueue] Arbiter granted Atomic allocation\n")
     }
   }
   
@@ -382,6 +420,35 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
       entries(i).io.secondary_bits.store_data := store_req.bits.data
       entries(i).io.secondary_bits.store_mask := store_req.bits.mask
       entries(i).io.secondary_bits.store_id := store_req.bits.id
+    }
+
+    val atomic_primary_match = atomic_primary_fire && atomic_alloc_idx === i.U
+    val atomic_secondary_match = atomic_secondary_fire && atomic_alloc_idx === i.U
+
+    when (atomic_primary_match && !has_load_primary && !store_primary_match) {
+      entries(i).io.primary_valid := true.B
+      entries(i).io.primary_bits.paddr := atomic_paddr
+      entries(i).io.primary_bits.vaddr := atomic_req.bits.vaddr
+      entries(i).io.primary_bits.cmd := 0.U
+      entries(i).io.primary_bits.is_load := false.B
+      entries(i).io.primary_bits.is_store := false.B
+      entries(i).io.primary_bits.pipe_id := 0.U
+      entries(i).io.primary_bits.store_data := 0.U
+      entries(i).io.primary_bits.store_mask := 0.U
+      entries(i).io.primary_bits.store_id := 0.U
+    }
+
+    when (atomic_secondary_match && !has_load_secondary && !store_secondary_match) {
+      entries(i).io.secondary_valid := true.B
+      entries(i).io.secondary_bits.is_load := false.B
+      entries(i).io.secondary_bits.is_store := false.B
+      entries(i).io.secondary_bits.pipe_id := 0.U
+      entries(i).io.secondary_bits.paddr := atomic_paddr
+      entries(i).io.secondary_bits.vaddr := atomic_req.bits.vaddr
+      entries(i).io.secondary_bits.cmd := 0.U
+      entries(i).io.secondary_bits.store_data := 0.U
+      entries(i).io.secondary_bits.store_mask := 0.U
+      entries(i).io.secondary_bits.store_id := 0.U
     }
   }
   

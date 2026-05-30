@@ -266,12 +266,14 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
   uop.mem_signed := !inst(14)
   uop.uses_ldq   := cs.uses_ldq
   uop.uses_stq   := cs.uses_stq
+  uop.isAtomic   := cs.is_amo
+  uop.aq         := inst(26)
+  uop.rl         := inst(25)
   uop.exception  := decodeException
   when (decodeException) {
     uop.exceptionVec := decodeExceptionCause
   }
 
-  // uop.is_amo     := cs.is_amo
   // uop.is_fence   := inst === FENCE
   // uop.is_fencei  := inst === FENCE_I
   // uop.is_sfence  := inst === SFENCE_VMA

@@ -317,6 +317,22 @@ class DCacheStoreReq(implicit p: Parameters) extends SSBundle {
   val id = UInt(log2Ceil(backendParams.sbufferSize).W)
 }
 
+class DCacheAtomicReq(implicit p: Parameters) extends SSBundle {
+  val vaddr = UInt(ssParams.vaddrBitsExtended.W)
+  val paddr = UInt(PAddrBits.W)
+  val cmd = UInt(freechips.rocketchip.rocket.M_SZ.W)
+  val size = UInt(2.W)
+  val data = UInt(ssParams.xlen.W)
+}
+
+class DCacheAtomicResp(params: dcache.NonBlockingDCacheParams)(implicit p: Parameters) extends SSBundle {
+  val data = UInt(ssParams.xlen.W)
+  val scFail = Bool()
+  val replay = Bool()
+  val mshrIdValid = Bool()
+  val mshrId = UInt(log2Ceil(params.nMSHRs).W)
+}
+
 class DCacheReadReq(implicit p: Parameters) extends SSBundle {
   val paddr = UInt(PAddrBits.W)
 }
@@ -533,7 +549,7 @@ class LSUIO(implicit p: Parameters) extends SSBundle {
 
   
   // ========== External Interfaces ==========
-  val tlb = Vec(backendParams.numLsuExu * 2, new TLBReq)
+  val tlb = Vec(backendParams.numLsuExu * 2 + 1, new TLBReq)
 
   val dmem = new TLBundle(SSTileLink.dmemBundleParams(ssParams.idBits))
   val uncacheMem = new TLBundle(SSTileLink.uncacheBundleParams(1))

@@ -21,7 +21,7 @@ case class SuperscalarCoreParams(
   val useHypervisor = false
   val useSupervisor = true
   val useDebug = false
-  val useAtomics = false
+  val useAtomics = true
   val useAtomicsOnlyForIO = false
   val useRVE = false
   val useConditionalZero = false

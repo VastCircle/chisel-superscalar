@@ -2,6 +2,8 @@ package superscalar.lsu.dcache
 
 import chisel3._
 import chisel3.util._
+import freechips.rocketchip.rocket.{AMOALU, LoadGen, StoreGen}
+import freechips.rocketchip.rocket.constants.MemoryOpConstants
 import freechips.rocketchip.tilelink.TLPermissions
 import org.chipsalliance.cde.config.Parameters
 import bus.tilelink._
@@ -27,6 +29,8 @@ class MainPipeIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extend
       val mask = UInt(params.blockBytes.W)
       val id = UInt(log2Ceil(backendParams.sbufferSize).W)
     }))
+
+    val atomic_req = Flipped(Decoupled(new DCacheAtomicReq))
     
     val refill_req = Flipped(Decoupled(new Bundle {
       val paddr = UInt(PAddrBits.W)
@@ -66,6 +70,8 @@ class MainPipeIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extend
       val success = Bool()
       val id = UInt(log2Ceil(params.nProbeQEntries).W)
     })
+
+    val atomic_resp = Valid(new DCacheAtomicResp(params))
     
     // Tag 数组读写接口
     val tagArray_read = new Bundle {
@@ -154,6 +160,12 @@ class MainPipeIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extend
       val id = UInt(log2Ceil(BackendParams().sbufferSize).W)
     })
 
+    val atomic_miss_alloc = Decoupled(new Bundle {
+      val paddr = UInt(PAddrBits.W)
+      val vaddr = UInt(ssParams.vaddrBitsExtended.W)
+    })
+    val atomic_miss_alloc_id = Input(UInt(log2Ceil(params.nMSHRs).W))
+
     val toMissQueue = Output(new Bundle {
       val s2_valid = Bool()
       val s2_mshr_id  = UInt(log2Ceil(params.nMSHRs).W)
@@ -178,10 +190,13 @@ class MainPipeIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extend
  * 优先级：probe_req > refill_req > store_req > amo_req
  * 
  */
-class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends SSModule {
+class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends SSModule
+  with MemoryOpConstants {
   val io = IO(new MainPipeIO(params))
   
   import params._
+
+  private def getBlockAddr(addr: UInt): UInt = addr(PAddrBits - 1, offsetBits)
   
   // ========== 流水线控制信号 ==========
   val s0_valid = WireInit(false.B)
@@ -208,8 +223,9 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val REQ_STORE = 0.U(2.W)
   val REQ_REFILL = 1.U(2.W)
   val REQ_PROBE = 2.U(2.W)
+  val REQ_ATOMIC = 3.U(2.W)
   
-  // 优先级仲裁：probe > refill > store
+  // 优先级仲裁：probe > refill > atomic > store
   val s0_req_type = WireInit(REQ_STORE)
   val s0_req_vaddr = WireInit(0.U(ssParams.vaddrBitsExtended.W))
   val s0_req_paddr = WireInit(0.U(PAddrBits.W))
@@ -224,6 +240,11 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
     s0_req_type := REQ_REFILL
     s0_req_vaddr := io.refill_req.bits.vaddr
     s0_req_paddr := io.refill_req.bits.paddr
+    s0_req_valid := true.B
+  } .elsewhen (io.atomic_req.valid) {
+    s0_req_type := REQ_ATOMIC
+    s0_req_vaddr := io.atomic_req.bits.vaddr
+    s0_req_paddr := io.atomic_req.bits.paddr
     s0_req_valid := true.B
   } .elsewhen (io.store_req.valid) {
     s0_req_type := REQ_STORE
@@ -251,6 +272,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   // 握手信号
   io.probe_req.ready := s0_ready && (s0_req_type === REQ_PROBE)
   io.refill_req.ready := s0_ready && (s0_req_type === REQ_REFILL)
+  io.atomic_req.ready := s0_ready && (s0_req_type === REQ_ATOMIC)
   io.store_req.ready := s0_ready && (s0_req_type === REQ_STORE)
   
   // 读取 tag 数组
@@ -277,6 +299,9 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s1_store_data = RegEnable(io.store_req.bits.data, 0.U.asTypeOf(io.store_req.bits.data), s0_fire)
   val s1_store_mask = RegEnable(io.store_req.bits.mask, 0.U, s0_fire)
   val s1_store_id = RegEnable(io.store_req.bits.id, 0.U, s0_fire)
+  val s1_atomic_cmd = RegEnable(io.atomic_req.bits.cmd, 0.U(M_SZ.W), s0_fire)
+  val s1_atomic_size = RegEnable(io.atomic_req.bits.size, 0.U, s0_fire)
+  val s1_atomic_data = RegEnable(io.atomic_req.bits.data, 0.U, s0_fire)
   val s1_refill_mshr_id = RegEnable(io.refill_req.bits.mshr_id, 0.U, s0_fire)
   val s1_refill_is_store = RegEnable(io.refill_req.bits.is_store, false.B, s0_fire)
   val s1_refill_store_id = RegEnable(io.refill_req.bits.store_id, 0.U, s0_fire)
@@ -345,6 +370,9 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s2_store_data = RegEnable(s1_store_data, 0.U.asTypeOf(s1_store_data), s1_fire)
   val s2_store_mask = RegEnable(s1_store_mask, 0.U, s1_fire)
   val s2_store_id = RegEnable(s1_store_id, 0.U, s1_fire)
+  val s2_atomic_cmd = RegEnable(s1_atomic_cmd, 0.U(M_SZ.W), s1_fire)
+  val s2_atomic_size = RegEnable(s1_atomic_size, 0.U, s1_fire)
+  val s2_atomic_data = RegEnable(s1_atomic_data, 0.U, s1_fire)
   val s2_refill_mshr_id = RegEnable(s1_refill_mshr_id, 0.U, s1_fire)
   val s2_refill_is_store = RegEnable(s1_refill_is_store, false.B, s1_fire)
   val s2_refill_store_id = RegEnable(s1_refill_store_id, 0.U, s1_fire)
@@ -357,22 +385,59 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
 
   val s2_store_miss = s2_req_type === REQ_STORE && !s2_hit
 
-  s2_fire := s2_valid && s3_ready 
-  // Store miss: 如果 MissQueue 不 ready 或 WBQ 阻塞 miss req，则走 replay 路径（不分配 MSHR，让 SBuffer 之后重发）
-  val s2_store_replay = s2_valid && s2_store_miss && (!io.store_miss_alloc.ready || io.wbq_block_miss_req)
-
-
-  val miss_ready = Mux(s2_store_miss && !s2_store_replay, io.store_miss_alloc.ready, true.B)
-
-  s3_ready := miss_ready || !s3_valid
-
-
-
-  
   s2_idx := RegEnable(s1_idx, 0.U, s1_fire)
   val s2_tag = s2_paddr(PAddrBits-1, untagBits)
   
   val s2_old_data = DataHoldBypass(io.dataArray_read.resp,RegNext(s1_fire))
+
+  val s2_atomic_word_idx = s2_paddr(offsetBits - 1, 3)
+  val s2_atomic_old_word = s2_old_data(s2_atomic_word_idx)
+  val s2_atomic_storegen = new StoreGen(s2_atomic_size, s2_paddr(2, 0), s2_atomic_data, wordBits / 8)
+  val s2_atomic_loadgen = new LoadGen(s2_atomic_size, true.B, s2_paddr(2, 0), s2_atomic_old_word, false.B, wordBits / 8)
+  val s2_atomic_mask = s2_atomic_storegen.mask
+  val s2_atomic_store_word = s2_atomic_storegen.data
+  val s2_atomic_store_wmask = FillInterleaved(8, s2_atomic_mask)
+
+  val amoalu = Module(new AMOALU(wordBits))
+  amoalu.io.mask := s2_atomic_mask
+  amoalu.io.cmd := s2_atomic_cmd
+  amoalu.io.lhs := s2_atomic_old_word
+  amoalu.io.rhs := s2_atomic_store_word
+
+  val lrscValid = RegInit(false.B)
+  val lrscAddr = Reg(UInt((PAddrBits - offsetBits).W))
+  val lrscCount = RegInit(0.U(log2Ceil(81).W))
+
+  when (lrscValid) {
+    when (lrscCount === 0.U) {
+      lrscValid := false.B
+    } .otherwise {
+      lrscCount := lrscCount - 1.U
+    }
+  }
+
+  when (io.flush) {
+    lrscValid := false.B
+    lrscCount := 0.U
+  }
+
+  val s2_sc_fail = s2_req_type === REQ_ATOMIC && s2_atomic_cmd === M_XSC &&
+    !(lrscValid && lrscAddr === getBlockAddr(s2_paddr))
+  val s2_atomic_miss = s2_req_type === REQ_ATOMIC && !s2_sc_fail && !s2_hit
+
+  s2_fire := s2_valid && s3_ready 
+  // Store miss: 如果 MissQueue 不 ready 或 WBQ 阻塞 miss req，则走 replay 路径（不分配 MSHR，让 SBuffer 之后重发）
+  val s2_store_replay = s2_valid && s2_store_miss && (!io.store_miss_alloc.ready || io.wbq_block_miss_req)
+  val s2_atomic_replay = s2_valid && s2_atomic_miss
+
+
+  val miss_ready = Mux(
+    s2_store_miss && !s2_store_replay,
+    io.store_miss_alloc.ready,
+    Mux(s2_atomic_miss, io.atomic_miss_alloc.ready, true.B)
+  )
+
+  s3_ready := miss_ready || !s3_valid
 
   io.toMissQueue.s2_valid := s2_valid
   io.toMissQueue.s2_mshr_id := s2_refill_mshr_id
@@ -384,6 +449,9 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   io.store_miss_alloc.bits.data := s2_store_data.asUInt
   io.store_miss_alloc.bits.mask := s2_store_mask
   io.store_miss_alloc.bits.id := s2_store_id
+  io.atomic_miss_alloc.valid := s2_valid && s2_atomic_miss
+  io.atomic_miss_alloc.bits.paddr := s2_paddr
+  io.atomic_miss_alloc.bits.vaddr := s2_vaddr
 
   when (io.store_miss_alloc.fire) {
     // printf(p"[MainPipe] store miss alloc paddr=0x${Hexadecimal(s2_paddr)} id=${s2_store_id}\n")
@@ -401,6 +469,15 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
 
     s2_new_data := data_buffer.asUInt.asTypeOf(s2_new_data)
 
+  } .elsewhen (s2_req_type === REQ_ATOMIC) {
+    val atomic_line = WireInit(s2_old_data)
+    val atomic_new_word = Mux(
+      s2_atomic_cmd === M_XSC,
+      (s2_atomic_old_word & ~s2_atomic_store_wmask) | (s2_atomic_store_word & s2_atomic_store_wmask),
+      amoalu.io.out
+    )
+    atomic_line(s2_atomic_word_idx) := atomic_new_word
+    s2_new_data := atomic_line
   } .elsewhen (s2_req_type === REQ_REFILL) {
     // Refill: 使用 MSHR 前递的数据
     s2_new_data := io.refill_data.asTypeOf(s2_new_data)
@@ -431,6 +508,12 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s3_new_data = RegEnable(s2_new_data, 0.U.asTypeOf(s2_new_data), s2_fire)
   val s3_old_data = RegEnable(s2_old_data, 0.U.asTypeOf(s2_old_data), s2_fire)
   val s3_store_id = RegEnable(s2_store_id, 0.U, s2_fire)
+  val s3_atomic_cmd = RegEnable(s2_atomic_cmd, 0.U(M_SZ.W), s2_fire)
+  val s3_atomic_ret_data = RegEnable(s2_atomic_loadgen.data, 0.U, s2_fire)
+  val s3_atomic_sc_fail = RegEnable(s2_sc_fail, false.B, s2_fire)
+  val s3_atomic_replay = RegEnable(s2_atomic_replay, false.B, s2_fire)
+  val s3_atomic_mshr_valid = RegEnable(io.atomic_miss_alloc.fire, false.B, s2_fire)
+  val s3_atomic_mshr_id = RegEnable(io.atomic_miss_alloc_id, 0.U, s2_fire)
   val s3_refill_mshr_id = RegEnable(s2_refill_mshr_id, 0.U, s2_fire)
   val s3_refill_is_store = RegEnable(s2_refill_is_store, false.B, s2_fire)
   val s3_refill_store_id = RegEnable(s2_refill_store_id, 0.U, s2_fire)
@@ -453,6 +536,10 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s3_probe_meta = Mux(s3_hit, s3_meta_vec(s3_hit_way), 0.U(2.W))
   val s3_probe_has_line = s3_hit
   val s3_probe_dirty = s3_probe_meta === 3.U
+  val s3_atomic_hit_write = s3_req_type === REQ_ATOMIC &&
+    !s3_atomic_replay &&
+    !s3_atomic_sc_fail &&
+    (s3_atomic_cmd =/= M_XLR)
   
   // 写入 Tag 数组
   io.tagArray_write.valid := s3_fire && (s3_req_type === REQ_REFILL)
@@ -465,7 +552,8 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   // 写入 Data 数组（所有 bank）
   io.dataArray_write.valid := s3_fire &&
     !(s3_req_type === REQ_STORE && !s3_hit) &&
-    (s3_req_type =/= REQ_PROBE)
+    (s3_req_type =/= REQ_PROBE) &&
+    !(s3_req_type === REQ_ATOMIC && (!s3_atomic_hit_write || !s3_hit))
   io.dataArray_write.set := s3_idx
   io.dataArray_write.bank := 0.U
   io.dataArray_write.way := s3_access_way
@@ -481,6 +569,8 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s3_probe_next_meta = WireInit(0.U(2.W))
   when (s3_req_type === REQ_STORE) {
     s3_new_meta := 3.U  // Dirty
+  } .elsewhen (s3_req_type === REQ_ATOMIC) {
+    s3_new_meta := 3.U
   } .elsewhen (s3_req_type === REQ_REFILL) {
     s3_new_meta := Mux(s3_refill_is_store, 3.U, 2.U)  // store refill -> Dirty
   } .elsewhen (s3_req_type === REQ_PROBE) {
@@ -554,14 +644,22 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   
   val s3_probe_meta_change = s3_probe_has_line && (s3_probe_next_meta =/= s3_probe_meta)
   io.metaArray_write.valid := s3_fire &&
-    (Mux(s3_req_type === REQ_PROBE, s3_probe_meta_change, !(s3_req_type === REQ_STORE && !s3_hit)))
+    (Mux(
+      s3_req_type === REQ_PROBE,
+      s3_probe_meta_change,
+      Mux(
+        s3_req_type === REQ_ATOMIC,
+        s3_atomic_hit_write && s3_hit,
+        !(s3_req_type === REQ_STORE && !s3_hit)
+      )
+    ))
   io.metaArray_write.set := s3_idx
   io.metaArray_write.way := Mux(s3_req_type === REQ_PROBE, s3_hit_way, s3_access_way)
   io.metaArray_write.meta := s3_new_meta
 
   
   // 更新 PLRU
-  io.plru_update.valid := s3_fire && s3_hit && (s3_req_type =/= REQ_PROBE)
+  io.plru_update.valid := s3_fire && s3_hit && (s3_req_type =/= REQ_PROBE) && !(s3_req_type === REQ_ATOMIC && s3_atomic_replay)
   io.plru_update.set := s3_idx
   io.plru_update.way := s3_hit_way
   
@@ -606,6 +704,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s3_store_replay_fire = s3_fire && s3_store_repaly
   val s3_store_hit_fire = s3_fire && (s3_req_type === REQ_STORE) && s3_hit
   val refill_store_fire = io.refill_resp.valid && io.refill_resp.bits.is_store
+  val s3_atomic_fire = s3_fire && (s3_req_type === REQ_ATOMIC)
 
   when (s3_store_replay_fire) {
     // printf(p"[MainPipe] store replay paddr=0x${Hexadecimal(s3_paddr)} miss_alloc_ready=${io.store_miss_alloc.ready} wbq_block=${io.wbq_block_miss_req}\n")
@@ -630,6 +729,42 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   io.probe_resp.valid := s3_fire && (s3_req_type === REQ_PROBE)
   io.probe_resp.bits.success := true.B
   io.probe_resp.bits.id := s3_probe_id
+  io.atomic_resp.valid := s3_atomic_fire
+  io.atomic_resp.bits.data := Mux(s3_atomic_cmd === M_XSC, Mux(s3_atomic_sc_fail, 1.U, 0.U), s3_atomic_ret_data)
+  io.atomic_resp.bits.scFail := s3_atomic_sc_fail
+  io.atomic_resp.bits.replay := s3_atomic_replay
+  io.atomic_resp.bits.mshrIdValid := s3_atomic_mshr_valid
+  io.atomic_resp.bits.mshrId := s3_atomic_mshr_id
+
+  when (!io.flush && s3_fire && s3_req_type === REQ_ATOMIC) {
+    when (s3_atomic_cmd === M_XLR && s3_hit && !s3_atomic_replay) {
+      lrscValid := true.B
+      lrscAddr := getBlockAddr(s3_paddr)
+      lrscCount := 79.U
+    } .elsewhen (s3_atomic_cmd === M_XSC && !s3_atomic_replay) {
+      lrscValid := false.B
+      lrscCount := 0.U
+    }
+  }
+
+  when (!io.flush && s3_fire && s3_req_type === REQ_STORE && s3_hit && lrscValid && lrscAddr === getBlockAddr(s3_paddr)) {
+    lrscValid := false.B
+    lrscCount := 0.U
+  }
+  when (!io.flush && s3_fire && s3_req_type === REQ_ATOMIC && !s3_atomic_replay &&
+    lrscValid && lrscAddr === getBlockAddr(s3_paddr) &&
+    s3_atomic_cmd =/= M_XLR && s3_atomic_cmd =/= M_XSC) {
+    lrscValid := false.B
+    lrscCount := 0.U
+  }
+  when (!io.flush && s3_fire && s3_req_type === REQ_REFILL && !s3_hit && s3_victim_valid && lrscValid && lrscAddr === getBlockAddr(s3_victim_wb_paddr)) {
+    lrscValid := false.B
+    lrscCount := 0.U
+  }
+  when (!io.flush && s3_fire && s3_req_type === REQ_PROBE && s3_probe_has_line && lrscValid && lrscAddr === getBlockAddr(s3_paddr)) {
+    lrscValid := false.B
+    lrscCount := 0.U
+  }
   
   // ========== 调试信息 ==========
   when (s3_fire) {

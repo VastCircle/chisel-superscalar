@@ -1,0 +1,175 @@
+package superscalar.lsu
+
+import chisel3._
+import chisel3.util._
+import freechips.rocketchip.rocket.Causes
+import freechips.rocketchip.rocket.constants.MemoryOpConstants
+import org.chipsalliance.cde.config.Parameters
+import superscalar.RedirectBundle
+import superscalar.backend.BackendBundles.ExuOutBundle
+import superscalar.backend.exu.MemoryRequest
+import superscalar.common._
+import superscalar.lsu.dcache.NonBlockingDCacheParams
+import superscalar.mmu.{MmuConstants, TLBWakeup}
+
+class AtomicsUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(implicit p: Parameters)
+  extends SSModule
+  with MemoryOpConstants {
+  val io = IO(new Bundle {
+    val memReq = Flipped(Decoupled(new MemoryRequest))
+    val writeBack = Decoupled(new ExuOutBundle)
+    val tlb = new TLBReq
+    val dcache = new Bundle {
+      val req = Decoupled(new DCacheAtomicReq)
+      val resp = Input(Valid(new DCacheAtomicResp(params)))
+    }
+    val redirect = Flipped(Valid(new RedirectBundle))
+    val tlbWakeup = Input(Valid(new TLBWakeup))
+    val mshrReady = Input(Vec(params.nMSHRs, Bool()))
+    val storeDrainEmpty = Input(Bool())
+    val flushSbReq = Output(Bool())
+  })
+
+  val sIdle :: sWaitDrain :: sTlbReq :: sTlbResp :: sTlbMiss :: sDcacheReq :: sDcacheResp :: sWaitMiss :: sWb :: Nil = Enum(9)
+  val state = RegInit(sIdle)
+
+  val reqReg = Reg(new MemoryRequest)
+  val paddrReg = Reg(UInt(PAddrBits.W))
+  val wbReg = Reg(new ExuOutBundle)
+  val waitMshrValid = RegInit(false.B)
+  val waitMshrId = Reg(UInt(log2Ceil(params.nMSHRs).W))
+
+  val reqFlush = state =/= sIdle && reqReg.uop.rob_ptr.needFlush(io.redirect)
+  when (reqFlush) {
+    state := sIdle
+    waitMshrValid := false.B
+  }
+
+  private def isMisaligned(addr: UInt, size: UInt): Bool = MuxLookup(size, false.B)(Seq(
+    0.U -> false.B,
+    1.U -> (addr(0) =/= 0.U),
+    2.U -> (addr(1, 0) =/= 0.U),
+    3.U -> (addr(2, 0) =/= 0.U)
+  ))
+
+  private def isStoreLike(cmd: UInt): Bool = cmd === M_XSC || isAMO(cmd)
+
+  private def makeWriteBack(data: UInt, exception: Bool, cause: UInt, isMmio: Bool): ExuOutBundle = {
+    val wb = WireInit(0.U.asTypeOf(new ExuOutBundle))
+    wb.uop := reqReg.uop
+    wb.pdest := reqReg.uop.pdst
+    wb.data := data
+    wb.rfWen := reqReg.uop.dst_rtype =/= RT_X
+    wb.robPtr := reqReg.uop.rob_ptr
+    wb.redirect := 0.U.asTypeOf(wb.redirect)
+    wb.exception := exception
+    wb.exceptionVec := cause
+    wb.debug_pc := reqReg.uop.pc
+    wb.memAddr := reqReg.vaddr
+    wb.isMMIO := isMmio
+    wb.sfence := 0.U.asTypeOf(wb.sfence)
+    wb
+  }
+
+  io.memReq.ready := state === sIdle && !reqFlush
+  io.tlb.req.valid := state === sTlbReq
+  io.tlb.req.bits.vaddr := Mux(reqReg.paddr_valid, reqReg.paddr, reqReg.vaddr)
+  io.tlb.req.bits.cmd := reqReg.uop.mem_cmd
+  io.tlb.req.bits.is_paddr := reqReg.paddr_valid
+
+  io.dcache.req.valid := state === sDcacheReq
+  io.dcache.req.bits.vaddr := reqReg.vaddr
+  io.dcache.req.bits.paddr := paddrReg
+  io.dcache.req.bits.cmd := reqReg.uop.mem_cmd
+  io.dcache.req.bits.size := reqReg.uop.mem_size
+  io.dcache.req.bits.data := reqReg.data
+
+  io.writeBack.valid := state === sWb
+  io.writeBack.bits := wbReg
+  io.flushSbReq := state =/= sIdle && state =/= sWb
+
+  val reqVpn = reqReg.vaddr(38, 12)
+  val misaligned = isMisaligned(reqReg.vaddr, reqReg.uop.mem_size)
+  val misalignedCause = Mux(reqReg.uop.mem_cmd === M_XLR, Causes.misaligned_load.U, Causes.misaligned_store.U)
+  val accessFaultCause = Mux(isStoreLike(reqReg.uop.mem_cmd), Causes.store_access.U, Causes.load_access.U)
+
+  switch (state) {
+    is (sIdle) {
+      when (io.memReq.fire) {
+        reqReg := io.memReq.bits
+        waitMshrValid := false.B
+        state := sWaitDrain
+      }
+    }
+
+    is (sWaitDrain) {
+      when (misaligned) {
+        wbReg := makeWriteBack(0.U, true.B, misalignedCause, false.B)
+        state := sWb
+      } .elsewhen (io.storeDrainEmpty) {
+        state := sTlbReq
+      }
+    }
+
+    is (sTlbReq) {
+      when (io.tlb.req.fire) {
+        state := sTlbResp
+      }
+    }
+
+    is (sTlbResp) {
+      when (io.tlb.resp.exception) {
+        wbReg := makeWriteBack(0.U, true.B, io.tlb.resp.exc_cause, false.B)
+        state := sWb
+      } .elsewhen (io.tlb.resp.miss) {
+        state := sTlbMiss
+      } .elsewhen (!io.tlb.resp.cacheable || io.tlb.resp.mmio) {
+        wbReg := makeWriteBack(0.U, true.B, accessFaultCause, io.tlb.resp.mmio)
+        state := sWb
+      } .otherwise {
+        paddrReg := io.tlb.resp.paddr
+        state := sDcacheReq
+      }
+    }
+
+    is (sTlbMiss) {
+      when (io.tlbWakeup.valid && io.tlbWakeup.bits.vpn === reqVpn) {
+        state := sTlbReq
+      }
+    }
+
+    is (sDcacheReq) {
+      when (io.dcache.req.fire) {
+        state := sDcacheResp
+      }
+    }
+
+    is (sDcacheResp) {
+      when (io.dcache.resp.valid) {
+        when (io.dcache.resp.bits.replay) {
+          waitMshrValid := io.dcache.resp.bits.mshrIdValid
+          waitMshrId := io.dcache.resp.bits.mshrId
+          state := Mux(io.dcache.resp.bits.mshrIdValid, sWaitMiss, sDcacheReq)
+        } .otherwise {
+          val scData = Mux(io.dcache.resp.bits.scFail, 1.U, 0.U)
+          val wbData = Mux(reqReg.uop.mem_cmd === M_XSC, scData, io.dcache.resp.bits.data)
+          wbReg := makeWriteBack(wbData, false.B, 0.U, false.B)
+          state := sWb
+        }
+      }
+    }
+
+    is (sWaitMiss) {
+      when (waitMshrValid && io.mshrReady(waitMshrId)) {
+        waitMshrValid := false.B
+        state := sDcacheReq
+      }
+    }
+
+    is (sWb) {
+      when (io.writeBack.fire) {
+        state := sIdle
+      }
+    }
+  }
+}

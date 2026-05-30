@@ -162,30 +162,30 @@ object DecodeTables
     FENCE              -> List(Y, N, fc2oh(FC_CSR) , RT_X  , RT_X  , RT_X  , N, IS_N, N, N, N, M_X     , Y, Y, CSR.N, DW_XPR, FN_ADD , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X), // TODO PERF make fence higher performance
                                                                                                                              // currently serializes pipeline
     // A-type
-    AMOADD_W           -> List(Y, N, FCOH_STORE    , RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, Y, Y, M_XA_ADD, Y, Y, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X), // TODO make AMOs higherperformance
-    AMOXOR_W           -> List(Y, N, FCOH_STORE    , RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, Y, Y, M_XA_XOR, Y, Y, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
-    AMOSWAP_W          -> List(Y, N, FCOH_STORE    , RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, Y, Y, M_XA_SWAP,Y, Y, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
-    AMOAND_W           -> List(Y, N, FCOH_STORE    , RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, Y, Y, M_XA_AND, Y, Y, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
-    AMOOR_W            -> List(Y, N, FCOH_STORE    , RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, Y, Y, M_XA_OR,  Y, Y, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
-    AMOMIN_W           -> List(Y, N, FCOH_STORE    , RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, Y, Y, M_XA_MIN, Y, Y, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
-    AMOMINU_W          -> List(Y, N, FCOH_STORE    , RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, Y, Y, M_XA_MINU,Y, Y, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
-    AMOMAX_W           -> List(Y, N, FCOH_STORE    , RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, Y, Y, M_XA_MAX, Y, Y, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
-    AMOMAXU_W          -> List(Y, N, FCOH_STORE    , RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, Y, Y, M_XA_MAXU,Y, Y, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
+    AMOADD_W           -> List(Y, N, fc2oh(FC_AGEN), RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, N, Y, M_XA_ADD, Y, N, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
+    AMOXOR_W           -> List(Y, N, fc2oh(FC_AGEN), RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, N, Y, M_XA_XOR, Y, N, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
+    AMOSWAP_W          -> List(Y, N, fc2oh(FC_AGEN), RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, N, Y, M_XA_SWAP,Y, N, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
+    AMOAND_W           -> List(Y, N, fc2oh(FC_AGEN), RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, N, Y, M_XA_AND, Y, N, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
+    AMOOR_W            -> List(Y, N, fc2oh(FC_AGEN), RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, N, Y, M_XA_OR,  Y, N, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
+    AMOMIN_W           -> List(Y, N, fc2oh(FC_AGEN), RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, N, Y, M_XA_MIN, Y, N, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
+    AMOMINU_W          -> List(Y, N, fc2oh(FC_AGEN), RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, N, Y, M_XA_MINU,Y, N, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
+    AMOMAX_W           -> List(Y, N, fc2oh(FC_AGEN), RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, N, Y, M_XA_MAX, Y, N, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
+    AMOMAXU_W          -> List(Y, N, fc2oh(FC_AGEN), RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, N, Y, M_XA_MAXU,Y, N, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
 
-    AMOADD_D           -> List(Y, N, FCOH_STORE    , RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, Y, Y, M_XA_ADD, Y, Y, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
-    AMOXOR_D           -> List(Y, N, FCOH_STORE    , RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, Y, Y, M_XA_XOR, Y, Y, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
-    AMOSWAP_D          -> List(Y, N, FCOH_STORE    , RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, Y, Y, M_XA_SWAP,Y, Y, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
-    AMOAND_D           -> List(Y, N, FCOH_STORE    , RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, Y, Y, M_XA_AND, Y, Y, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
-    AMOOR_D            -> List(Y, N, FCOH_STORE    , RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, Y, Y, M_XA_OR,  Y, Y, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
-    AMOMIN_D           -> List(Y, N, FCOH_STORE    , RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, Y, Y, M_XA_MIN, Y, Y, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
-    AMOMINU_D          -> List(Y, N, FCOH_STORE    , RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, Y, Y, M_XA_MINU,Y, Y, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
-    AMOMAX_D           -> List(Y, N, FCOH_STORE    , RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, Y, Y, M_XA_MAX, Y, Y, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
-    AMOMAXU_D          -> List(Y, N, FCOH_STORE    , RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, Y, Y, M_XA_MAXU,Y, Y, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
+    AMOADD_D           -> List(Y, N, fc2oh(FC_AGEN), RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, N, Y, M_XA_ADD, Y, N, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
+    AMOXOR_D           -> List(Y, N, fc2oh(FC_AGEN), RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, N, Y, M_XA_XOR, Y, N, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
+    AMOSWAP_D          -> List(Y, N, fc2oh(FC_AGEN), RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, N, Y, M_XA_SWAP,Y, N, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
+    AMOAND_D           -> List(Y, N, fc2oh(FC_AGEN), RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, N, Y, M_XA_AND, Y, N, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
+    AMOOR_D            -> List(Y, N, fc2oh(FC_AGEN), RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, N, Y, M_XA_OR,  Y, N, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
+    AMOMIN_D           -> List(Y, N, fc2oh(FC_AGEN), RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, N, Y, M_XA_MIN, Y, N, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
+    AMOMINU_D          -> List(Y, N, fc2oh(FC_AGEN), RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, N, Y, M_XA_MINU,Y, N, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
+    AMOMAX_D           -> List(Y, N, fc2oh(FC_AGEN), RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, N, Y, M_XA_MAX, Y, N, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
+    AMOMAXU_D          -> List(Y, N, fc2oh(FC_AGEN), RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, N, Y, M_XA_MAXU,Y, N, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
 
-    LR_W               -> List(Y, N, fc2oh(FC_AGEN), RT_FIX, RT_FIX, RT_X  , N, IS_N, Y, N, N, M_XLR   , Y, Y, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
-    LR_D               -> List(Y, N, fc2oh(FC_AGEN), RT_FIX, RT_FIX, RT_X  , N, IS_N, Y, N, N, M_XLR   , Y, Y, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
-    SC_W               -> List(Y, N, FCOH_STORE    , RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, Y, Y, M_XSC   , Y, Y, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
-    SC_D               -> List(Y, N, FCOH_STORE    , RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, Y, Y, M_XSC   , Y, Y, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X)
+    LR_W               -> List(Y, N, fc2oh(FC_AGEN), RT_FIX, RT_FIX, RT_X  , N, IS_N, N, N, Y, M_XLR   , Y, N, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
+    LR_D               -> List(Y, N, fc2oh(FC_AGEN), RT_FIX, RT_FIX, RT_X  , N, IS_N, N, N, Y, M_XLR   , Y, N, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
+    SC_W               -> List(Y, N, fc2oh(FC_AGEN), RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, N, Y, M_XSC   , Y, N, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),
+    SC_D               -> List(Y, N, fc2oh(FC_AGEN), RT_FIX, RT_FIX, RT_FIX, N, IS_N, N, N, Y, M_XSC   , Y, N, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X)
   )
   def F_table: Seq[(BitPat, List[BitPat])] = Seq(
     FLW                -> List(Y, Y, fc2oh(FC_AGEN), RT_FLT, RT_FIX, RT_X  , N, IS_I, Y, N, N, M_XRD   , N, N, CSR.N, DW_X  , FN_X   , X,X,X,X,X, X,X,X,X,X,X,X, X,X,X,X),

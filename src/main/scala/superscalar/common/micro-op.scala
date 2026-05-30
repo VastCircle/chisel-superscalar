@@ -108,7 +108,9 @@ class MicroOp(implicit p: Parameters) extends SSBundle
   // val is_fence         = Bool()
   // val is_fencei        = Bool()
   val is_sfence        = Bool()
-  // val is_amo           = Bool()
+  val isAtomic        = Bool()
+  val aq              = Bool()
+  val rl              = Bool()
   val is_eret          = Bool()
   val is_sys_pc2epc    = Bool()                      // Is a ECall or Breakpoint -- both set EPC to PC.
   // val is_rocc          = Bool()

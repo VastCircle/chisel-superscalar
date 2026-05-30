@@ -55,7 +55,7 @@ class Core(implicit p: Parameters) extends SSModule {
 
   // ========== 实例化后端模块 ==========
   val backend = Module(new Backend)
-  val mmu = MMU(BackendParams().numLsuExu * 2)
+  val mmu = MMU(BackendParams().numLsuExu * 2 + 1)
 
   backend.io.dmem <> io.dmem
   backend.io.uncacheMem <> io.uncacheMem

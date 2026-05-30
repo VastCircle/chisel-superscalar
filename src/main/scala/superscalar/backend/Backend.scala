@@ -50,7 +50,7 @@ class Backend(implicit p: Parameters) extends SSModule {
     
     // ========== 内存接口 ==========
     // TLB 接口（连接到 LSU）
-    val tlb = Vec(backendParams.numLsuExu * 2, new TLBReq)
+    val tlb = Vec(backendParams.numLsuExu * 2 + 1, new TLBReq)
     
     // DCache 接口（连接到 LSU）
     val dmem = new TLBundle(SSTileLink.dmemBundleParams(ssParams.idBits))
@@ -390,7 +390,9 @@ class Backend(implicit p: Parameters) extends SSModule {
   for (i <- 0 until backendParams.numLsuExu) {
     // 检查是否有足够的写回端口
     if (lsuLoadOffset + i < ssParams.writebackWidth) {
-      writeBackReqs(lsuLoadOffset + i).valid := lsuModule.io.writeBack(i).valid && lsuModule.io.writeBack(i).bits.uop.uses_ldq && lsuModule.io.writeBack(i).bits.uop.ldst =/= 0.U
+      writeBackReqs(lsuLoadOffset + i).valid := lsuModule.io.writeBack(i).valid &&
+        (lsuModule.io.writeBack(i).bits.uop.uses_ldq || lsuModule.io.writeBack(i).bits.uop.isAtomic) &&
+        lsuModule.io.writeBack(i).bits.uop.ldst =/= 0.U
       writeBackReqs(lsuLoadOffset + i).bits.pdest := lsuModule.io.writeBack(i).bits.uop.pdst
       writeBackReqs(lsuLoadOffset + i).bits.data := lsuModule.io.writeBack(i).bits.data
       writeBackReqs(lsuLoadOffset + i).bits.debug_pc := lsuModule.io.writeBack(i).bits.debug_pc

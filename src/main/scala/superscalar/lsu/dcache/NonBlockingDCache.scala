@@ -22,6 +22,8 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     
     // Store 接口（来自 SBuffer）
     val store = Flipped(Decoupled(new DCacheStoreReq))
+    val atomicReq = Flipped(Decoupled(new DCacheAtomicReq))
+    val atomicResp = Output(Valid(new DCacheAtomicResp(params)))
     val storeResp = Output(Valid(new Bundle {
       val id = UInt(log2Ceil(backendParams.sbufferSize).W)
       val hit = Bool()
@@ -165,6 +167,8 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   // Store miss 分配（从 MainPipe 连接）
   // 注意：Store miss 由 MainPipe 检测后分配到 MissQueue
   missQueue.io.store_alloc <> mainPipe.io.store_miss_alloc
+  missQueue.io.atomic_alloc <> mainPipe.io.atomic_miss_alloc
+  mainPipe.io.atomic_miss_alloc_id := missQueue.io.atomic_mshr_id
   
   // Flush 信号
   missQueue.io.flush := coherenceFlush
@@ -199,6 +203,8 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   mainPipe.io.store_req.bits.id := io.store.bits.id
   
   io.store.ready := mainPipe.io.store_req.ready
+  mainPipe.io.atomic_req <> io.atomicReq
+  io.atomicResp <> mainPipe.io.atomic_resp
   
   // Store 响应：向上层返回命中/未命中以及对应 SBuffer id
   io.storeResp <> mainPipe.io.store_resp
