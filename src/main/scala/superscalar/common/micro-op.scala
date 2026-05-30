@@ -169,6 +169,7 @@ class MicroOp(implicit p: Parameters) extends SSBundle
   val uses_ldq         = Bool()
   val uses_stq         = Bool()
   val is_unique        = Bool()                      // serialized instruction, only allow it into an empty pipeline
+  val block_younger    = Bool()                      // block younger instructions from entering the backend window
   val flush_on_commit  = Bool()                      // flush younger speculative state when this instruction commits
   val csr_cmd          = UInt(freechips.rocketchip.rocket.CSR.SZ.W)
 

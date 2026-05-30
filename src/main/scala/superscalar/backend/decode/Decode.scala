@@ -115,6 +115,7 @@ class CtrlSigs(implicit p: Parameters) extends Bundle
   val is_amo          = Bool() // 是否是原子操作
   val mem_cmd         = UInt(freechips.rocketchip.rocket.M_SZ.W) // 内存命令
   val inst_unique     = Bool() // 是否为唯一指令
+  val block_younger   = Bool() // 是否阻塞后续更年轻指令进入后端窗口
   val flush_on_commit = Bool() // 在commit时是否需要刷新流水线
   val csr_cmd         = UInt(freechips.rocketchip.rocket.CSR.SZ.W) // csr命令
   val fcn_dw          = Bool() // 操作数宽度 （32位/64位）
@@ -127,7 +128,7 @@ class CtrlSigs(implicit p: Parameters) extends Bundle
       legal, fp_val, fu_code, dst_type, rs1_type,
       rs2_type, frs3_en, imm_sel, uses_ldq, uses_stq, is_amo,
       mem_cmd,
-      inst_unique, flush_on_commit, csr_cmd,
+      inst_unique, block_younger, flush_on_commit, csr_cmd,
       fcn_dw, fcn_op,
       fp.ldst, fp.wen, fp.ren1, fp.ren2, fp.ren3, fp.swap12,
       fp.swap23, fp.typeTagIn, fp.typeTagOut, fp.fromint, fp.toint, fp.fastpipe, fp.fma,
@@ -267,6 +268,7 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
   uop.uses_ldq   := cs.uses_ldq
   uop.uses_stq   := cs.uses_stq
   uop.isAtomic   := cs.is_amo
+  uop.block_younger := cs.block_younger
   uop.aq         := inst(26)
   uop.rl         := inst(25)
   uop.exception  := decodeException

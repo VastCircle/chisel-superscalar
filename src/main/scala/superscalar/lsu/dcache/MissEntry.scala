@@ -224,6 +224,8 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
           grant_first_seen := true.B
           grant_sink := io.mem_grant.bits.sink
         }
+        val refillDataNext = WireInit(refill_data)
+        refillDataNext(beat_cnt) := io.mem_grant.bits.data
         // 使用 beat 计数器记录当前接收的 word
         when (io.mem_grant.valid) {
           refill_data(beat_cnt) := io.mem_grant.bits.data
@@ -235,12 +237,14 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
           refill_valid := true.B
           beat_cnt := 0.U
           when (is_primary_store || merged_store) {
-            // 将 store 数据按字节合并到 refill_data
+            // Include the final grant beat before store-merge, otherwise
+            // the tail word of the cache line is merged from stale data.
+            refill_data := refillDataNext
             val refill_bytes = Wire(Vec(params.blockBytes, UInt(8.W)))
             for (i <- 0 until params.blockBytes) {
               val wordIdx = i / 8
               val byteIdx = i % 8
-              refill_bytes(i) := refill_data(wordIdx)(8*(byteIdx+1)-1, 8*byteIdx)
+              refill_bytes(i) := refillDataNext(wordIdx)(8*(byteIdx+1)-1, 8*byteIdx)
             }
             val merged_bytes = Wire(Vec(params.blockBytes, UInt(8.W)))
             for (i <- 0 until params.blockBytes) {

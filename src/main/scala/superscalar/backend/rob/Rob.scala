@@ -499,6 +499,8 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   // Walk 完成条件：walkPtr 已经到达 walkTarget
   val walkDone = walkPtr >= walkTarget
   val dispatchedUnique = io.fromDispatch.map(x => x.valid && x.bits.is_unique).reduce(_ || _)
+  val dispatchedBlockYounger = io.fromDispatch.map(x => x.valid && x.bits.block_younger).reduce(_ || _)
+
   
   // Walk 状态机转换
   switch (State) {
@@ -513,7 +515,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
           walkPtr := Mux(io.snapshot_resp.valid,io.snapshot_resp.rob_ptr,deqPtr)      //从 redirect.robPtr + 1 开始清空
           walkTarget := Mux(io.redirect.bits.flushItself,io.redirect.bits.robPtr - 1.U ,io.redirect.bits.robPtr )  // 保存 walk 开始时的 enqPtr 作为目标
         }
-      } .elsewhen (dispatchedUnique) {
+      } .elsewhen (dispatchedBlockYounger) {
         State := s_wait_till_empty
       }
     }

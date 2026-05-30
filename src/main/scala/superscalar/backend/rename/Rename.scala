@@ -191,7 +191,7 @@ class Rename(implicit p: Parameters) extends SSModule {
 
     // 如果有一条指令是unique的 ， 后面的指令不能ready 
     val t1_stalls = (0 until ssParams.renameWidth).scanLeft(false.B) { case (stall, index) =>
-      stall || (t1_valids(index) &&  !t1_fires(index)) || (t1_valids(index) && t1_reqs(index).is_unique)
+      stall || (t1_valids(index) &&  !t1_fires(index)) || (t1_valids(index) && t1_reqs(index).block_younger)
     }
 
     // val t1_reqs = RegEnable(fromDecode, t0_valid && t1_ready) // 直接一次性传递过去
