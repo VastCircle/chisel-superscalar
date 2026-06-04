@@ -123,6 +123,34 @@ object utility extends ScalaModule {
 
 }
 
+object rocketchipblocks extends ScalaModule {
+  def scalaVersion = scalaV
+  def millSourcePath = os.pwd / "generators" / "chipyard" / "generators" / "rocket-chip-blocks"
+
+  def moduleDeps = Seq(rocketchip)
+
+  def scalacPluginIvyDeps = Agg(ivy"org.chipsalliance:::chisel-plugin:$chiselV")
+  def scalacOptions = Seq(
+    "-language:reflectiveCalls",
+    "-deprecation",
+    "-feature",
+    "-Xcheckinit",
+    "-Ymacro-annotations"
+  )
+
+  def ivyDeps = Agg(
+    ivy"org.chipsalliance::chisel:$chiselV"
+  )
+
+  def sources = T.sources {
+    Seq(PathRef(millSourcePath / "src" / "main" / "scala"))
+  }
+
+  def resources = T.sources {
+    Seq(PathRef(millSourcePath / "src" / "main" / "resources"))
+  }
+}
+
 
 // 超标量处理器核心（依赖 difftest 和 rocketchip）
 object superscalar extends ScalaModule {
@@ -130,7 +158,7 @@ object superscalar extends ScalaModule {
   def millSourcePath = os.pwd / "src"
   
   // 像 difftest 一样，直接在 moduleDeps 中添加依赖
-  def moduleDeps = Seq(difftest, rocketchip, utility)
+  def moduleDeps = Seq(difftest, rocketchip, rocketchipblocks, utility)
   
   def scalacPluginIvyDeps = Agg(ivy"org.chipsalliance:::chisel-plugin:$chiselV")
   def scalacOptions = Seq(
@@ -197,6 +225,8 @@ def compileAll() = T.command {
   println("编译 superscalar generator...")
   superscalarGenerator.compile()
   println("✓ 全部编译完成！现在可以在 superscalar 中使用 RocketChip 的类了")
+  println("编译 rocket-chip-blocks...")
+  rocketchipblocks.compile()
 }
 
 def cleanAll() = T.command {

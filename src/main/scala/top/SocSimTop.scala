@@ -1,31 +1,29 @@
 package top
 
 import chisel3._
+import chisel3.util._
+import chisel3.util.experimental.BoringUtils
 import difftest._
 import org.chipsalliance.cde.config.{Config, Parameters}
 import org.chipsalliance.diplomacy.lazymodule.LazyModule
 
 import freechips.rocketchip.devices.debug.DebugModuleKey
-import freechips.rocketchip.devices.tilelink.BootROMLocated
 import freechips.rocketchip.subsystem._
 import freechips.rocketchip.system.SimAXIMem
 import freechips.rocketchip.util.AsyncResetReg
 
-import superscalar.system.{ExampleSuperscalarSystem, SimPrintIO, SuperscalarBringupConfig}
+import superscalar.system.{ExampleSuperscalarSystem, SuperscalarBringupConfig}
 
 private class SuperscalarSocDifftestConfig extends Config(
   new Config((site, _, up) => {
     case DebugModuleKey => None
-    case HasTilesExternalResetVectorKey => true
-    case BootROMLocated(InSubsystem) => up(BootROMLocated(InSubsystem)).map(_.copy(driveResetVector = false))
   }) ++
   new SuperscalarBringupConfig
 )
 
 class SuperscalarSocSim(implicit p: Parameters) extends Module with HasDiffTestInterfaces {
   override def cpuName: Option[String] = Some("SuperscalarSoC")
-  private val dramResetVector = "h80000000".U(64.W)
-  val simPrint = IO(Output(new SimPrintIO)).suggestName("sim_print")
+  val uartOut = IO(Output(Valid(UInt(8.W)))).suggestName("uart_out")
 
   val ldut = LazyModule(new ExampleSuperscalarSystem)
   val dut = Module(ldut.module)
@@ -52,26 +50,37 @@ class SuperscalarSocSim(implicit p: Parameters) extends Module with HasDiffTestI
 
   ldut.module.meip.foreach(_.foreach(_ := false.B))
   ldut.module.seip.foreach(_.foreach(_ := false.B))
-  require(dut.reset_vector.nonEmpty, "SoC difftest wrapper expects external tile reset vectors")
-  dut.reset_vector.foreach(_ := dramResetVector)
 
-  simPrint.valid := false.B
-  simPrint.ch := 0.U
-  ldut.simPrintUart.map(_.getWrappedValue).foreach { uart =>
-    simPrint.valid := uart.valid
-    simPrint.ch := uart.ch
+  uartOut.valid := false.B
+  uartOut.bits := 0.U
+  private val fastUartValid = WireDefault(false.B)
+  private val fastUartBits = WireDefault(0.U(8.W))
+  ldut.uart.foreach { uartPort =>
+    uartPort.rxd := true.B
+    uartPort.cts_n.foreach(_ := false.B)
+  }
+
+  require(ldut.uart.size <= 1, s"SoC difftest wrapper expects at most one UART port, got ${ldut.uart.size}")
+  ldut.uart.headOption.foreach { uartPort =>
+    val fastTxBase = s"superscalar_uart_fast_tx_${uartPort.c.address.toString(16)}"
+    BoringUtils.addSink(fastUartValid, s"${fastTxBase}_valid", disableDedup = true)
+    BoringUtils.addSink(fastUartBits, s"${fastTxBase}_bits", disableDedup = true)
+    uartOut.valid := fastUartValid
+    uartOut.bits := fastUartBits
   }
 
   override def connectTopIOs(difftest: DifftestTopIO): Seq[Data] = {
     difftest.uart := DontCare
-    difftest.uart.out.valid := simPrint.valid
-    difftest.uart.out.ch := simPrint.ch
+    difftest.uart.out.valid := uartOut.valid
+    difftest.uart.out.ch := uartOut.bits
     difftest.uart.in.valid := false.B
     Seq.empty
   }
 }
 
 object GenerateSocSimTop extends App {
+  import java.nio.file.Paths
+
   private def parseTargetDir(args: Array[String]): String = {
     val flag = "--target-dir"
     args.sliding(2).collectFirst {
@@ -79,6 +88,17 @@ object GenerateSocSimTop extends App {
     }.orElse(args.collectFirst {
       case arg if arg.startsWith(s"$flag=") => arg.substring(flag.length + 1)
     }).getOrElse("build/soc")
+  }
+
+  private def emitUartSupportFiles(outputDir: String): Unit = {
+    val blackboxList = Paths.get(outputDir, "uart_blackboxes.f")
+    val writer = new java.io.PrintWriter(blackboxList.toFile)
+    try {
+      // Keep a placeholder file so the existing verilator flow can always pass -F safely.
+      // plusarg_reader is already emitted inline into SimTop.sv in this flow.
+    } finally {
+      writer.close()
+    }
   }
 
   val (chiselArgs, firtoolOpts) = DifftestModule.parseArgs(args)
@@ -110,6 +130,7 @@ object GenerateSocSimTop extends App {
   val writer = new java.io.PrintWriter(outputFile)
   writer.write(cleanedVerilog)
   writer.close()
+  emitUartSupportFiles(outputDir)
 
   println("=" * 60)
   println("  SoC SimTop Generation for Difftest")

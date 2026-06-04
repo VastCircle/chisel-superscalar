@@ -10,7 +10,7 @@ import superscalar.subsystem.{SuperscalarCrossingParams, SuperscalarTileAttachPa
 import superscalar.tile.{SuperscalarCoreParams, SuperscalarTileParams}
 
 private object BootRomCompat {
-  private val bootRomImagePath = "./generators/rocket-chip/bootrom/bootrom.img"
+  private val bootRomImagePath = "./bootrom/bootrom.img"
 
   // Local Mill builds and the vendored Chipyard tree use different BootROMParams
   // signatures, but both keep contentFileName as the final case-class field.
@@ -101,7 +101,7 @@ class SuperscalarBringupConfig extends Config(
     case BootROMLocated(InSubsystem) =>
       up(BootROMLocated(InSubsystem)).map(BootRomCompat.overrideContentFileName(_))
   }) ++
-  new WithSimPrint(0x10000000L) ++
+  new WithSuperscalarUART(address = 0x10000000L) ++
   new WithNSuperscalarCores(1) ++
   new WithCoherentBusTopology ++
   new BaseConfig

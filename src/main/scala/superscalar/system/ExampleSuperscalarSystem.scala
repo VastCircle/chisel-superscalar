@@ -5,6 +5,7 @@ import org.chipsalliance.cde.config.Parameters
 import freechips.rocketchip.devices.tilelink._
 import freechips.rocketchip.subsystem._
 import freechips.rocketchip.util.DontTouch
+import sifive.blocks.devices.uart.HasPeripheryUART
 
 import superscalar.subsystem.{SuperscalarSubsystem, SuperscalarSubsystemModuleImp}
 
@@ -14,7 +15,7 @@ class ExampleSuperscalarSystem(implicit p: Parameters) extends SuperscalarSubsys
     with CanHaveMasterAXI4MemPort
     with CanHaveMasterAXI4MMIOPort
     with CanHaveSlaveAXI4Port
-    with CanHavePeripherySimPrint {
+    with HasPeripheryUART {
   // BootROM drives the tile reset vector during bring-up.
   val bootROM = p(BootROMLocated(location)).map { BootROM.attach(_, this, CBUS) }
   val maskROMs = p(MaskROMLocated(location)).map { MaskROM.attach(_, this, CBUS) }

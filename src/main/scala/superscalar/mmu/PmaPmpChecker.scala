@@ -7,7 +7,7 @@ import superscalar.common._
 import superscalar.backend.csr.PrivMode
 
 class PmaPmpChecker(
-  regions: Seq[SimpleMMURegion] = SimpleMMUDefaults.regions
+  regions: Seq[PmaRegion] = PmaDefaults.regions
 )(implicit p: Parameters) extends SSModule {
   require(regions.nonEmpty, "PMA checker requires at least one region")
 
@@ -23,7 +23,7 @@ class PmaPmpChecker(
     val mmio = Output(Bool())
   })
 
-  private def inRegion(addr: UInt, region: SimpleMMURegion): Bool = {
+  private def inRegion(addr: UInt, region: PmaRegion): Bool = {
     val base = region.base.U(PAddrBits.W)
     val upper = region.base + region.size
     if (upper >= (BigInt(1) << PAddrBits)) {

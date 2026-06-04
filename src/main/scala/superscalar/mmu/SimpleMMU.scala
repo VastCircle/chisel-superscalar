@@ -6,41 +6,15 @@ import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.lsu.TLBReq
 
-case class SimpleMMURegion(
-  base: BigInt,
-  size: BigInt,
-  readable: Boolean,
-  writable: Boolean,
-  cacheable: Boolean,
-  mmio: Boolean
-)
-
-object SimpleMMURegion {
-  def dram(base: BigInt, size: BigInt): SimpleMMURegion =
-    SimpleMMURegion(base, size, readable = true, writable = true, cacheable = true, mmio = false)
-
-  def mmio(base: BigInt, size: BigInt, readable: Boolean = true, writable: Boolean = true): SimpleMMURegion =
-    SimpleMMURegion(base, size, readable = readable, writable = writable, cacheable = false, mmio = true)
-}
-
-object SimpleMMUDefaults {
-  val dramBase: BigInt = BigInt("80000000", 16)
-  val dramSize: BigInt = 2L * 1024 * 1024 * 1024
-
-  val regions: Seq[SimpleMMURegion] = Seq(
-    SimpleMMURegion.dram(dramBase, dramSize),
-    SimpleMMURegion.mmio(0x10000000L, 0x10000L) // Example MMIO region
-  )
-}
-
-class SimpleMMU(numPorts: Int, regions: Seq[SimpleMMURegion] = SimpleMMUDefaults.regions)(implicit p: Parameters) extends SSModule {
+// Legacy one-cycle address checker kept for narrow MMU/PMA unit tests.
+class SimpleMMU(numPorts: Int, regions: Seq[PmaRegion] = PmaDefaults.regions)(implicit p: Parameters) extends SSModule {
   require(regions.nonEmpty, "SimpleMMU requires at least one address region")
 
   val io = IO(new Bundle {
     val ports = Vec(numPorts, Flipped(new TLBReq))
   })
 
-  private def inRegion(addr: UInt, region: SimpleMMURegion): Bool = {
+  private def inRegion(addr: UInt, region: PmaRegion): Bool = {
     val base = region.base.U(PAddrBits.W)
     val upper = region.base + region.size
     if (upper >= (BigInt(1) << PAddrBits)) {

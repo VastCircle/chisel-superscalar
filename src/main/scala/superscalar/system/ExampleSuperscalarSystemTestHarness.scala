@@ -38,6 +38,11 @@ class ExampleSuperscalarSystemTestHarness(implicit p: Parameters) extends Module
     a.b.ready := false.B
   }
 
+  ldut.uart.foreach { uartPort =>
+    uartPort.rxd := true.B
+    uartPort.cts_n.foreach(_ := false.B)
+  }
+
   Debug.connectDebug(ldut.debug, ldut.resetctrl, ldut.psd, clock, reset.asBool, io.success)
 }
 
