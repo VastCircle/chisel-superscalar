@@ -206,6 +206,9 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   val missqReplayCount = RegInit(VecInit(Seq.fill(size)(0.U(8.W))))
   
   val mask = dataModule.io.maskOut
+  val dcacheRespSuccess = io.dcacheResp.valid &&
+    !io.dcacheResp.bits.replay &&
+    (io.dcacheResp.bits.hit || io.dcacheResp.bits.refill_success)
   
   // ========== 状态机 ==========
   val x_idle :: x_replace :: x_drain_all :: Nil = Enum(3)
@@ -340,6 +343,8 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
       stateVec(targetIdx).w_sameblock_inflight := sameBlockInflightMask.orR
       when (sameBlockInflightMask.orR) {
         waitInflightMask(targetIdx) := sameBlockInflightMask
+      } .otherwise {
+        waitInflightMask(targetIdx) := 0.U
       }
       cohCount(targetIdx) := 0.U
       ptag(targetIdx) := enqPTag
@@ -628,15 +633,19 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   }
   
   // ========== 辅助函数实现 ==========
+  def entryInflightVisible(i: Int): Bool = {
+    stateVec(i).state_inflight && !(dcacheRespSuccess && io.dcacheResp.bits.id === i.U)
+  }
+
   def noSameBlockInflight(idx: UInt): Bool = {
-    val inflightMask = VecInit(stateVec.map(s => s.isInflight()))
+    val inflightMask = VecInit((0 until size).map(i => entryInflightVisible(i)))
     !Cat((0 until size).map(i => 
       inflightMask(i) && ptag(idx) === ptag(i)
     )).orR
   }
   
   def genSameBlockInflightMask(ptag_in: UInt): UInt = {
-    val inflightMask = VecInit(stateVec.map(s => s.isInflight()))
+    val inflightMask = VecInit((0 until size).map(i => entryInflightVisible(i)))
     VecInit((0 until size).map(i => 
       inflightMask(i) && ptag_in === ptag(i)
     )).asUInt
