@@ -19,6 +19,7 @@ object CSRAddr {
   val sie        = 0x104.U(12.W)
   val stvec      = 0x105.U(12.W)
   val scounteren = 0x106.U(12.W)
+  val senvcfg    = 0x10A.U(12.W)
   val sscratch   = 0x140.U(12.W)
   val sepc       = 0x141.U(12.W)
   val scause     = 0x142.U(12.W)
@@ -40,6 +41,8 @@ object CSRAddr {
   val mie        = 0x304.U(12.W)
   val mtvec      = 0x305.U(12.W)
   val mcounteren = 0x306.U(12.W)
+  val menvcfg    = 0x30A.U(12.W)
+  val mcountinhibit = 0x320.U(12.W)
   val mscratch   = 0x340.U(12.W)
   val mepc       = 0x341.U(12.W)
   val mcause     = 0x342.U(12.W)
@@ -47,43 +50,88 @@ object CSRAddr {
   val mip        = 0x344.U(12.W)
 
   // PMP
-  val pmpcfg0    = 0x3A0.U(12.W)
-  val pmpcfg1    = 0x3A1.U(12.W)
-  val pmpcfg2    = 0x3A2.U(12.W)
-  val pmpcfg3    = 0x3A3.U(12.W)
-  val pmpaddr0   = 0x3B0.U(12.W)
-  val pmpaddr1   = 0x3B1.U(12.W)
-  val pmpaddr2   = 0x3B2.U(12.W)
-  val pmpaddr3   = 0x3B3.U(12.W)
+  private val pmpcfgSeq  = Seq.tabulate(4)(idx => (0x3A0 + idx).U(12.W))
+  private val pmpaddrSeq = Seq.tabulate(16)(idx => (0x3B0 + idx).U(12.W))
+
+  val pmpcfg0    = pmpcfgSeq(0)
+  val pmpcfg1    = pmpcfgSeq(1)
+  val pmpcfg2    = pmpcfgSeq(2)
+  val pmpcfg3    = pmpcfgSeq(3)
+  val pmpaddr0   = pmpaddrSeq(0)
+  val pmpaddr1   = pmpaddrSeq(1)
+  val pmpaddr2   = pmpaddrSeq(2)
+  val pmpaddr3   = pmpaddrSeq(3)
+  val pmpaddr4   = pmpaddrSeq(4)
+  val pmpaddr5   = pmpaddrSeq(5)
+  val pmpaddr6   = pmpaddrSeq(6)
+  val pmpaddr7   = pmpaddrSeq(7)
+  val pmpaddr8   = pmpaddrSeq(8)
+  val pmpaddr9   = pmpaddrSeq(9)
+  val pmpaddr10  = pmpaddrSeq(10)
+  val pmpaddr11  = pmpaddrSeq(11)
+  val pmpaddr12  = pmpaddrSeq(12)
+  val pmpaddr13  = pmpaddrSeq(13)
+  val pmpaddr14  = pmpaddrSeq(14)
+  val pmpaddr15  = pmpaddrSeq(15)
 
   // Performance counters
-  val perfCounterBase  = 0xB00.U(12.W)
-  val perfCounterLast  = 0xB7F.U(12.W)
-  val userPerfCounterBase = 0xC00.U(12.W)
-  val userPerfCounterLast = 0xC7F.U(12.W)
-  val perfCounterCount = 0x80
   val mcycle           = 0xB00.U(12.W)
   val minstret         = 0xB02.U(12.W)
   val cycle            = 0xC00.U(12.W)
   val instret          = 0xC02.U(12.W)
+  val mhpmcounterBase  = 0xB03.U(12.W)
+  val mhpmcounterLast  = 0xB1F.U(12.W)
+  val hpmcounterBase   = 0xC03.U(12.W)
+  val hpmcounterLast   = 0xC1F.U(12.W)
+  val mhpmeventBase    = 0x323.U(12.W)
+  val mhpmeventLast    = 0x33F.U(12.W)
+  val hpmCounterCount  = 29
 
   private val implemented = Seq(
-    sstatus, sie, stvec, scounteren, sscratch, sepc, scause, stval, sip, satp,
+    sstatus, sie, stvec, scounteren, senvcfg, sscratch, sepc, scause, stval, sip, satp,
     mvendorid, marchid, mimpid, mhartid,
-    mstatus, misa, medeleg, mideleg, mie, mtvec, mcounteren, mscratch, mepc, mcause, mtval, mip,
-    pmpcfg0, pmpcfg1, pmpcfg2, pmpcfg3, pmpaddr0, pmpaddr1, pmpaddr2, pmpaddr3
-  )
+    mstatus, misa, medeleg, mideleg, mie, mtvec, mcounteren, menvcfg, mcountinhibit, mscratch, mepc, mcause, mtval, mip,
+    mcycle, minstret, cycle, instret,
+    pmpcfg0, pmpcfg1, pmpcfg2, pmpcfg3
+  ) ++ pmpaddrSeq
+
+  def isMhpmcounter(addr: UInt): Bool =
+    addr >= mhpmcounterBase && addr <= mhpmcounterLast
+
+  def isHpmcounter(addr: UInt): Bool =
+    addr >= hpmcounterBase && addr <= hpmcounterLast
 
   def isPerfCounter(addr: UInt): Bool =
-    addr >= perfCounterBase && addr <= perfCounterLast
+    addr === mcycle || addr === minstret || isMhpmcounter(addr)
 
   def isUserPerfCounter(addr: UInt): Bool =
-    addr >= userPerfCounterBase && addr <= userPerfCounterLast
+    addr === cycle || addr === instret || isHpmcounter(addr)
 
-  def perfCounterIdx(addr: UInt): UInt = addr(log2Ceil(perfCounterCount) - 1, 0)
+  def isMhpmevent(addr: UInt): Bool =
+    addr >= mhpmeventBase && addr <= mhpmeventLast
+
+  def mhpmcounterIdx(addr: UInt): UInt = addr(4, 0) - 3.U(5.W)
+
+  def hpmcounterIdx(addr: UInt): UInt = addr(4, 0) - 3.U(5.W)
+
+  def mhpmeventIdx(addr: UInt): UInt = addr(4, 0) - 3.U(5.W)
+
+  def shouldSkipCounterRead(addr: UInt): Bool =
+    addr === mcycle || addr === minstret || addr === cycle || addr === instret
+
+  def isPmpcfg(addr: UInt): Bool =
+    addr >= pmpcfgSeq.head && addr <= pmpcfgSeq.last
+
+  def pmpcfgIdx(addr: UInt): UInt = addr(1, 0)
+
+  def isPmpaddr(addr: UInt): Bool =
+    addr >= pmpaddrSeq.head && addr <= pmpaddrSeq.last
+
+  def pmpaddrIdx(addr: UInt): UInt = addr(3, 0)
 
   def isImplemented(addr: UInt): Bool =
-    implemented.map(_ === addr).reduce(_ || _) || isPerfCounter(addr) || isUserPerfCounter(addr)
+    implemented.map(_ === addr).reduce(_ || _) || isPmpcfg(addr) || isPmpaddr(addr) ||
+      isPerfCounter(addr) || isUserPerfCounter(addr) || isMhpmevent(addr)
 }
 
 /**
@@ -148,14 +196,19 @@ class CSRFile(implicit p: Parameters) extends SSModule {
   })
 
   private val xlen = ssParams.xlen
+  private val pmpActiveEntries = 4
   private val sstatusWriteMask = "h00000000000c6122".U(xlen.W)
   private val sstatusReadMask = "h80000003000de122".U(xlen.W)
   private val mstatusWriteMask = "h00000000007e79aa".U(xlen.W)
   private val midelegWriteMask = "h222".U(xlen.W)
-  private val medelegWriteMask = "hbbff".U(xlen.W)
+  private val medelegWriteMask = "hcb3ff".U(xlen.W)
   private val supervisorInterruptMask = "h222".U(xlen.W)
   private val mipWriteMask = "h77f".U(xlen.W)
   private val pmpaddrWriteMask = "h3fffffff".U(xlen.W)
+  private val mcountinhibitWriteMask = "hfffffffd".U(xlen.W)
+  private val mhpmeventWriteMask = "hfc7fffffffffffff".U(xlen.W)
+  private val senvcfgWriteMask = "h00000003000000fd".U(xlen.W)
+  private val menvcfgWriteMask = "hf8000003000000fd".U(xlen.W)
   private val satpModeBare = 0.U(4.W)
   private val satpModeSv39 = 8.U(4.W)
 
@@ -173,6 +226,9 @@ class CSRFile(implicit p: Parameters) extends SSModule {
   private def overwriteBit(oldData: UInt, idx: Int, value: Bool): UInt =
     overwriteBits(oldData, idx, idx, value.asUInt)
 
+  private def hpmeventOpIsLegal(value: UInt): Bool =
+    value === 0.U || value === 1.U || value === 2.U || value === 4.U
+
   // ========== Machine / supervisor CSR storage ==========
   val reg_mvendorid = RegInit(0.U(xlen.W))
   val reg_marchid = RegInit(0.U(xlen.W))
@@ -186,6 +242,8 @@ class CSRFile(implicit p: Parameters) extends SSModule {
   val reg_mie = RegInit(0.U(xlen.W))
   val reg_mtvec = RegInit(0.U(xlen.W))
   val reg_mcounteren = RegInit(0.U(xlen.W))
+  val reg_menvcfg = RegInit(0.U(xlen.W))
+  val reg_mcountinhibit = RegInit(0.U(xlen.W))
   val reg_mscratch = RegInit(0.U(xlen.W))
   val reg_mepc = RegInit(0.U(xlen.W))
   val reg_mcause = RegInit(0.U(xlen.W))
@@ -194,27 +252,23 @@ class CSRFile(implicit p: Parameters) extends SSModule {
 
   val reg_stvec = RegInit(0.U(xlen.W))
   val reg_scounteren = RegInit(0.U(xlen.W))
+  val reg_senvcfg = RegInit(0.U(xlen.W))
   val reg_sscratch = RegInit(0.U(xlen.W))
   val reg_sepc = RegInit(0.U(xlen.W))
   val reg_scause = RegInit(0.U(xlen.W))
   val reg_stval = RegInit(0.U(xlen.W))
   val reg_satp = RegInit(0.U(xlen.W))
 
-  val reg_pmpcfg0 = RegInit(0.U(xlen.W))
-  val reg_pmpcfg1 = RegInit(0.U(xlen.W))
-  val reg_pmpcfg2 = RegInit(0.U(xlen.W))
-  val reg_pmpcfg3 = RegInit(0.U(xlen.W))
-  val reg_pmpaddr0 = RegInit(0.U(xlen.W))
-  val reg_pmpaddr1 = RegInit(0.U(xlen.W))
-  val reg_pmpaddr2 = RegInit(0.U(xlen.W))
-  val reg_pmpaddr3 = RegInit(0.U(xlen.W))
+  val reg_pmpcfg = RegInit(VecInit(Seq.fill(4)(0.U(xlen.W))))
+  val reg_pmpaddr = RegInit(VecInit(Seq.fill(16)(0.U(xlen.W))))
+  val reg_mcycle = RegInit(0.U(xlen.W))
+  val reg_minstret = RegInit(0.U(xlen.W))
+  val reg_mhpmevent = RegInit(VecInit(Seq.fill(CSRAddr.hpmCounterCount)(0.U(xlen.W))))
 
-  val perfCounters = RegInit(VecInit(Seq.fill(CSRAddr.perfCounterCount)(0.U(xlen.W))))
-  val perfCountersAfterWrite = WireInit(perfCounters)
-  val perfCountersNext = WireInit(perfCountersAfterWrite)
-  perfCountersNext(CSRAddr.perfCounterIdx(CSRAddr.mcycle)) := perfCountersAfterWrite(CSRAddr.perfCounterIdx(CSRAddr.mcycle)) + 1.U
-  perfCountersNext(CSRAddr.perfCounterIdx(CSRAddr.minstret)) := perfCountersAfterWrite(CSRAddr.perfCounterIdx(CSRAddr.minstret)) + io.commitCount
-  perfCounters := perfCountersNext
+  val mcycleAfterWrite = WireInit(reg_mcycle)
+  val minstretAfterWrite = WireInit(reg_minstret)
+  val mcountinhibitAfterWrite = WireInit(reg_mcountinhibit)
+  val mhpmeventAfterWrite = WireInit(reg_mhpmevent)
 
   // ========== Privilege mode ==========
   val reg_privMode = RegInit(PrivMode.M)
@@ -228,14 +282,26 @@ class CSRFile(implicit p: Parameters) extends SSModule {
     val addr = io.read(i).addr
     val readData = WireDefault(0.U(xlen.W))
 
-    when (CSRAddr.isPerfCounter(addr) || CSRAddr.isUserPerfCounter(addr)) {
-      readData := perfCounters(CSRAddr.perfCounterIdx(addr))
+    when (addr === CSRAddr.mcycle || addr === CSRAddr.cycle) {
+      readData := reg_mcycle
+    } .elsewhen (addr === CSRAddr.minstret || addr === CSRAddr.instret) {
+      readData := reg_minstret
+    } .elsewhen (CSRAddr.isMhpmcounter(addr) || CSRAddr.isHpmcounter(addr)) {
+      readData := 0.U
+    } .elsewhen (CSRAddr.isMhpmevent(addr)) {
+      readData := reg_mhpmevent(CSRAddr.mhpmeventIdx(addr))
+    } .elsewhen (CSRAddr.isPmpcfg(addr)) {
+      readData := reg_pmpcfg(CSRAddr.pmpcfgIdx(addr))
+    } .elsewhen (CSRAddr.isPmpaddr(addr)) {
+      val idx = CSRAddr.pmpaddrIdx(addr)
+      readData := Mux(idx < pmpActiveEntries.U, reg_pmpaddr(idx), 0.U)
     } .otherwise {
       switch (addr) {
         is (CSRAddr.sstatus)    { readData := reg_mstatus & sstatusReadMask }
         is (CSRAddr.sie)        { readData := reg_mie & sieMask }
         is (CSRAddr.stvec)      { readData := reg_stvec }
         is (CSRAddr.scounteren) { readData := reg_scounteren }
+        is (CSRAddr.senvcfg)    { readData := reg_senvcfg }
         is (CSRAddr.sscratch)   { readData := reg_sscratch }
         is (CSRAddr.sepc)       { readData := reg_sepc }
         is (CSRAddr.scause)     { readData := reg_scause }
@@ -255,20 +321,14 @@ class CSRFile(implicit p: Parameters) extends SSModule {
         is (CSRAddr.mie)        { readData := reg_mie }
         is (CSRAddr.mtvec)      { readData := reg_mtvec }
         is (CSRAddr.mcounteren) { readData := reg_mcounteren }
+        is (CSRAddr.menvcfg)    { readData := reg_menvcfg }
+        is (CSRAddr.mcountinhibit) { readData := reg_mcountinhibit }
         is (CSRAddr.mscratch)   { readData := reg_mscratch }
         is (CSRAddr.mepc)       { readData := reg_mepc }
         is (CSRAddr.mcause)     { readData := reg_mcause }
         is (CSRAddr.mtval)      { readData := reg_mtval }
         is (CSRAddr.mip)        { readData := reg_mip }
 
-        is (CSRAddr.pmpcfg0)    { readData := reg_pmpcfg0 }
-        is (CSRAddr.pmpcfg1)    { readData := reg_pmpcfg1 }
-        is (CSRAddr.pmpcfg2)    { readData := reg_pmpcfg2 }
-        is (CSRAddr.pmpcfg3)    { readData := reg_pmpcfg3 }
-        is (CSRAddr.pmpaddr0)   { readData := reg_pmpaddr0 }
-        is (CSRAddr.pmpaddr1)   { readData := reg_pmpaddr1 }
-        is (CSRAddr.pmpaddr2)   { readData := reg_pmpaddr2 }
-        is (CSRAddr.pmpaddr3)   { readData := reg_pmpaddr3 }
       }
     }
 
@@ -278,13 +338,40 @@ class CSRFile(implicit p: Parameters) extends SSModule {
   // ========== CSR write path ==========
   val writeAddr = io.write.bits.addr
   val writeData = io.write.bits.data
-  val writePerfCounter = CSRAddr.isPerfCounter(writeAddr)
   val writeHasAccess = reg_privMode >= writeAddr(9, 8)
   val writeSatpLegalMode = writeData(63, 60) === satpModeBare || writeData(63, 60) === satpModeSv39
 
   when (io.write.valid && writeHasAccess && !io.trap.valid && !io.trapReturn) {
-    when (writePerfCounter) {
-      perfCountersAfterWrite(CSRAddr.perfCounterIdx(writeAddr)) := writeData
+    when (writeAddr === CSRAddr.mcycle) {
+      mcycleAfterWrite := writeData
+    } .elsewhen (writeAddr === CSRAddr.minstret) {
+      minstretAfterWrite := writeData
+    } .elsewhen (writeAddr === CSRAddr.mcountinhibit) {
+      mcountinhibitAfterWrite := maskWrite(reg_mcountinhibit, writeData, mcountinhibitWriteMask)
+    } .elsewhen (CSRAddr.isMhpmcounter(writeAddr)) {
+      // NEMU exposes mhpmcounter3..31 as writable-no-op and read-only zero.
+    } .elsewhen (CSRAddr.isMhpmevent(writeAddr)) {
+      val idx = CSRAddr.mhpmeventIdx(writeAddr)
+      val oldValue = reg_mhpmevent(idx)
+      val maskedWrite = writeData & mhpmeventWriteMask
+      val keepOp0 = !hpmeventOpIsLegal(maskedWrite(44, 40))
+      val keepOp1 = !hpmeventOpIsLegal(maskedWrite(49, 45))
+      val keepOp2 = !hpmeventOpIsLegal(maskedWrite(54, 50))
+      val nextAfterOp0 = Mux(keepOp0, overwriteBits(maskedWrite, 44, 40, oldValue(44, 40)), maskedWrite)
+      val nextAfterOp1 = Mux(keepOp1, overwriteBits(nextAfterOp0, 49, 45, oldValue(49, 45)), nextAfterOp0)
+      val nextAfterOp2 = Mux(keepOp2, overwriteBits(nextAfterOp1, 54, 50, oldValue(54, 50)), nextAfterOp1)
+      mhpmeventAfterWrite(idx) := nextAfterOp2
+    } .elsewhen (CSRAddr.isPmpcfg(writeAddr)) {
+      reg_pmpcfg(CSRAddr.pmpcfgIdx(writeAddr)) := writeData
+    } .elsewhen (CSRAddr.isPmpaddr(writeAddr)) {
+      val idx = CSRAddr.pmpaddrIdx(writeAddr)
+      when (idx < pmpActiveEntries.U) {
+        reg_pmpaddr(idx) := maskWrite(
+          reg_pmpaddr(idx),
+          writeData,
+          pmpaddrWriteMask
+        )
+      }
     } .otherwise {
       switch (writeAddr) {
         is (CSRAddr.sstatus) {
@@ -298,6 +385,9 @@ class CSRFile(implicit p: Parameters) extends SSModule {
         }
         is (CSRAddr.scounteren) {
           reg_scounteren := writeData
+        }
+        is (CSRAddr.senvcfg) {
+          reg_senvcfg := maskWrite(reg_senvcfg, writeData, senvcfgWriteMask)
         }
         is (CSRAddr.sscratch) {
           reg_sscratch := writeData
@@ -338,6 +428,9 @@ class CSRFile(implicit p: Parameters) extends SSModule {
         is (CSRAddr.mcounteren) {
           reg_mcounteren := writeData
         }
+        is (CSRAddr.menvcfg) {
+          reg_menvcfg := maskWrite(reg_menvcfg, writeData, menvcfgWriteMask)
+        }
         is (CSRAddr.mscratch) {
           reg_mscratch := writeData
         }
@@ -354,33 +447,14 @@ class CSRFile(implicit p: Parameters) extends SSModule {
           reg_mip := maskWrite(reg_mip, writeData, mipWriteMask)
         }
 
-        is (CSRAddr.pmpcfg0) {
-          reg_pmpcfg0 := writeData
-        }
-        is (CSRAddr.pmpcfg1) {
-          reg_pmpcfg1 := writeData
-        }
-        is (CSRAddr.pmpcfg2) {
-          reg_pmpcfg2 := writeData
-        }
-        is (CSRAddr.pmpcfg3) {
-          reg_pmpcfg3 := writeData
-        }
-        is (CSRAddr.pmpaddr0) {
-          reg_pmpaddr0 := maskWrite(reg_pmpaddr0, writeData, pmpaddrWriteMask)
-        }
-        is (CSRAddr.pmpaddr1) {
-          reg_pmpaddr1 := maskWrite(reg_pmpaddr1, writeData, pmpaddrWriteMask)
-        }
-        is (CSRAddr.pmpaddr2) {
-          reg_pmpaddr2 := maskWrite(reg_pmpaddr2, writeData, pmpaddrWriteMask)
-        }
-        is (CSRAddr.pmpaddr3) {
-          reg_pmpaddr3 := maskWrite(reg_pmpaddr3, writeData, pmpaddrWriteMask)
-        }
       }
     }
   }
+
+  reg_mcountinhibit := mcountinhibitAfterWrite
+  reg_mhpmevent := mhpmeventAfterWrite
+  reg_mcycle := mcycleAfterWrite + Mux(mcountinhibitAfterWrite(0), 0.U, 1.U)
+  reg_minstret := minstretAfterWrite + Mux(mcountinhibitAfterWrite(2), 0.U, io.commitCount)
 
   // ========== Trap handling ==========
   val trapCause = io.trap.bits.cause
@@ -394,7 +468,8 @@ class CSRFile(implicit p: Parameters) extends SSModule {
     trapValue := MuxLookup(trapCause, 0.U(xlen.W))(Seq(
       Causes.misaligned_fetch.U(xlen.W)    -> io.trap.bits.trapPC,
       Causes.fetch_access.U(xlen.W)        -> io.trap.bits.trapPC,
-      Causes.illegal_instruction.U(xlen.W) -> io.trap.bits.trapInst,
+      // Align with the current NutShell-style NEMU config where CONFIG_TVAL_EX_II is disabled.
+      Causes.illegal_instruction.U(xlen.W) -> 0.U,
       Causes.breakpoint.U(xlen.W)          -> io.trap.bits.trapPC,
       Causes.misaligned_load.U(xlen.W)     -> io.trap.bits.trapValue,
       Causes.load_access.U(xlen.W)         -> io.trap.bits.trapValue,
@@ -431,8 +506,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
     } .otherwise {
       reg_mcause := Cat(interruptBit, cause(xlen - 2, 0))
       reg_mepc := io.trap.bits.trapPC
-      // reg_mtval := trapValue
-      reg_mtval := 0.U // TODO :对齐一下nutshell的nemu
+      reg_mtval := trapValue
 
       reg_mstatus := overwriteBit(
         overwriteBit(
@@ -502,12 +576,8 @@ class CSRFile(implicit p: Parameters) extends SSModule {
   io.mmu.satp := reg_satp
   io.mmu.mstatus := reg_mstatus
   io.mmu.privMode := reg_privMode
-  io.mmu.pmpcfg(0) := reg_pmpcfg0
-  io.mmu.pmpcfg(1) := reg_pmpcfg1
-  io.mmu.pmpcfg(2) := reg_pmpcfg2
-  io.mmu.pmpcfg(3) := reg_pmpcfg3
-  io.mmu.pmpaddr(0) := reg_pmpaddr0
-  io.mmu.pmpaddr(1) := reg_pmpaddr1
-  io.mmu.pmpaddr(2) := reg_pmpaddr2
-  io.mmu.pmpaddr(3) := reg_pmpaddr3
+  io.mmu.pmpcfg := reg_pmpcfg
+  for (idx <- io.mmu.pmpaddr.indices) {
+    io.mmu.pmpaddr(idx) := reg_pmpaddr(idx)
+  }
 }

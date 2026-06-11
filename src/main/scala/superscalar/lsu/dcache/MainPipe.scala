@@ -427,6 +427,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
 
   s2_fire := s2_valid && s3_ready 
   // Store miss: 如果 MissQueue 不 ready 或 WBQ 阻塞 miss req，则走 replay 路径（不分配 MSHR，让 SBuffer 之后重发）
+  // 如果 wbq 接不住这个写回请求也不能发
   val s2_store_replay = s2_valid && s2_store_miss && (!io.store_miss_alloc.ready || io.wbq_block_miss_req)
   val s2_atomic_replay = s2_valid && s2_atomic_miss
 
@@ -443,7 +444,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   io.toMissQueue.s2_mshr_id := s2_refill_mshr_id
 
   // Store miss 分配到 MissQueue
-  io.store_miss_alloc.valid := s2_valid && s2_store_miss
+  io.store_miss_alloc.valid := s2_valid && s2_store_miss && !io.wbq_block_miss_req
   io.store_miss_alloc.bits.paddr := s2_paddr
   io.store_miss_alloc.bits.vaddr := s2_vaddr
   io.store_miss_alloc.bits.data := s2_store_data.asUInt

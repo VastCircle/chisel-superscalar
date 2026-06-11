@@ -109,13 +109,15 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     dontTouch(lp_set_idx)
     dontTouch(lp_bank_idx)
 
+    val lp_hit_way_idx_reg = RegEnable(lp_hit_way_idx,loadPipes(i).io.dataArray_read.req.valid)
+    val lp_set_idx_reg = RegEnable(lp_set_idx,loadPipes(i).io.dataArray_read.req.valid)
 
-    val lp_bypass_valid = ((lastWriteValid || mainPipe.io.dataArray_write.valid)) && (bypassSet === lp_set_idx) && (bypassWay === lp_hit_way_idx)
+
+    val lp_bypass_valid = ((lastWriteValid || mainPipe.io.dataArray_write.valid)) && (bypassSet === lp_set_idx_reg) && (bypassWay === lp_hit_way_idx_reg)
 
 
     for (b <- 0 until nBanks) {
 
-      val lp_hit_way_idx_reg = RegEnable(lp_hit_way_idx,loadPipes(i).io.dataArray_read.req.valid)
 
       lp_bank_rdata_all(b) := dataArrayBanks(b).read(
         lp_set_idx,

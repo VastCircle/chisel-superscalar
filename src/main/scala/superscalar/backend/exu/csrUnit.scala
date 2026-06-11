@@ -125,7 +125,7 @@ class CsrUnit(implicit p: Parameters) extends SSModule {
   val csrAccessException = valid && isCsrInst && !isSfenceVma && !uop.exception && !hasCsrAccess
   val csrImplementedException = valid && isCsrInst && !isSfenceVma && !uop.exception && !csrImplemented
   val csrReadOnlyException = valid && isCsrInst && !isSfenceVma && !uop.exception && csrImplemented && hasCsrAccess && csrWillWrite && csrReadOnly
-  val difftestSkipCounterRead = valid && isCsrRead && CSRAddr.isUserPerfCounter(csrAddr(11, 0))
+  val difftestSkipCounterRead = valid && isCsrRead && CSRAddr.shouldSkipCounterRead(csrAddr(11, 0))
 
   val trapReturnIllegal = (isSret && privMode < PrivMode.S) || (isMret && privMode =/= PrivMode.M)
   val systemIllegal = isDret || trapReturnIllegal

@@ -43,8 +43,8 @@ class SimpleMMUTest extends AnyFlatSpec with ChiselScalatestTester {
 
   it should "identify MMIO regions and route them as uncached accesses" in {
     val regions = Seq(
-      SimpleMMURegion.dram(BigInt("80000000", 16), 2L * 1024 * 1024 * 1024),
-      SimpleMMURegion.mmio(BigInt("10000000", 16), 0x1000)
+      PmaRegion.dram(BigInt("80000000", 16), 2L * 1024 * 1024 * 1024),
+      PmaRegion.mmio(BigInt("10000000", 16), 0x1000)
     )
 
     test(new SimpleMMU(1, regions)) { dut =>

@@ -51,6 +51,8 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     // Secondary Miss 合并接口
     val secondary_valid = Input(Bool())
     val secondary_ready = Output(Bool())
+    val secondary_load_ready = Output(Bool())
+    val secondary_store_ready = Output(Bool())
     val secondary_bits = Input(new DcacheMissReq(params))
     
     // 地址查询接口（用于外部匹配检查）
@@ -122,6 +124,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   // Primary/Secondary Miss 管理
   val primary_load_id = Reg(UInt(log2Ceil(nLoadPipes).W))
   val is_primary_store = RegInit(false.B)
+  val is_primary_atomic = RegInit(false.B)
   val merged_load = RegInit(VecInit(Seq.fill(nLoadPipes)(false.B)))
   val merged_store = RegInit(false.B)
   val store_data_reg = Reg(UInt((params.blockBytes * 8).W))
@@ -143,20 +146,51 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   // Primary Miss: 只有在 invalid 状态才能接受
   io.primary_ready := !valid && state === MissEntryState.s_invalid
   
-  // Secondary Miss: 可以在特定状态下合并
-  val can_merge = valid && (
-    (state === MissEntryState.s_send_acquire && cmd === 0.U) ||
-    (state === MissEntryState.s_wait_grant && !grant_first_seen) 
+  private def mergeStoreData(oldData: UInt, oldMask: UInt, newData: UInt, newMask: UInt): UInt = {
+    val mergedBytes = Wire(Vec(params.blockBytes, UInt(8.W)))
+    for (i <- 0 until params.blockBytes) {
+      val oldByte = oldData(8 * (i + 1) - 1, 8 * i)
+      val newByte = newData(8 * (i + 1) - 1, 8 * i)
+      val keepOld = oldMask(i) && !newMask(i)
+      mergedBytes(i) := Mux(keepOld, oldByte, newByte)
+    }
+    Cat(mergedBytes.reverse)
+  }
+
+  val canMergeBeforeAcquire = valid && state === MissEntryState.s_send_acquire
+  val canMergeBeforeGrant = valid && state === MissEntryState.s_wait_grant && !grant_first_seen
+  val secondaryLoadReady = !is_primary_atomic && (
+    (is_primary_store && (canMergeBeforeAcquire || canMergeBeforeGrant)) ||
+    ( !is_primary_store && (merged_load.asUInt.orR) && (canMergeBeforeAcquire || canMergeBeforeGrant))
   )
-  
-  io.secondary_ready := can_merge
-  
+  val secondaryStoreReady = !is_primary_atomic &&
+    !is_primary_store &&
+    (merged_load.asUInt.orR) &&
+    !merged_store &&
+    canMergeBeforeAcquire
+
+  io.secondary_load_ready := secondaryLoadReady
+  io.secondary_store_ready := secondaryStoreReady
+  io.secondary_ready := Mux(
+    io.secondary_bits.is_load,
+    secondaryLoadReady,
+    Mux(io.secondary_bits.is_store, secondaryStoreReady, false.B)
+  )
+
   when (io.secondary_valid && io.secondary_ready) {
     when (io.secondary_bits.is_load) {
       merged_load(io.secondary_bits.pipe_id) := true.B
       // printf(p"[MissEntry] Secondary Load[${io.secondary_bits.pipe_id}] merged\n")
     } .elsewhen (io.secondary_bits.is_store) {
       merged_store := true.B
+      store_data_reg := mergeStoreData(
+        store_data_reg,
+        store_mask_reg,
+        io.secondary_bits.store_data,
+        io.secondary_bits.store_mask
+      )
+      store_mask_reg := store_mask_reg | io.secondary_bits.store_mask
+      store_id_reg := io.secondary_bits.store_id
       // printf(p"[MissEntry] Secondary Store merged\n")
     }
   }
@@ -191,6 +225,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
           when (io.primary_bits.is_load) {
               primary_load_id := io.primary_bits.pipe_id
               is_primary_store := false.B
+              is_primary_atomic := false.B
               merged_load(io.primary_bits.pipe_id) := true.B
               merged_store := false.B
               store_data_reg := 0.U
@@ -199,11 +234,21 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
           } .elsewhen (io.primary_bits.is_store) {
               primary_load_id := 0.U
               is_primary_store := true.B
+              is_primary_atomic := false.B
               merged_load.foreach(_ := false.B)
               merged_store := true.B
               store_data_reg := io.primary_bits.store_data
               store_mask_reg := io.primary_bits.store_mask
               store_id_reg := io.primary_bits.store_id
+          } .otherwise {
+              primary_load_id := 0.U
+              is_primary_store := false.B
+              is_primary_atomic := true.B
+              merged_load.foreach(_ := false.B)
+              merged_store := false.B
+              store_data_reg := 0.U
+              store_mask_reg := 0.U
+              store_id_reg := 0.U
           }
       }
     }
@@ -298,6 +343,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
         grant_sink := 0.U
         primary_load_id := 0.U
         is_primary_store := false.B
+        is_primary_atomic := false.B
         merged_load.foreach(_ := false.B)
         merged_store := false.B
         refill_valid := false.B

@@ -319,6 +319,11 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
     uop.csr_cmd := CSR.R
   }
 
+  val csrWillWrite = uop.csr_cmd.isOneOf(CSR.W, CSR.S, CSR.C)
+  when (csrWillWrite) {
+    uop.flush_on_commit := true.B
+  }
+
 
   when (decodeException) {
     uop.iq_type.foreach(_ := false.B)

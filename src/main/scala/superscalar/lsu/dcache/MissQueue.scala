@@ -145,310 +145,145 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   val free_idx = PriorityEncoder(primary_ready_vec)
   dontTouch(free_idx)
   
-  // ========== 分配仲裁器 ==========
-  val alloc_arb = Module(new RRArbiter(UInt(2.W), nLoadPipes + 2))
-  
-  // ========== Load 分配逻辑 ==========
-  // 为每个 Load pipe 创建分配请求信号
-  val load_primary_fire = Wire(Vec(nLoadPipes, Bool()))
-  val load_secondary_fire = Wire(Vec(nLoadPipes, Bool()))
-  val load_alloc_idx = Wire(Vec(nLoadPipes, UInt(log2Ceil(nMSHRs).W)))
-  
-  for (i <- 0 until nLoadPipes) {
-    val req = io.load_alloc(i)
-    val paddr = req.bits.paddr
-    val valid = req.valid
-    
-    // 有匹配的一定不是首次分配的
-    val match_vec = VecInit(entries.map { e =>
+  class AllocReqInfo extends Bundle {
+    val req = new DcacheMissReq(params)
+    val allocIdx = UInt(log2Ceil(nMSHRs).W)
+    val merge = Bool()
+  }
+
+  def analyzeReq(valid: Bool, paddr: UInt, vaddr: UInt, isLoad: Bool, isStore: Bool): (Bool, UInt, Bool) = {
+    val matchVec = VecInit(entries.map { e =>
       valid && e.io.req_addr.valid && getBlockAddr(e.io.req_addr.bits) === getBlockAddr(paddr)
     })
-    val alias_match_vec = VecInit(entries.map(e => isAliasMatch(e.io.req_vaddr.bits, req.bits.vaddr)))
-
-    val secondary_ready_vec = VecInit(entries.map(_.io.secondary_ready))
-    val merge_vec = match_vec.zip(alias_match_vec).zip(secondary_ready_vec).map {
+    val aliasMatchVec = VecInit(entries.map(e => isAliasMatch(e.io.req_vaddr.bits, vaddr)))
+    val secondaryReadyVec = VecInit(entries.map { e =>
+      Mux(isLoad, e.io.secondary_load_ready, Mux(isStore, e.io.secondary_store_ready, false.B))
+    })
+    val mergeVec = matchVec.zip(aliasMatchVec).zip(secondaryReadyVec).map {
       case ((m, a), r) => m && a && r
     }
-    val reject_vec = match_vec.zip(alias_match_vec).zip(secondary_ready_vec).map {
+    val rejectVec = matchVec.zip(aliasMatchVec).zip(secondaryReadyVec).map {
       case ((m, a), r) => m && (!a || !r)
     }
-    val can_merge = Cat(merge_vec).orR
-    val merge_idx = PriorityEncoder(merge_vec)
-
-    dontTouch(can_merge)
-    dontTouch(merge_idx)
-    
-    
-    // 检查是否需要阻塞（与 WBQ 冲突）
-    val wbq_conflict = io.wbq_block_addr.map(wb => 
+    val canMerge = Cat(mergeVec).orR
+    val mergeIdx = PriorityEncoder(mergeVec)
+    val wbqConflict = io.wbq_block_addr.map(wb =>
       wb.valid && getBlockAddr(wb.bits) === getBlockAddr(paddr)
     ).reduce(_||_)
-    
-    // 检查是否需要阻塞（地址匹配但不能合并）
-    val should_block = Cat(reject_vec).orR
-    
-    // 连接到仲裁器
-    // 所有分配请求（Primary 和 Secondary）都需要通过仲裁器
-    val need_alloc = valid && !wbq_conflict && !should_block && ((can_merge && !should_block) || (!can_merge && has_free))
-    alloc_arb.io.in(i).valid := need_alloc
-    alloc_arb.io.in(i).bits := 0.U  // 0 表示 Load
-    
-    // 只有仲裁成功才 ready
-    val arb_grant = alloc_arb.io.in(i).ready
-    req.ready := arb_grant
-    
-    // 记录分配信息
-    load_primary_fire(i) := req.fire && !can_merge
-    load_secondary_fire(i) := req.fire && can_merge
-    load_alloc_idx(i) := Mux(can_merge, merge_idx, free_idx)
-    
-    when (req.fire) {
-      when (can_merge) {
-        // printf(p"[MissQueue] Load[$i] Secondary Miss merged to MSHR[$merge_idx]\n")
-      } .otherwise {
-        // printf(p"[MissQueue] Load[$i] Primary Miss allocated MSHR[$free_idx]\n")
-      }
-    }
+    val shouldBlock = Cat(rejectVec).orR
+    val canIssue = valid && !wbqConflict && !shouldBlock && (canMerge || (!canMerge && has_free))
+    val allocIdx = Mux(canMerge, mergeIdx, free_idx)
+    (canIssue, allocIdx, canMerge)
+  }
+
+  // ========== 分配仲裁器 ==========
+  val alloc_arb = Module(new RRArbiter(new AllocReqInfo, nLoadPipes + 2))
+
+  val loadAllocIdx = Wire(Vec(nLoadPipes, UInt(log2Ceil(nMSHRs).W)))
+  val loadFire = Wire(Vec(nLoadPipes, Bool()))
+
+  for (i <- 0 until nLoadPipes) {
+    val req = io.load_alloc(i)
+    val (canIssue, allocIdx, canMerge) = analyzeReq(
+      req.valid,
+      req.bits.paddr,
+      req.bits.vaddr,
+      isLoad = true.B,
+      isStore = false.B
+    )
+
+    alloc_arb.io.in(i).valid := canIssue
+    alloc_arb.io.in(i).bits.req.paddr := req.bits.paddr
+    alloc_arb.io.in(i).bits.req.vaddr := req.bits.vaddr
+    alloc_arb.io.in(i).bits.req.cmd := 0.U
+    alloc_arb.io.in(i).bits.req.is_load := true.B
+    alloc_arb.io.in(i).bits.req.is_store := false.B
+    alloc_arb.io.in(i).bits.req.pipe_id := i.U
+    alloc_arb.io.in(i).bits.req.store_data := 0.U
+    alloc_arb.io.in(i).bits.req.store_mask := 0.U
+    alloc_arb.io.in(i).bits.req.store_id := 0.U
+    alloc_arb.io.in(i).bits.allocIdx := allocIdx
+    alloc_arb.io.in(i).bits.merge := canMerge
+
+    req.ready := canIssue && alloc_arb.io.in(i).ready
+    loadAllocIdx(i) := allocIdx
+    loadFire(i) := alloc_arb.io.in(i).fire
   }
 
   io.toLoadUnit.mshr_id := VecInit((0 until nLoadPipes).map { i =>
-    Mux(load_primary_fire(i) || load_secondary_fire(i), load_alloc_idx(i), 0.U)
+    Mux(loadFire(i), loadAllocIdx(i), 0.U)
   })
-  
-  // 统一处理 Load 分配
-  for (i <- 0 until nMSHRs) {
-    // Primary Miss 分配
-    val primary_sel = VecInit(load_primary_fire.zipWithIndex.map { case (fire, idx) =>
-      fire && load_alloc_idx(idx) === i.U
-    })
-    val has_primary = primary_sel.reduce(_||_)
-    val primary_idx = PriorityEncoder(primary_sel)
-    
-    when (has_primary) {
-      entries(i).io.primary_valid := true.B
-      entries(i).io.primary_bits.paddr := io.load_alloc(primary_idx).bits.paddr
-      entries(i).io.primary_bits.vaddr := io.load_alloc(primary_idx).bits.vaddr
-      entries(i).io.primary_bits.cmd := 0.U
-      entries(i).io.primary_bits.is_load := true.B
-      entries(i).io.primary_bits.is_store := false.B
-      entries(i).io.primary_bits.pipe_id := primary_idx
-      entries(i).io.primary_bits.store_data := 0.U
-      entries(i).io.primary_bits.store_mask := 0.U
-      entries(i).io.primary_bits.store_id := 0.U
-    } .otherwise {
-      entries(i).io.primary_valid := false.B
-      entries(i).io.primary_bits.paddr := 0.U
-      entries(i).io.primary_bits.vaddr := 0.U
-      entries(i).io.primary_bits.cmd := 0.U
-      entries(i).io.primary_bits.is_load := false.B
-      entries(i).io.primary_bits.is_store := false.B
-      entries(i).io.primary_bits.pipe_id := 0.U
-      entries(i).io.primary_bits.store_data := 0.U
-      entries(i).io.primary_bits.store_mask := 0.U
-      entries(i).io.primary_bits.store_id := 0.U
-    }
-    
-    // Secondary Miss 合并
-    // 由于仲裁器限制，每个 cycle 最多只有一个 Load 可以合并
-    val secondary_sel = VecInit(load_secondary_fire.zipWithIndex.map { case (fire, idx) =>
-      fire && load_alloc_idx(idx) === i.U
-    })
-    val has_secondary = secondary_sel.reduce(_||_)
-    val secondary_idx = PriorityEncoder(secondary_sel)
-    
-    when (has_secondary) {
-      entries(i).io.secondary_valid := true.B
-      entries(i).io.secondary_bits.is_load := true.B
-      entries(i).io.secondary_bits.is_store := false.B
-      entries(i).io.secondary_bits.pipe_id := secondary_idx
-      entries(i).io.secondary_bits.paddr := io.load_alloc(secondary_idx).bits.paddr
-      entries(i).io.secondary_bits.vaddr := io.load_alloc(secondary_idx).bits.vaddr
-      entries(i).io.secondary_bits.cmd := 0.U
-      entries(i).io.secondary_bits.store_data := 0.U
-      entries(i).io.secondary_bits.store_mask := 0.U
-      entries(i).io.secondary_bits.store_id := 0.U
-    } .otherwise {
-      entries(i).io.secondary_valid := false.B
-      entries(i).io.secondary_bits.is_load := false.B
-      entries(i).io.secondary_bits.is_store := false.B
-      entries(i).io.secondary_bits.pipe_id := 0.U
-      entries(i).io.secondary_bits.paddr := 0.U
-      entries(i).io.secondary_bits.vaddr := 0.U
-      entries(i).io.secondary_bits.cmd := 0.U
-      entries(i).io.secondary_bits.store_data := 0.U
-      entries(i).io.secondary_bits.store_mask := 0.U
-      entries(i).io.secondary_bits.store_id := 0.U
-    }
-  }
-  
-  // ========== Store 分配逻辑 ==========
-  val store_req = io.store_alloc
-  val store_paddr = store_req.bits.paddr
-  
-  // 为 Store 单独检查地址匹配
-  val store_match_vec = VecInit(entries.map { e =>
-    e.io.req_addr.valid && getBlockAddr(e.io.req_addr.bits) === getBlockAddr(store_paddr)
-  })
-  val store_alias_match_vec = VecInit(entries.map(e => isAliasMatch(e.io.req_vaddr.bits, store_req.bits.vaddr)))
-  val store_secondary_ready_vec = VecInit(entries.map(_.io.secondary_ready))
-  val store_merge_vec = store_match_vec.zip(store_alias_match_vec).zip(store_secondary_ready_vec).map {
-    case ((m, a), r) => m && a && r
-  }
-  val store_reject_vec = store_match_vec.zip(store_alias_match_vec).zip(store_secondary_ready_vec).map {
-    case ((m, a), r) => m && (!a || !r)
-  }
-  val store_can_merge = Cat(store_merge_vec).orR
-  val store_merge_idx = PriorityEncoder(store_merge_vec)
-  
-  // 检查是否需要阻塞（与 WBQ 冲突）
-  val store_wbq_conflict = io.wbq_block_addr.map(wb => 
-    wb.valid && getBlockAddr(wb.bits) === getBlockAddr(store_paddr)
-  ).reduce(_||_)
-  
-  // 检查是否需要阻塞（地址匹配但不能合并）
-  val store_should_block = Cat(store_reject_vec).orR
-  
-  // 连接到仲裁器（使用最后一个端口）
-  // 所有分配请求（Primary 和 Secondary）都需要通过仲裁器
-  val store_need_alloc = store_req.valid && !store_wbq_conflict && !store_should_block && ((store_can_merge && !store_should_block) || has_free)
-  alloc_arb.io.in(nLoadPipes).valid := store_need_alloc
-  alloc_arb.io.in(nLoadPipes).bits := 1.U  // 1 表示 Store
-  
-  // 只有仲裁成功才 ready
-  val store_arb_grant = alloc_arb.io.in(nLoadPipes).ready
-  store_req.ready := store_arb_grant
-  
-  // Store 分配信号
-  val store_primary_fire = store_req.fire && !store_can_merge
-  val store_secondary_fire = store_req.fire && store_can_merge
-  val store_alloc_idx = Mux(store_can_merge, store_merge_idx, free_idx)
 
-  dontTouch(store_alloc_idx)
-  dontTouch(store_primary_fire)
-  dontTouch(store_secondary_fire)
+  val store_req = io.store_alloc
+  val (storeCanIssue, storeAllocIdx, storeCanMerge) =
+    analyzeReq(
+      store_req.valid,
+      store_req.bits.paddr,
+      store_req.bits.vaddr,
+      isLoad = false.B,
+      isStore = true.B
+    )
+  alloc_arb.io.in(nLoadPipes).valid := storeCanIssue
+  alloc_arb.io.in(nLoadPipes).bits.req.paddr := store_req.bits.paddr
+  alloc_arb.io.in(nLoadPipes).bits.req.vaddr := store_req.bits.vaddr
+  alloc_arb.io.in(nLoadPipes).bits.req.cmd := 1.U
+  alloc_arb.io.in(nLoadPipes).bits.req.is_load := false.B
+  alloc_arb.io.in(nLoadPipes).bits.req.is_store := true.B
+  alloc_arb.io.in(nLoadPipes).bits.req.pipe_id := 0.U
+  alloc_arb.io.in(nLoadPipes).bits.req.store_data := store_req.bits.data
+  alloc_arb.io.in(nLoadPipes).bits.req.store_mask := store_req.bits.mask
+  alloc_arb.io.in(nLoadPipes).bits.req.store_id := store_req.bits.id
+  alloc_arb.io.in(nLoadPipes).bits.allocIdx := storeAllocIdx
+  alloc_arb.io.in(nLoadPipes).bits.merge := storeCanMerge
+  store_req.ready := storeCanIssue && alloc_arb.io.in(nLoadPipes).ready
 
   val atomic_req = io.atomic_alloc
-  val atomic_paddr = atomic_req.bits.paddr
-  val atomic_match_vec = VecInit(entries.map { e =>
-    atomic_req.valid && e.io.req_addr.valid && getBlockAddr(e.io.req_addr.bits) === getBlockAddr(atomic_paddr)
-  })
-  val atomic_alias_match_vec = VecInit(entries.map(e => isAliasMatch(e.io.req_vaddr.bits, atomic_req.bits.vaddr)))
-  val atomic_secondary_ready_vec = VecInit(entries.map(_.io.secondary_ready))
-  val atomic_merge_vec = atomic_match_vec.zip(atomic_alias_match_vec).zip(atomic_secondary_ready_vec).map {
-    case ((m, a), r) => m && a && r
-  }
-  val atomic_reject_vec = atomic_match_vec.zip(atomic_alias_match_vec).zip(atomic_secondary_ready_vec).map {
-    case ((m, a), r) => m && (!a || !r)
-  }
-  val atomic_can_merge = Cat(atomic_merge_vec).orR
-  val atomic_merge_idx = PriorityEncoder(atomic_merge_vec)
-  val atomic_wbq_conflict = io.wbq_block_addr.map(wb =>
-    wb.valid && getBlockAddr(wb.bits) === getBlockAddr(atomic_paddr)
-  ).reduce(_||_)
-  val atomic_should_block = Cat(atomic_reject_vec).orR
-  val atomic_need_alloc = atomic_req.valid && !atomic_wbq_conflict && !atomic_should_block &&
-    ((atomic_can_merge && !atomic_should_block) || (!atomic_can_merge && has_free))
-  alloc_arb.io.in(nLoadPipes + 1).valid := atomic_need_alloc
-  alloc_arb.io.in(nLoadPipes + 1).bits := 2.U
-  atomic_req.ready := alloc_arb.io.in(nLoadPipes + 1).ready
+  val (atomicCanIssue, atomicAllocIdx, atomicCanMerge) =
+    analyzeReq(
+      atomic_req.valid,
+      atomic_req.bits.paddr,
+      atomic_req.bits.vaddr,
+      isLoad = false.B,
+      isStore = false.B
+    )
+  alloc_arb.io.in(nLoadPipes + 1).valid := atomicCanIssue
+  alloc_arb.io.in(nLoadPipes + 1).bits.req.paddr := atomic_req.bits.paddr
+  alloc_arb.io.in(nLoadPipes + 1).bits.req.vaddr := atomic_req.bits.vaddr
+  alloc_arb.io.in(nLoadPipes + 1).bits.req.cmd := 0.U
+  alloc_arb.io.in(nLoadPipes + 1).bits.req.is_load := false.B
+  alloc_arb.io.in(nLoadPipes + 1).bits.req.is_store := false.B
+  alloc_arb.io.in(nLoadPipes + 1).bits.req.pipe_id := 0.U
+  alloc_arb.io.in(nLoadPipes + 1).bits.req.store_data := 0.U
+  alloc_arb.io.in(nLoadPipes + 1).bits.req.store_mask := 0.U
+  alloc_arb.io.in(nLoadPipes + 1).bits.req.store_id := 0.U
+  alloc_arb.io.in(nLoadPipes + 1).bits.allocIdx := atomicAllocIdx
+  alloc_arb.io.in(nLoadPipes + 1).bits.merge := atomicCanMerge
+  atomic_req.ready := atomicCanIssue && alloc_arb.io.in(nLoadPipes + 1).ready
 
-  val atomic_primary_fire = atomic_req.fire && !atomic_can_merge
-  val atomic_secondary_fire = atomic_req.fire && atomic_can_merge
-  val atomic_alloc_idx = Mux(atomic_can_merge, atomic_merge_idx, free_idx)
-  io.atomic_mshr_id := Mux(atomic_req.fire, atomic_alloc_idx, 0.U)
+  val atomicFire = alloc_arb.io.in(nLoadPipes + 1).fire
+  io.atomic_mshr_id := Mux(atomicFire, atomicAllocIdx, 0.U)
 
-  
-  // when (store_req.fire) {
-  //   // when (store_can_merge) {
-  //   //   printf(p"[MissQueue] store secondary merge mshr=${store_merge_idx} paddr=0x${Hexadecimal(store_paddr)} id=${store_req.bits.id}\n")
-  //   // } .otherwise {
-  //   //   printf(p"[MissQueue] store primary alloc mshr=${free_idx} paddr=0x${Hexadecimal(store_paddr)} id=${store_req.bits.id}\n")
-  //   // }
-  // }
-
-  
-  // 仲裁器输出（用于调试）
   alloc_arb.io.out.ready := true.B
-    when (alloc_arb.io.out.fire) {
-    when (alloc_arb.io.out.bits === 0.U) {
-      // printf(p"[MissQueue] Arbiter granted Load allocation\n")
-    } .elsewhen (alloc_arb.io.out.bits === 1.U) {
-      // printf(p"[MissQueue] Arbiter granted Store allocation\n")
-    } .otherwise {
-      // printf(p"[MissQueue] Arbiter granted Atomic allocation\n")
-    }
-  }
-  
-  // 统一处理 Store 分配（与 Load 分配合并）
+  val grantedReq = alloc_arb.io.out.bits.req
+  val grantedIdx = alloc_arb.io.out.bits.allocIdx
+  val grantedMerge = alloc_arb.io.out.bits.merge
+  val grantedFire = alloc_arb.io.out.fire
+
+  val emptyMissReq = 0.U.asTypeOf(new DcacheMissReq(params))
   for (i <- 0 until nMSHRs) {
-    // 检查是否有 Store Primary Miss
-    val store_primary_match = store_primary_fire && store_alloc_idx === i.U
-    // 检查是否有 Store Secondary Miss
-    val store_secondary_match = store_secondary_fire && store_alloc_idx === i.U
-    
-    // Primary Miss: Load 优先，如果没有 Load 则处理 Store
-    val has_load_primary = load_primary_fire.zipWithIndex.map { case (fire, idx) =>
-      fire && load_alloc_idx(idx) === i.U
-    }.reduce(_||_)
-    
-    when (store_primary_match && !has_load_primary) {
-      entries(i).io.primary_valid := true.B
-      entries(i).io.primary_bits.paddr := store_paddr
-      entries(i).io.primary_bits.vaddr := store_req.bits.vaddr
-      entries(i).io.primary_bits.cmd := 1.U
-      entries(i).io.primary_bits.is_load := false.B
-      entries(i).io.primary_bits.is_store := true.B
-      entries(i).io.primary_bits.pipe_id := 0.U
-      entries(i).io.primary_bits.store_data := store_req.bits.data
-      entries(i).io.primary_bits.store_mask := store_req.bits.mask
-      entries(i).io.primary_bits.store_id := store_req.bits.id
-    }
-    
-    // Secondary Miss: Load 和 Store 可以同时合并
-    val has_load_secondary = load_secondary_fire.zipWithIndex.map { case (fire, idx) =>
-      fire && load_alloc_idx(idx) === i.U
-    }.reduce(_||_)
-    
-    when (store_secondary_match && !has_load_secondary) {
-      entries(i).io.secondary_valid := true.B
-      entries(i).io.secondary_bits.is_load := false.B
-      entries(i).io.secondary_bits.is_store := true.B
-      entries(i).io.secondary_bits.pipe_id := 0.U
-      entries(i).io.secondary_bits.paddr := store_req.bits.paddr
-      entries(i).io.secondary_bits.vaddr := store_req.bits.vaddr
-      entries(i).io.secondary_bits.cmd := 1.U
-      entries(i).io.secondary_bits.store_data := store_req.bits.data
-      entries(i).io.secondary_bits.store_mask := store_req.bits.mask
-      entries(i).io.secondary_bits.store_id := store_req.bits.id
-    }
+    entries(i).io.primary_valid := false.B
+    entries(i).io.primary_bits := emptyMissReq
+    entries(i).io.secondary_valid := false.B
+    entries(i).io.secondary_bits := emptyMissReq
 
-    val atomic_primary_match = atomic_primary_fire && atomic_alloc_idx === i.U
-    val atomic_secondary_match = atomic_secondary_fire && atomic_alloc_idx === i.U
-
-    when (atomic_primary_match && !has_load_primary && !store_primary_match) {
-      entries(i).io.primary_valid := true.B
-      entries(i).io.primary_bits.paddr := atomic_paddr
-      entries(i).io.primary_bits.vaddr := atomic_req.bits.vaddr
-      entries(i).io.primary_bits.cmd := 0.U
-      entries(i).io.primary_bits.is_load := false.B
-      entries(i).io.primary_bits.is_store := false.B
-      entries(i).io.primary_bits.pipe_id := 0.U
-      entries(i).io.primary_bits.store_data := 0.U
-      entries(i).io.primary_bits.store_mask := 0.U
-      entries(i).io.primary_bits.store_id := 0.U
-    }
-
-    when (atomic_secondary_match && !has_load_secondary && !store_secondary_match) {
-      entries(i).io.secondary_valid := true.B
-      entries(i).io.secondary_bits.is_load := false.B
-      entries(i).io.secondary_bits.is_store := false.B
-      entries(i).io.secondary_bits.pipe_id := 0.U
-      entries(i).io.secondary_bits.paddr := atomic_paddr
-      entries(i).io.secondary_bits.vaddr := atomic_req.bits.vaddr
-      entries(i).io.secondary_bits.cmd := 0.U
-      entries(i).io.secondary_bits.store_data := 0.U
-      entries(i).io.secondary_bits.store_mask := 0.U
-      entries(i).io.secondary_bits.store_id := 0.U
+    when (grantedFire && grantedIdx === i.U) {
+      when (grantedMerge) {
+        entries(i).io.secondary_valid := true.B
+        entries(i).io.secondary_bits := grantedReq
+      } .otherwise {
+        entries(i).io.primary_valid := true.B
+        entries(i).io.primary_bits := grantedReq
+      }
     }
   }
   

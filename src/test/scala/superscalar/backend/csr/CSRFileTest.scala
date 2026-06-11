@@ -4,6 +4,7 @@ import chisel3._
 import chiseltest._
 import org.scalatest.flatspec.AnyFlatSpec
 import org.chipsalliance.cde.config.Parameters
+import freechips.rocketchip.rocket.Causes
 import superscalar.common._
 
 /**
@@ -82,16 +83,26 @@ class CSRFileTest extends AnyFlatSpec with ChiselScalatestTester {
       writeCsr(dut, CSRAddr.mtvec, BigInt("80000000", 16))
       writeCsr(dut, CSRAddr.stvec, BigInt("80001000", 16))
       writeCsr(dut, CSRAddr.mcounteren, BigInt("7", 16))
+      writeCsr(dut, CSRAddr.menvcfg, BigInt("ffffffffffffffff", 16))
+      writeCsr(dut, CSRAddr.mcountinhibit, BigInt("ffffffffffffffff", 16))
       writeCsr(dut, CSRAddr.scounteren, BigInt("5", 16))
+      writeCsr(dut, CSRAddr.senvcfg, BigInt("ffffffffffffffff", 16))
       writeCsr(dut, CSRAddr.pmpcfg0, BigInt("12345678", 16))
       writeCsr(dut, CSRAddr.pmpaddr0, BigInt("ffffffffffffffff", 16))
+      writeCsr(dut, CSRAddr.pmpaddr4, BigInt("123456789abcdef0", 16))
+      writeCsr(dut, "h323".U, BigInt("ffffffffffffffff", 16))
 
       expectRead(dut, CSRAddr.mtvec, BigInt("80000000", 16))
       expectRead(dut, CSRAddr.stvec, BigInt("80001000", 16))
       expectRead(dut, CSRAddr.mcounteren, 0x7)
+      expectRead(dut, CSRAddr.menvcfg, BigInt("f8000003000000fd", 16))
+      expectRead(dut, CSRAddr.mcountinhibit, BigInt("fffffffd", 16))
       expectRead(dut, CSRAddr.scounteren, 0x5)
+      expectRead(dut, CSRAddr.senvcfg, BigInt("3000000fd", 16))
       expectRead(dut, CSRAddr.pmpcfg0, BigInt("12345678", 16))
       expectRead(dut, CSRAddr.pmpaddr0, BigInt("3fffffff", 16))
+      expectRead(dut, CSRAddr.pmpaddr4, 0)
+      expectRead(dut, "h323".U, BigInt("fc7fffffffffffff", 16))
     }
   }
 
@@ -106,7 +117,7 @@ class CSRFileTest extends AnyFlatSpec with ChiselScalatestTester {
       writeCsr(dut, CSRAddr.sip, BigInt("ffffffffffffffff", 16))
 
       expectRead(dut, CSRAddr.mideleg, BigInt("222", 16))
-      expectRead(dut, CSRAddr.medeleg, BigInt("bbff", 16))
+      expectRead(dut, CSRAddr.medeleg, BigInt("cb3ff", 16))
       expectRead(dut, CSRAddr.sie, 0)
       expectRead(dut, CSRAddr.sip, BigInt("222", 16))
       expectRead(dut, CSRAddr.mip, BigInt("222", 16))
@@ -128,7 +139,7 @@ class CSRFileTest extends AnyFlatSpec with ChiselScalatestTester {
     }
   }
 
-  it should "record machine traps and update mtval from the trap payload" in {
+  it should "record illegal-instruction machine traps with mtval cleared" in {
     test(new CSRFile) { dut =>
       initInputs(dut)
 
@@ -144,7 +155,28 @@ class CSRFileTest extends AnyFlatSpec with ChiselScalatestTester {
 
       expectRead(dut, CSRAddr.mepc, 0x1000)
       expectRead(dut, CSRAddr.mcause, 2)
-      expectRead(dut, CSRAddr.mtval, BigInt("feedbeef", 16))
+      expectRead(dut, CSRAddr.mtval, 0)
+      dut.io.privMode.expect(PrivMode.M)
+    }
+  }
+
+  it should "record breakpoint traps with mtval equal to trap PC" in {
+    test(new CSRFile) { dut =>
+      initInputs(dut)
+
+      dut.io.trap.valid.poke(true.B)
+      dut.io.trap.bits.exception.poke(true.B)
+      dut.io.trap.bits.interrupt.poke(false.B)
+      dut.io.trap.bits.cause.poke(Causes.breakpoint.U)
+      dut.io.trap.bits.trapPC.poke(0x800019b14L.U)
+      dut.io.trap.bits.trapInst.poke("h00100073".U)
+      dut.io.trap.bits.trapValue.poke(0.U)
+      dut.clock.step(1)
+      dut.io.trap.valid.poke(false.B)
+
+      expectRead(dut, CSRAddr.mepc, BigInt("800019b14", 16))
+      expectRead(dut, CSRAddr.mcause, 3)
+      expectRead(dut, CSRAddr.mtval, BigInt("800019b14", 16))
       dut.io.privMode.expect(PrivMode.M)
     }
   }
@@ -171,6 +203,20 @@ class CSRFileTest extends AnyFlatSpec with ChiselScalatestTester {
       expectRead(dut, CSRAddr.minstret, 3)
       expectRead(dut, CSRAddr.cycle, 2)
       expectRead(dut, CSRAddr.instret, 3)
+    }
+  }
+
+  it should "keep hpm counters read-only zero while allowing mhpmevent state" in {
+    test(new CSRFile) { dut =>
+      initInputs(dut)
+
+      writeCsr(dut, "hb03".U, 0x1234)
+      writeCsr(dut, "hc03".U, 0x5678)
+      writeCsr(dut, "h323".U, BigInt("4000000000000000", 16))
+
+      expectRead(dut, "hb03".U, 0)
+      expectRead(dut, "hc03".U, 0)
+      expectRead(dut, "h323".U, BigInt("4000000000000000", 16))
     }
   }
 
