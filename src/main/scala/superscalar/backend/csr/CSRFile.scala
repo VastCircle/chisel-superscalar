@@ -459,6 +459,10 @@ class CSRFile(implicit p: Parameters) extends SSModule {
   // ========== Trap handling ==========
   val trapCause = io.trap.bits.cause
   val trapCauseIdx = trapCause(log2Ceil(xlen) - 1, 0)
+  val trapPC64 = Cat(
+    Fill(xlen - ssParams.vaddrBitsExtended, io.trap.bits.trapPC(ssParams.vaddrBitsExtended - 1)),
+    io.trap.bits.trapPC
+  )
   val trapDelegatedToS = reg_privMode < PrivMode.M && (
     (io.trap.bits.interrupt && reg_mideleg(trapCauseIdx)) ||
     (!io.trap.bits.interrupt && reg_medeleg(trapCauseIdx))
@@ -466,16 +470,16 @@ class CSRFile(implicit p: Parameters) extends SSModule {
   val trapValue = WireDefault(0.U(xlen.W))
   when (!io.trap.bits.interrupt) {
     trapValue := MuxLookup(trapCause, 0.U(xlen.W))(Seq(
-      Causes.misaligned_fetch.U(xlen.W)    -> io.trap.bits.trapPC,
-      Causes.fetch_access.U(xlen.W)        -> io.trap.bits.trapPC,
+      Causes.misaligned_fetch.U(xlen.W)    -> trapPC64,
+      Causes.fetch_access.U(xlen.W)        -> trapPC64,
       // Align with the current NutShell-style NEMU config where CONFIG_TVAL_EX_II is disabled.
       Causes.illegal_instruction.U(xlen.W) -> 0.U,
-      Causes.breakpoint.U(xlen.W)          -> io.trap.bits.trapPC,
+      Causes.breakpoint.U(xlen.W)          -> trapPC64,
       Causes.misaligned_load.U(xlen.W)     -> io.trap.bits.trapValue,
       Causes.load_access.U(xlen.W)         -> io.trap.bits.trapValue,
       Causes.misaligned_store.U(xlen.W)    -> io.trap.bits.trapValue,
       Causes.store_access.U(xlen.W)        -> io.trap.bits.trapValue,
-      Causes.fetch_page_fault.U(xlen.W)    -> io.trap.bits.trapPC,
+      Causes.fetch_page_fault.U(xlen.W)    -> trapPC64,
       Causes.load_page_fault.U(xlen.W)     -> io.trap.bits.trapValue,
       Causes.store_page_fault.U(xlen.W)    -> io.trap.bits.trapValue
     ))
@@ -490,7 +494,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
 
     when (trapDelegatedToS) {
       reg_scause := Cat(interruptBit, cause(xlen - 2, 0))
-      reg_sepc := io.trap.bits.trapPC
+      reg_sepc := trapPC64
       reg_stval := trapValue
 
       reg_mstatus := overwriteBit(
@@ -505,7 +509,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
       reg_privMode := PrivMode.S
     } .otherwise {
       reg_mcause := Cat(interruptBit, cause(xlen - 2, 0))
-      reg_mepc := io.trap.bits.trapPC
+      reg_mepc := trapPC64
       reg_mtval := trapValue
 
       reg_mstatus := overwriteBit(
