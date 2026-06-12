@@ -218,6 +218,8 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s2_dcache_miss = io.dcache.fromDcache.s2_miss
   val s2_dcache_data = io.dcache.fromDcache.s2_data
   val s2_mshr_id     = io.dcache.fromDcache.s2_mshr_id
+  val s2_dcache_replay_mshr = io.dcache.fromDcache.s2_replay
+  val s2_dcache_replay_array_conflict = io.dcache.fromDcache.s2_data_array_conflict
 
   dontTouch(s2_dcache_data)
   
@@ -251,20 +253,25 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
 
   dontTouch(s2_forward_success)
 
+  val s2_dcache_mshr_replay = s2_dcache_replay_mshr && !s2_forward_success
+  val s2_dcache_array_conflict_replay = s2_dcache_replay_array_conflict && !s2_forward_success
   val s2_tlb_need_replay = s2_tlb_miss
   val s2_cache_need_replay = !s2_uncache && (
     (s2_dcache_miss && !s2_forward_success) ||  // forward 失败时，dcache miss 需要 replay
     s2_forward_wait_replay ||
-    io.dcache.fromDcache.s2_replay
+    s2_dcache_mshr_replay ||
+    s2_dcache_array_conflict_replay
   )
   val s2_need_replay = !s2_has_exception && (
     s2_tlb_need_replay ||
     s2_cache_need_replay
   )
 
-  val s2_replay_case = Mux(s2_tlb_miss, 4.U,
-    Mux(s2_forward_wait_replay, 3.U,
-      Mux(io.dcache.fromDcache.s2_replay, 2.U, 1.U)))
+  val s2_replay_case = Mux(s2_tlb_miss, LoadReplayCauses.tlbMiss.U(4.W),
+    Mux(s2_forward_wait_replay, LoadReplayCauses.storeDataWait.U(4.W),
+      Mux(s2_dcache_array_conflict_replay, LoadReplayCauses.dataArrayConflict.U(4.W),
+        Mux(s2_dcache_mshr_replay, LoadReplayCauses.mshrBackpressure.U(4.W),
+          LoadReplayCauses.mshrRefill.U(4.W)))))
 
   val s2_stq_ptr = Wire(new stqPtr)
   s2_stq_ptr := s2_req.uop.stq_ptr

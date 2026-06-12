@@ -38,6 +38,8 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
       })
       val resp = Input(UInt(params.wordBits.W))
     }
+
+    val dataArrayConflict = Input(Bool())
     
     // Meta 数组读：S0 req.valid + req.bits(set)，S1 用 resp（与 tag 一拍对齐）
     val metaArray_read = new Bundle {
@@ -182,6 +184,7 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s2_vaddr = RegEnable(s1_vaddr, 0.U.asTypeOf(s1_vaddr), s1_fire)
   val s2_tag_hit = RegEnable(s1_tag_hit, 0.U.asTypeOf(s1_tag_hit), s1_fire)
   val s2_hit_way = RegEnable(s1_hit_way, 0.U, s1_fire)
+  val s2_data_array_conflict = RegEnable(io.dataArrayConflict, false.B, s1_fire)
   
   // 输出 s2_paddr 用于 MSHR 前递查询
   io.mshr_forward.req_paddr := s2_paddr
@@ -201,6 +204,7 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   io.req.fromDcache.s2_data := s2_data
   io.req.fromDcache.s2_mshr_id := io.mshr_id
   io.req.fromDcache.s2_replay := s2_fire && !s2_hit && !s2_mshr_hit && !io.mshr_alloc.ready
+  io.req.fromDcache.s2_data_array_conflict := s2_fire && s2_hit && s2_data_array_conflict
   
   // Miss 处理：向 MissQueue 分配 MSHR
   // 只有在 cache miss 且 MSHR 也 miss 时才分配新的 MSHR

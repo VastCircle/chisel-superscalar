@@ -66,9 +66,9 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   //  - 对外接口上，根据不同使用者（LoadPipe / MainPipe）返回不同粒度的数据
   val dataArrayBanks = Seq.fill(nBanks)(SyncReadMem(nSets, Vec(nWays, UInt(wordBits.W))))
 
-  val bypassDataArray = WireInit(VecInit.fill(nBanks)(0.U(wordBits.W)))
-  val bypassWay = WireInit(0.U(log2Ceil(nWays).W))
-  val bypassSet = WireInit(0.U(indexBits.W))
+  val bypassDataArray = Reg(Vec(nBanks, UInt(wordBits.W)))
+  val bypassWay = Reg(UInt(log2Ceil(nWays).W))
+  val bypassSet = Reg(UInt(indexBits.W))
   val lastWriteValid = RegInit(false.B)
   
   // Meta 数组（coherence state）
@@ -109,11 +109,19 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     dontTouch(lp_set_idx)
     dontTouch(lp_bank_idx)
 
+    loadPipes(i).io.dataArrayConflict :=
+      loadPipes(i).io.dataArray_read.req.valid &&
+      mainPipe.io.dataArray_write.valid &&
+      (lp_set_idx === mainPipe.io.dataArray_write.set)
+
     val lp_hit_way_idx_reg = RegEnable(lp_hit_way_idx,loadPipes(i).io.dataArray_read.req.valid)
     val lp_set_idx_reg = RegEnable(lp_set_idx,loadPipes(i).io.dataArray_read.req.valid)
 
 
-    val lp_bypass_valid = ((lastWriteValid || mainPipe.io.dataArray_write.valid)) && (bypassSet === lp_set_idx_reg) && (bypassWay === lp_hit_way_idx_reg)
+    // SyncReadMem data returns one cycle after the request. Only bypass the
+    // write from the previous cycle; same-cycle write-through would corrupt
+    // reads that are supposed to observe the old array contents.
+    val lp_bypass_valid = lastWriteValid && (bypassSet === lp_set_idx_reg) && (bypassWay === lp_hit_way_idx_reg)
 
 
     for (b <- 0 until nBanks) {
@@ -128,7 +136,8 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     val lp_bank_idx_reg = RegEnable(lp_bank_idx,loadPipes(i).io.dataArray_read.req.valid)
 
     // 根据 bank 选择对应读结果
-    loadPipes(i).io.dataArray_read.resp := Mux1H(UIntToOH(lp_bank_idx_reg),Mux(lp_bypass_valid,bypassDataArray  , lp_bank_rdata_all))
+    // loadPipes(i).io.dataArray_read.resp := Mux1H(UIntToOH(lp_bank_idx_reg),Mux(lp_bypass_valid,bypassDataArray  , lp_bank_rdata_all))
+    loadPipes(i).io.dataArray_read.resp := Mux1H(UIntToOH(lp_bank_idx_reg),lp_bank_rdata_all)
 
     // Meta 读：S0 req 锁存 set，S1 resp = metaArray(锁存 set)（与 tag SyncReadMem 延迟对齐）
     val lp_meta_read_set = Reg(UInt(indexBits.W))
@@ -277,10 +286,11 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   val mp_set_idx = mainPipe.io.dataArray_read.req.bits(indexBits + log2Ceil(nWays) - 1, log2Ceil(nWays))
   val mp_bank_rdata_all = Wire(Vec(nBanks, UInt(wordBits.W)))
 
-  val mainpipe_bypass_valid = ((lastWriteValid || mainPipe.io.dataArray_write.valid) && (bypassSet === mp_set_idx) && (bypassWay === mp_way_idx)) 
+  val mp_way_idx_reg = RegEnable(mp_way_idx, 0.U, mainPipe.io.dataArray_read.req.valid)
+  val mp_set_idx_reg = RegEnable(mp_set_idx, 0.U, mainPipe.io.dataArray_read.req.valid)
+  val mainpipe_bypass_valid = lastWriteValid && (bypassSet === mp_set_idx_reg) && (bypassWay === mp_way_idx_reg)
 
   for (b <- 0 until nBanks) {
-    val mp_way_idx_reg = RegEnable(mp_way_idx,mainPipe.io.dataArray_read.req.valid)
     val lineDataPerWay = dataArrayBanks(b).read(
       mp_set_idx,
       mainPipe.io.dataArray_read.req.valid
@@ -288,7 +298,8 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     mp_bank_rdata_all(b) := lineDataPerWay(mp_way_idx_reg)
   }
   
-  mainPipe.io.dataArray_read.resp :=Mux(mainpipe_bypass_valid, bypassDataArray.asTypeOf(mainPipe.io.dataArray_read.resp), mp_bank_rdata_all.asTypeOf(mainPipe.io.dataArray_read.resp))
+  // mainPipe.io.dataArray_read.resp :=Mux(mainpipe_bypass_valid, bypassDataArray.asTypeOf(mainPipe.io.dataArray_read.resp), mp_bank_rdata_all.asTypeOf(mainPipe.io.dataArray_read.resp))
+  mainPipe.io.dataArray_read.resp := mp_bank_rdata_all.asTypeOf(mainPipe.io.dataArray_read.resp)
   
   when (mainPipe.io.dataArray_write.valid) {
     val write_set  = mainPipe.io.dataArray_write.set
@@ -300,10 +311,12 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     }
   }
 
-  bypassDataArray := DataHoldBypass(mainPipe.io.dataArray_write.data.asTypeOf(bypassDataArray),mainPipe.io.dataArray_write.valid)
-  bypassWay := DataHoldBypass(mainPipe.io.dataArray_write.way,mainPipe.io.dataArray_write.valid)
-  bypassSet := DataHoldBypass(mainPipe.io.dataArray_write.set,mainPipe.io.dataArray_write.valid)
-  lastWriteValid := RegNext(mainPipe.io.dataArray_write.valid)
+  when (mainPipe.io.dataArray_write.valid) {
+    bypassDataArray := mainPipe.io.dataArray_write.data.asTypeOf(bypassDataArray)
+    bypassWay := mainPipe.io.dataArray_write.way
+    bypassSet := mainPipe.io.dataArray_write.set
+  }
+  lastWriteValid := RegNext(mainPipe.io.dataArray_write.valid, init = false.B)
 
   
   val mp_meta_read_set = Reg(UInt(indexBits.W))

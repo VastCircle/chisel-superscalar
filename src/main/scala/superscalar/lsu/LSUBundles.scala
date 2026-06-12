@@ -14,6 +14,14 @@ import superscalar._
 import superscalar.backend.rob._
 import superscalar.mmu.TLBWakeup
 
+object LoadReplayCauses {
+  val none = 0
+  val mshrRefill = 1
+  val mshrBackpressure = 2
+  val storeDataWait = 3
+  val tlbMiss = 4
+  val dataArrayConflict = 5
+}
 
 /**
  * LSU Bundles
@@ -42,7 +50,7 @@ class LoadQueueEntry(implicit p: Parameters) extends SSBundle {
   val data = Valid(UInt(ssParams.xlen.W))                      // Load 数据
 
   val mshr_id = UInt(log2Ceil(dcacheParams.nMSHRs).W)
-  val replay_case = UInt(3.W)
+  val replay_case = UInt(4.W)
   val replay_stq_ptr = new stqPtr
   
   // RAW 违例检测
@@ -297,6 +305,7 @@ class DCacheLoadIO(params:NonBlockingDCacheParams)(implicit p: Parameters) exten
     val s2_miss = Input(Bool())
     val s2_mshr_id = Input(UInt(log2Ceil(params.nMSHRs).W))
     val s2_replay = Input(Bool())
+    val s2_data_array_conflict = Input(Bool())
   }
 
 

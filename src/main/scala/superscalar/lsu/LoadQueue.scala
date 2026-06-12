@@ -112,6 +112,11 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
         entry.mshr_id := cachedUpdate.bits.mshr_id
         entry.replay_case := cachedUpdate.bits.replay_case
         entry.replay_stq_ptr := cachedUpdate.bits.stq_ptr
+
+        when (cachedUpdate.bits.need_replay &&
+          (cachedUpdate.bits.replay_case === LoadReplayCauses.dataArrayConflict.U)) {
+          can_replay_regs(idx) := true.B
+        }
         
         // 如果执行成功，清除 RAW 检查标记和 MSHR replay 标志
         when (cachedUpdate.bits.success && !cachedUpdate.bits.need_replay) {
@@ -136,6 +141,11 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
       entry.mshr_id := loadUncacheBuffer.io.lqUpdate.bits.mshr_id
       entry.replay_case := loadUncacheBuffer.io.lqUpdate.bits.replay_case
       entry.replay_stq_ptr := loadUncacheBuffer.io.lqUpdate.bits.stq_ptr
+
+      when (loadUncacheBuffer.io.lqUpdate.bits.need_replay &&
+        (loadUncacheBuffer.io.lqUpdate.bits.replay_case === LoadReplayCauses.dataArrayConflict.U)) {
+        can_replay_regs(idx) := true.B
+      }
 
       when (loadUncacheBuffer.io.lqUpdate.bits.success && !loadUncacheBuffer.io.lqUpdate.bits.need_replay) {
         entry.raw_check_valid := false.B
@@ -224,13 +234,17 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
       // 找到所有使用该 MSHR 且需要 replay 的 entry，设置它们的 mshr_can_replay
       entries.zipWithIndex.foreach { case (entry, idx) =>
 
-        when (entry.valid  && (entry.replay_case === 1.U && (entry.mshr_id === mshrIdx.U))) {
+        when (entry.valid &&
+          (entry.replay_case === LoadReplayCauses.mshrRefill.U) &&
+          (entry.mshr_id === mshrIdx.U)) {
           can_replay_regs(idx) := true.B
         }
       }
       // 一个ready 就唤醒一个
       entries.zipWithIndex.foldLeft(false.B) { case (acc, (entry, idx)) =>
-        val can_replay = entry.valid && (entry.replay_case === 2.U ) && !acc
+        val can_replay = entry.valid &&
+          (entry.replay_case === LoadReplayCauses.mshrBackpressure.U) &&
+          !acc
         when (can_replay) {
           can_replay_regs(idx) := true.B
         }
@@ -244,7 +258,7 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
   entries.zipWithIndex.foreach { case (entry, idx) =>
     val sqDataReady = data_ready(entry.replay_stq_ptr.value)
     val drainedPast = io.fromStoreQueue.drain_ptr > entry.replay_stq_ptr
-    when (entry.valid && (entry.replay_case === 3.U) && (sqDataReady || drainedPast)) {
+    when (entry.valid && (entry.replay_case === LoadReplayCauses.storeDataWait.U) && (sqDataReady || drainedPast)) {
       can_replay_regs(idx) := true.B
     }
   }
@@ -254,7 +268,8 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
 
 
   entries.zipWithIndex.foreach { case (entry, idx) =>
-    when (entry.valid && entry.need_replay && !entry.paddr.valid && (entry.replay_case === 4.U) &&
+    when (entry.valid && entry.need_replay && !entry.paddr.valid &&
+      (entry.replay_case === LoadReplayCauses.tlbMiss.U) &&
       tlbWakeup_rr.valid && (entry.vaddr.bits(38, 12) === tlbWakeup_rr.bits.vpn)) {
       can_replay_regs(idx) := true.B
     }
