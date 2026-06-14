@@ -117,12 +117,12 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s0_misalign_exception = s0_misaligned && s0_cross_16b
   
   // s0_ready取决于s1是否能接收（s1_ready）且没有flush
-  s0_ready := s1_ready && !s0_flush
-  s0_fire := s0_valid && s1_ready
+  s0_ready := s1_ready 
+  s0_fire := s0_valid && s1_ready && !s0_flush
   
   // 握手逻辑
-  io.memReq.ready := !io.replay.valid && s0_ready && !s0_flush
-  io.replay.ready := s0_ready && !s0_flush
+  io.memReq.ready := !io.replay.valid && s0_ready 
+  io.replay.ready := s0_ready 
 
   // TLBReq 沿用旧契约：当 is_paddr=1 时，vaddr 字段实际承载物理地址。
   // replay 仍然保留原始 vaddr 供 VIPT/store-forward 使用，但送 TLB 时需要复用旧编码。

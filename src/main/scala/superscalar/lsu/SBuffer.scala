@@ -608,6 +608,8 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
     val f1_inflight_idx = RegNext(inflightForwardMatchIdx)
     val f1_has_active_match = RegNext(hasActiveForwardMatch && f0_fire, init = false.B)
     val f1_has_inflight_match = RegNext(hasInflightForwardMatch && f0_fire, init = false.B)
+    val activeForwardMaskSnapshot = RegEnable(mask(activeForwardMatchIdx), f0_fire && hasActiveForwardMatch)
+    val inflightForwardMaskSnapshot = RegEnable(mask(inflightForwardMatchIdx), f0_fire && hasInflightForwardMatch)
 
     dontTouch(f0_fire)
     dontTouch(hasForwardMatch)
@@ -634,8 +636,8 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
     dontTouch(forwardReadyBytes)
     for (i <- 0 until 8) {
       val byteIdx = offset + i.U
-      val activeByteCovered = byteIdx < cacheLineBytes.U && f1_has_active_match && mask(f1_active_idx)(byteIdx)
-      val inflightByteCovered = byteIdx < cacheLineBytes.U && f1_has_inflight_match && mask(f1_inflight_idx)(byteIdx)
+      val activeByteCovered = byteIdx < cacheLineBytes.U && f1_has_active_match && activeForwardMaskSnapshot(byteIdx)
+      val inflightByteCovered = byteIdx < cacheLineBytes.U && f1_has_inflight_match && inflightForwardMaskSnapshot(byteIdx)
       forwardMaskBytes(i) := activeByteCovered || inflightByteCovered
       forwardReadyBytes(i) := true.B
 

@@ -118,6 +118,7 @@ class TLB(nEntries: Int, nPorts: Int)(implicit p: Parameters) extends SSModule {
     replacePtr := replacePtr + 1.U
   }
 
+  // 把请求打过来
   for (i <- 0 until nPorts) {
     when (io.lookup(i).fire) {
       reqReg(i) := io.lookup(i).bits

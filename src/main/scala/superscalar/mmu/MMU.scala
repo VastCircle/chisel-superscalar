@@ -29,6 +29,7 @@ class MMU(
   private val dtlb = Module(new TLB(nDTLBEntries, numLsuPorts))
   private val ptw = Module(new PTW)
   private val ptwMemBridge = Module(new PTWMemBridge)
+  private val missReqArb = Module(new RRArbiter(new PTWReq, numLsuPorts + 1))
 
   private def cmdToAccess(cmd: UInt): UInt = {
     val isStoreLike = cmd === M_XWR || cmd === M_XSC || isAMO(cmd)
@@ -71,18 +72,50 @@ class MMU(
     io.dtlb(i).resp.mmio := dtlb.io.resp(i).mmio
   }
 
-  val hasDtlbMiss = dtlb.io.missReq.map(_.valid).reduce(_ || _)
-  val chosenDtlbMiss = PriorityEncoderOH(dtlb.io.missReq.map(_.valid))
-  val selectedDtlbReq = WireDefault(0.U.asTypeOf(new TLBMissReq))
-  when (hasDtlbMiss) {
-    selectedDtlbReq := Mux1H(chosenDtlbMiss, dtlb.io.missReq.map(_.bits))
+  val pendingItlbMiss = RegInit(false.B)
+  val pendingItlbReq = Reg(new TLBMissReq)
+  val pendingDtlbMiss = RegInit(VecInit(Seq.fill(numLsuPorts)(false.B)))
+  val pendingDtlbReq = Reg(Vec(numLsuPorts, new TLBMissReq))
+
+  when (io.sfence.valid) {
+    pendingItlbMiss := false.B
+    pendingDtlbMiss.foreach(_ := false.B)
+  } .otherwise {
+    when (itlb.io.missReq(0).valid && !pendingItlbMiss) {
+      pendingItlbMiss := true.B
+      pendingItlbReq := itlb.io.missReq(0).bits
+    }
+    for (i <- 0 until numLsuPorts) {
+      when (dtlb.io.missReq(i).valid && !pendingDtlbMiss(i)) {
+        pendingDtlbMiss(i) := true.B
+        pendingDtlbReq(i) := dtlb.io.missReq(i).bits
+      }
+    }
+    when (missReqArb.io.in(0).fire) {
+      pendingItlbMiss := false.B
+    }
+    for (i <- 0 until numLsuPorts) {
+      when (missReqArb.io.in(i + 1).fire) {
+        pendingDtlbMiss(i) := false.B
+      }
+    }
   }
 
-  val useItlbMiss = itlb.io.missReq(0).valid
-  ptw.io.req.valid := useItlbMiss || hasDtlbMiss
-  ptw.io.req.bits.vaddr := Mux(useItlbMiss, itlb.io.missReq(0).bits.vaddr, selectedDtlbReq.vaddr)
-  ptw.io.req.bits.access := Mux(useItlbMiss, itlb.io.missReq(0).bits.access, selectedDtlbReq.access)
-  ptw.io.req.bits.targetIsInst := useItlbMiss
+  missReqArb.io.in(0).valid := pendingItlbMiss
+  missReqArb.io.in(0).bits.vaddr := pendingItlbReq.vaddr
+  missReqArb.io.in(0).bits.access := pendingItlbReq.access
+  missReqArb.io.in(0).bits.targetIsInst := true.B
+
+  for (i <- 0 until numLsuPorts) {
+    missReqArb.io.in(i + 1).valid := pendingDtlbMiss(i)
+    missReqArb.io.in(i + 1).bits.vaddr := pendingDtlbReq(i).vaddr
+    missReqArb.io.in(i + 1).bits.access := pendingDtlbReq(i).access
+    missReqArb.io.in(i + 1).bits.targetIsInst := false.B
+  }
+
+  ptw.io.req.valid := missReqArb.io.out.valid
+  ptw.io.req.bits := missReqArb.io.out.bits
+  missReqArb.io.out.ready := ptw.io.req.ready
   ptw.io.csr := io.csr
   ptw.io.flush := io.sfence.valid
   ptwMemBridge.io.req <> ptw.io.mem.req

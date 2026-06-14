@@ -65,6 +65,8 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   // ========== Stage 0: TLB Access ==========
   s0_valid := io.replay.valid || io.memReq.valid
   val s0_req = Mux(io.replay.valid, io.replay.bits, io.memReq.bits)
+
+  s0_flush := s0_req.uop.rob_ptr.needFlush(io.redirect)
   
   // 地址对齐检查
   val s0_misaligned = MuxLookup(s0_req.uop.mem_size, false.B)(Seq(
@@ -80,10 +82,10 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   
   // ready/fire：s0 是否能推进完全由 s1_ready 与 flush 决定
   s0_ready := s1_ready 
-  s0_fire := s0_valid && s1_ready
+  s0_fire := s0_valid && s1_ready  && !s0_flush
 
   io.memReq.ready := !io.replay.valid && s0_ready
-  io.replay.ready := s0_ready && !s0_flush
+  io.replay.ready := s0_ready 
 
 
   // TLB 请求
