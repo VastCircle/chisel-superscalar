@@ -134,6 +134,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   // Refill 数据
   val refill_data = Reg(Vec(wordsPerBlock, UInt(wordBits.W))) // 8 * 64 bit
   val refill_valid = RegInit(false.B)
+  val refill_release_delay = RegInit(0.U(2.W))
 
   dontTouch(refill_data)
   
@@ -220,6 +221,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
           grant_last_seen := false.B
           grant_sink := 0.U
           refill_valid := false.B
+          refill_release_delay := 0.U
           beat_cnt := 0.U
           
           when (io.primary_bits.is_load) {
@@ -335,22 +337,26 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     // s_wait_refill_resp: 等待 Refill 响应
     is (MissEntryState.s_wait_refill_resp) {
       when (io.refill_resp.valid) {
-        // 释放 MSHR
-        valid := false.B
-        next_state := MissEntryState.s_invalid
-        grant_first_seen := false.B
-        grant_last_seen := false.B
-        grant_sink := 0.U
-        primary_load_id := 0.U
-        is_primary_store := false.B
-        is_primary_atomic := false.B
-        merged_load.foreach(_ := false.B)
-        merged_store := false.B
-        refill_valid := false.B
-        store_data_reg := 0.U
-        store_mask_reg := 0.U
-        store_id_reg := 0.U
-      //   printf(p"[MissEntry] s_wait_refill_resp -> s_invalid (released)\n")
+        refill_release_delay := 2.U
+      } .elsewhen (refill_release_delay =/= 0.U) {
+        refill_release_delay := refill_release_delay - 1.U
+        when (refill_release_delay === 1.U) {
+          // 释放 MSHR
+          valid := false.B
+          next_state := MissEntryState.s_invalid
+          grant_first_seen := false.B
+          grant_last_seen := false.B
+          grant_sink := 0.U
+          primary_load_id := 0.U
+          is_primary_store := false.B
+          is_primary_atomic := false.B
+          merged_load.foreach(_ := false.B)
+          merged_store := false.B
+          refill_valid := false.B
+          store_data_reg := 0.U
+          store_mask_reg := 0.U
+          store_id_reg := 0.U
+        }
       }
     }
   }
@@ -385,7 +391,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     val fwd_paddr = io.forward(i).paddr
     val fwd_block_addr = getBlockAddr(fwd_paddr)
     val fwd_word_idx = fwd_paddr(offsetBits-1, 3)
-    
+
     val match_valid =  refill_valid && getBlockAddr(paddr) === fwd_block_addr
 
 // when (match_valid) {

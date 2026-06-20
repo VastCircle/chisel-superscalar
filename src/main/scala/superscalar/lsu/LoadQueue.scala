@@ -114,7 +114,8 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
         entry.replay_stq_ptr := cachedUpdate.bits.stq_ptr
 
         when (cachedUpdate.bits.need_replay &&
-          (cachedUpdate.bits.replay_case === LoadReplayCauses.dataArrayConflict.U)) {
+          ((cachedUpdate.bits.replay_case === LoadReplayCauses.dataArrayConflict.U) ||
+           (cachedUpdate.bits.replay_case === LoadReplayCauses.mshrBackpressure.U))) {
           can_replay_regs(idx) := true.B
         }
         
@@ -143,7 +144,8 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
       entry.replay_stq_ptr := loadUncacheBuffer.io.lqUpdate.bits.stq_ptr
 
       when (loadUncacheBuffer.io.lqUpdate.bits.need_replay &&
-        (loadUncacheBuffer.io.lqUpdate.bits.replay_case === LoadReplayCauses.dataArrayConflict.U)) {
+        ((loadUncacheBuffer.io.lqUpdate.bits.replay_case === LoadReplayCauses.dataArrayConflict.U) ||
+         (loadUncacheBuffer.io.lqUpdate.bits.replay_case === LoadReplayCauses.mshrBackpressure.U))) {
         can_replay_regs(idx) := true.B
       }
 
@@ -239,16 +241,6 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
           (entry.mshr_id === mshrIdx.U)) {
           can_replay_regs(idx) := true.B
         }
-      }
-      // 一个ready 就唤醒一个
-      entries.zipWithIndex.foldLeft(false.B) { case (acc, (entry, idx)) =>
-        val can_replay = entry.valid &&
-          (entry.replay_case === LoadReplayCauses.mshrBackpressure.U) &&
-          !acc
-        when (can_replay) {
-          can_replay_regs(idx) := true.B
-        }
-        can_replay || acc
       }
     }
   }
