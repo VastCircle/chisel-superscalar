@@ -46,6 +46,8 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
 
     // 向 LSU/LoadQueue 暴露 MissQueue 的状态，用于 replay gating 等
     val fromMissQueue = Output(new FromMissQueueIO)
+
+    val debugSnapshot = Input(Bool())
   })
   
   import params._
@@ -159,6 +161,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   
   // ========== MissQueue 实例化 ==========
   val missQueue = Module(new MissQueue(params))
+  missQueue.io.debugSnapshot := io.debugSnapshot
   
   // 连接 LoadPipe 到 MissQueue
   for (i <- 0 until nLoadPipes) {

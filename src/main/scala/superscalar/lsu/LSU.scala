@@ -324,6 +324,39 @@ class LSU(implicit p: Parameters) extends SSModule {
 
   
   // ========== 调试输出 ==========
+  val anyCommit = io.commit.map(_.valid).reduce(_ || _)
+  val hasPendingLSU = !io.storeDrainEmpty || io.sbEmpty === false.B || io.fromMissQueue.refill_valid ||
+    loadQueue.io.replay.valid || storeQueue.io.replay.valid
+
+  val stallSnapshotThreshold = 900.U(16.W)
+  val stallCounter = RegInit(0.U(16.W))
+  val stallSnapshotPrinted = RegInit(false.B)
+
+  when (anyCommit || !hasPendingLSU) {
+    stallCounter := 0.U
+    stallSnapshotPrinted := false.B
+  } .otherwise {
+    when (stallCounter =/= stallSnapshotThreshold) {
+      stallCounter := stallCounter + 1.U
+    }
+  }
+
+  val stallSnapshotFire = !anyCommit && hasPendingLSU &&
+    !stallSnapshotPrinted && (stallCounter === (stallSnapshotThreshold - 1.U))
+
+  loadQueue.io.debugSnapshot := stallSnapshotFire
+  storeQueue.io.debugSnapshot := stallSnapshotFire
+  sbuffer.io.debugSnapshot := stallSnapshotFire
+  dcache.io.debugSnapshot := stallSnapshotFire
+
+  when (stallSnapshotFire) {
+    stallSnapshotPrinted := true.B
+    printf(p"\n[LSU Stall Snapshot] no commit for ${stallSnapshotThreshold} cycles\n")
+    printf(
+      p"  pending storeDrainEmpty=${io.storeDrainEmpty} sbEmpty=${io.sbEmpty} " +
+      p"missRefill=${io.fromMissQueue.refill_valid} lqReplay=${loadQueue.io.replay.valid} sqReplay=${storeQueue.io.replay.valid}\n"
+    )
+  }
   
   // when (io.lsu_redirect.valid) {
   //   // printf(p"[LSURefactored] Redirect: robIdx=${io.lsu_redirect.bits.robIdx}\n")

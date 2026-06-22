@@ -191,6 +191,7 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
     
     // 空标志
     val empty = Output(Bool())
+    val debugSnapshot = Input(Bool())
   })
   
   // 数据模块
@@ -508,6 +509,24 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   val empty = sbuffer_empty && !io.enq.valid
   
   io.empty := RegNext(empty)
+
+  when (io.debugSnapshot) {
+    printf(
+      p"  SBuffer empty=${io.empty} state=${sbuffer_state} " +
+      p"validMask=0x${Hexadecimal(VecInit(stateVec.map(_.state_valid)).asUInt)} " +
+      p"inflightMask=0x${Hexadecimal(VecInit(stateVec.map(_.state_inflight)).asUInt)}\n"
+    )
+    for (i <- 0 until size) {
+      when (stateVec(i).state_valid) {
+        printf(
+          p"  SB[$i] inflight=${stateVec(i).state_inflight} sameblk=${stateVec(i).w_sameblock_inflight} " +
+          p"coh=${cohCount(i)} replayCnt=${missqReplayCount(i)} " +
+          p"ptag=0x${Hexadecimal(ptag(i))} vtag=0x${Hexadecimal(vtag(i))} " +
+          p"waitMask=0x${Hexadecimal(waitInflightMask(i))}\n"
+        )
+      }
+    }
+  }
   
   switch (sbuffer_state) {
     is (x_idle) {

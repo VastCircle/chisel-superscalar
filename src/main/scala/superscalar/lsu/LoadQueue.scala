@@ -300,6 +300,24 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
     }
     // printf(p"[LoadQueueRefactored] Flush: clearing instructions younger than robIdx=${io.flush_robIdx}\n")
   }
+
+  when (io.debugSnapshot) {
+    printf(
+      p"  LQ alloc=${allocPtr.flag}${allocPtr.value} commit=${commitPtr.flag}${commitPtr.value} " +
+      p"replay_valid=${io.replay.valid} replay_idx=${io.replay.bits.lqIdx}\n"
+    )
+    for (i <- 0 until size) {
+      val entry = entries(i)
+      when (entry.valid) {
+        printf(
+          p"  LQ[$i] pc=0x${Hexadecimal(entry.uop.pc)} exec=${entry.executed} comm=${entry.committed} " +
+          p"needReplay=${entry.need_replay} canReplay=${can_replay_regs(i)} case=${entry.replay_case} " +
+          p"mshr=${entry.mshr_id} pvalid=${entry.paddr.valid} paddr=0x${Hexadecimal(entry.paddr.bits)} " +
+          p"stq=${entry.replay_stq_ptr.flag}${entry.replay_stq_ptr.value}\n"
+        )
+      }
+    }
+  }
   
   // ========== 性能计数器 ==========
   // val perfAllocCount = RegInit(0.U(32.W))

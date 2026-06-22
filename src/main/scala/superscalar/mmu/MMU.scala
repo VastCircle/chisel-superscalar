@@ -24,12 +24,13 @@ class MMU(
 )(implicit p: Parameters) extends SSModule
   with freechips.rocketchip.rocket.constants.MemoryOpConstants {
   val io = IO(new MMUIO(numLsuPorts))
+  private val pendingMissQueueSize = 16
+  require(isPow2(pendingMissQueueSize), "pendingMissQueueSize must be power-of-two")
 
   private val itlb = Module(new TLB(nITLBEntries, 1))
   private val dtlb = Module(new TLB(nDTLBEntries, numLsuPorts))
   private val ptw = Module(new PTW)
   private val ptwMemBridge = Module(new PTWMemBridge)
-  private val missReqArb = Module(new RRArbiter(new PTWReq, numLsuPorts + 1))
 
   private def cmdToAccess(cmd: UInt): UInt = {
     val isStoreLike = cmd === M_XWR || cmd === M_XSC || isAMO(cmd)
@@ -72,50 +73,84 @@ class MMU(
     io.dtlb(i).resp.mmio := dtlb.io.resp(i).mmio
   }
 
-  val pendingItlbMiss = RegInit(false.B)
-  val pendingItlbReq = Reg(new TLBMissReq)
-  val pendingDtlbMiss = RegInit(VecInit(Seq.fill(numLsuPorts)(false.B)))
-  val pendingDtlbReq = Reg(Vec(numLsuPorts, new TLBMissReq))
+  private val pendingMissPtrWidth = log2Ceil(pendingMissQueueSize)
+  val pendingMisses = RegInit(VecInit(Seq.fill(pendingMissQueueSize)(0.U.asTypeOf(Valid(new PTWReq)))))
+  val pendingDeqPtr = RegInit(0.U(pendingMissPtrWidth.W))
+  val pendingEnqPtr = RegInit(0.U(pendingMissPtrWidth.W))
+  val pendingCount = RegInit(0.U(log2Ceil(pendingMissQueueSize + 1).W))
 
-  when (io.sfence.valid) {
-    pendingItlbMiss := false.B
-    pendingDtlbMiss.foreach(_ := false.B)
-  } .otherwise {
-    when (itlb.io.missReq(0).valid && !pendingItlbMiss) {
-      pendingItlbMiss := true.B
-      pendingItlbReq := itlb.io.missReq(0).bits
-    }
-    for (i <- 0 until numLsuPorts) {
-      when (dtlb.io.missReq(i).valid && !pendingDtlbMiss(i)) {
-        pendingDtlbMiss(i) := true.B
-        pendingDtlbReq(i) := dtlb.io.missReq(i).bits
-      }
-    }
-    when (missReqArb.io.in(0).fire) {
-      pendingItlbMiss := false.B
-    }
-    for (i <- 0 until numLsuPorts) {
-      when (missReqArb.io.in(i + 1).fire) {
-        pendingDtlbMiss(i) := false.B
-      }
-    }
+  private def sameMiss(a: PTWReq, b: PTWReq): Bool = {
+    (a.targetIsInst === b.targetIsInst) && (a.vaddr(38, 12) === b.vaddr(38, 12))
   }
 
-  missReqArb.io.in(0).valid := pendingItlbMiss
-  missReqArb.io.in(0).bits.vaddr := pendingItlbReq.vaddr
-  missReqArb.io.in(0).bits.access := pendingItlbReq.access
-  missReqArb.io.in(0).bits.targetIsInst := true.B
+  private def wrapPtr(ptr: UInt, inc: UInt): UInt = {
+    (ptr + inc)(pendingMissPtrWidth - 1, 0)
+  }
+
+  val missCandidates = Wire(Vec(numLsuPorts + 1, Valid(new PTWReq)))
+  missCandidates.foreach(_ := 0.U.asTypeOf(Valid(new PTWReq)))
+  missCandidates(0).valid := itlb.io.missReq(0).valid
+  missCandidates(0).bits.vaddr := itlb.io.missReq(0).bits.vaddr
+  missCandidates(0).bits.access := itlb.io.missReq(0).bits.access
+  missCandidates(0).bits.targetIsInst := true.B
 
   for (i <- 0 until numLsuPorts) {
-    missReqArb.io.in(i + 1).valid := pendingDtlbMiss(i)
-    missReqArb.io.in(i + 1).bits.vaddr := pendingDtlbReq(i).vaddr
-    missReqArb.io.in(i + 1).bits.access := pendingDtlbReq(i).access
-    missReqArb.io.in(i + 1).bits.targetIsInst := false.B
+    missCandidates(i + 1).valid := dtlb.io.missReq(i).valid
+    missCandidates(i + 1).bits.vaddr := dtlb.io.missReq(i).bits.vaddr
+    missCandidates(i + 1).bits.access := dtlb.io.missReq(i).bits.access
+    missCandidates(i + 1).bits.targetIsInst := false.B
   }
 
-  ptw.io.req.valid := missReqArb.io.out.valid
-  ptw.io.req.bits := missReqArb.io.out.bits
-  missReqArb.io.out.ready := ptw.io.req.ready
+  val pendingHead = pendingMisses(pendingDeqPtr)
+  ptw.io.req.valid := pendingCount =/= 0.U
+  ptw.io.req.bits := pendingHead.bits
+  val deqFire = ptw.io.req.fire
+
+  val enqueueMiss = Wire(Vec(numLsuPorts + 1, Bool()))
+  enqueueMiss.foreach(_ := false.B)
+  for (i <- 0 until numLsuPorts + 1) {
+    val candidate = missCandidates(i)
+    val duplicatePending = pendingMisses.map { entry =>
+      entry.valid && candidate.valid && sameMiss(entry.bits, candidate.bits)
+    }.reduce(_ || _)
+    val duplicateSameCycle = (0 until i).map { j =>
+      enqueueMiss(j) && candidate.valid && sameMiss(missCandidates(j).bits, candidate.bits)
+    }.foldLeft(false.B)(_ || _)
+    enqueueMiss(i) := candidate.valid && !duplicatePending && !duplicateSameCycle
+  }
+
+  val enqueueCount = PopCount(enqueueMiss)
+
+  when (io.sfence.valid) {
+    pendingMisses.foreach(_ := 0.U.asTypeOf(Valid(new PTWReq)))
+    pendingDeqPtr := 0.U
+    pendingEnqPtr := 0.U
+    pendingCount := 0.U
+  } .otherwise {
+    val freeSlots = pendingMissQueueSize.U - pendingCount + deqFire.asUInt
+    assert(enqueueCount <= freeSlots, "PTW pending miss queue overflow")
+
+    when (deqFire) {
+      pendingMisses(pendingDeqPtr).valid := false.B
+      pendingDeqPtr := wrapPtr(pendingDeqPtr, 1.U)
+    }
+
+    for (i <- 0 until numLsuPorts + 1) {
+      when (enqueueMiss(i)) {
+        val enqOffset = PopCount(enqueueMiss.take(i))
+        val enqIdx = wrapPtr(pendingEnqPtr, enqOffset)
+        pendingMisses(enqIdx).valid := true.B
+        pendingMisses(enqIdx).bits := missCandidates(i).bits
+      }
+    }
+
+    when (enqueueCount =/= 0.U) {
+      pendingEnqPtr := wrapPtr(pendingEnqPtr, enqueueCount)
+    }
+
+    pendingCount := pendingCount + enqueueCount - deqFire.asUInt
+  }
+
   ptw.io.csr := io.csr
   ptw.io.flush := io.sfence.valid
   ptwMemBridge.io.req <> ptw.io.mem.req

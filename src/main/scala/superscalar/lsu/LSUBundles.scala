@@ -480,6 +480,8 @@ class LoadQueueIO(implicit p: Parameters) extends SSBundle {
     val drain_ptr = Input(new stqPtr)
   }
 
+  val debugSnapshot = Input(Bool())
+
 
 }
 
@@ -520,6 +522,8 @@ class StoreQueueIO(implicit p: Parameters) extends SSBundle {
                val data_ready = Vec(backendParams.storeQueueSize, Bool())
                val drain_ptr = Output(new stqPtr)
   }
+
+  val debugSnapshot = Input(Bool())
   
 }
 

@@ -101,6 +101,17 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
       val valid = Output(Bool())
       val data = Output(UInt(params.wordBits.W))
     })
+
+    val debug = Output(new Bundle {
+      val valid = Bool()
+      val state = UInt(3.W)
+      val paddr = UInt(PAddrBits.W)
+      val isPrimaryStore = Bool()
+      val mergedLoad = UInt(params.nLoadPipes.W)
+      val mergedStore = Bool()
+      val refillValid = Bool()
+      val refillReleaseDelay = UInt(2.W)
+    })
     
     // Flush
     val flush = Input(Bool())
@@ -406,6 +417,15 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     io.forward(i).valid := match_valid
     io.forward(i).data := Mux(match_valid, refill_data(fwd_word_idx), 0.U)
   }
+
+  io.debug.valid := valid
+  io.debug.state := state.asUInt
+  io.debug.paddr := paddr
+  io.debug.isPrimaryStore := is_primary_store
+  io.debug.mergedLoad := merged_load.asUInt
+  io.debug.mergedStore := merged_store
+  io.debug.refillValid := refill_valid
+  io.debug.refillReleaseDelay := refill_release_delay
   
   // ========== Flush 处理 ==========
   // when (io.flush) {

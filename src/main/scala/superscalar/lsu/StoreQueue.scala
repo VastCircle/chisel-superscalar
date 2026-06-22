@@ -417,6 +417,23 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
     // }
     // printf(p"[StoreQueueRefactored] Flush: clearing instructions younger than robIdx=${io.flush_robIdx}\n")
   }
+
+  when (io.debugSnapshot) {
+    printf(
+      p"  SQ alloc=${allocPtr.flag}${allocPtr.value} commit=${commitPtr.flag}${commitPtr.value} " +
+      p"replay_valid=${io.replay.valid}\n"
+    )
+    for (i <- 0 until size) {
+      val entry = entries(i)
+      when (entry.valid) {
+        printf(
+          p"  SQ[$i] pc=0x${Hexadecimal(entry.uop.pc)} comm=${entry.committed} uncache=${entry.uncache} " +
+          p"pvalid=${entry.paddr.valid} dvalid=${entry.data.valid} canReplay=${can_replay_regs(i)} " +
+          p"paddr=0x${Hexadecimal(entry.paddr.bits)}\n"
+        )
+      }
+    }
+  }
   
   // ========== 性能计数器 ==========
   val perfAllocCount = RegInit(0.U(32.W))

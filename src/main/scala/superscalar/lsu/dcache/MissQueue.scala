@@ -103,6 +103,8 @@ class MissQueueIO(params: NonBlockingDCacheParams)(implicit p: Parameters) exten
 
     // 每个 MSHR 是否已经完成一整行 refill，可用于 LoadQueue replay gating
     val mshr_ready = Output(Vec(params.nMSHRs, Bool()))
+
+    val debugSnapshot = Input(Bool())
 }
  
 /**
@@ -399,6 +401,24 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     
     io.forward(i).valid := has_fwd
     io.forward(i).data := Mux(has_fwd, fwd_data_vec(fwd_idx), 0.U)
+  }
+
+  when (io.debugSnapshot) {
+    printf(
+      p"  MissQ has_free=$has_free mshr_ready=0x${Hexadecimal(io.mshr_ready.asUInt)} " +
+      p"primary_ready=0x${Hexadecimal(primary_ready_vec.asUInt)}\n"
+    )
+    for (i <- 0 until nMSHRs) {
+      val entry = entries(i)
+      when (entry.io.debug.valid) {
+        printf(
+          p"  MSHR[$i] state=${entry.io.debug.state} paddr=0x${Hexadecimal(entry.io.debug.paddr)} " +
+          p"isStore=${entry.io.debug.isPrimaryStore} mergedLoad=0x${Hexadecimal(entry.io.debug.mergedLoad)} " +
+          p"mergedStore=${entry.io.debug.mergedStore} refillValid=${entry.io.debug.refillValid} " +
+          p"releaseDelay=${entry.io.debug.refillReleaseDelay}\n"
+        )
+      }
+    }
   }
 }
 
