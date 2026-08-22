@@ -218,6 +218,9 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   val w_timeout = RegInit(VecInit(Seq.fill(size)(false.B)))
   val replayBackoff = RegInit(VecInit(Seq.fill(size)(0.U(log2Ceil(ReplayBackoffCycles + 1).W))))
   val missqReplayCount = RegInit(VecInit(Seq.fill(size)(0.U(8.W))))
+  val replayReadyMask = VecInit((0 until size).map(i =>
+    w_timeout(i) && stateVec(i).state_valid && stateVec(i).state_inflight && (replayBackoff(i) === 0.U)
+  ))
   
   val mask = dataModule.io.maskOut
   val dcacheRespSuccess = io.dcacheResp.valid &&
@@ -257,7 +260,11 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   accessIdx(0) := DontCare
   accessIdx(1) := DontCare
   
-  val candidateVec = VecInit(stateVec.map(s => s.isDcacheReqCandidate()))
+  val candidateVec = VecInit((0 until size).map(i =>
+    stateVec(i).state_valid &&
+      !stateVec(i).w_sameblock_inflight &&
+      (!stateVec(i).state_inflight || replayReadyMask(i))
+  ))
   
   // 优先选择无效的 entry
   val invalidVec = VecInit(stateVec.map(s => s.isInvalid()))
@@ -281,7 +288,7 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   val replaceIdx = Mux(hasInvalid, invalidIdx,
                    Mux(candidateHas, oldestIdx, 0.U))
 
-  val replaceAlgoNotDcacheCandidate = !stateVec(replaceIdx).isDcacheReqCandidate()
+  val replaceAlgoNotDcacheCandidate = !candidateVec(replaceIdx)
   
   // 只有在「存在候选且没有 invalid」时，才强制要求 replaceIdx 必须是候选
   assert(!(candidateHas && !hasInvalid && replaceAlgoNotDcacheCandidate),
@@ -384,19 +391,24 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   
   // 扔掉的是没有发射的
   val drainIdx = PriorityEncoder(activeMask)
+  val drainReplayIdx = PriorityEncoder(replayReadyMask)
+  val drainHasActive = activeMask.asUInt.orR
 
   dontTouch(drainIdx)
   
   val sbuffer_out_s0_evictionIdx = Mux(
     needDrain(sbuffer_state),
-    drainIdx,
+    // Once all non-inflight entries have drained, continue with entries whose
+    // replay backoff expired. PriorityEncoder(0) otherwise selects an invalid
+    // index (3 for a four-entry buffer) and can starve an inflight replay.
+    Mux(drainHasActive, drainIdx, drainReplayIdx),
     Mux(replayHasUrgent, replayUrgentIdx, Mux(cohHasTimeOut, cohTimeOutIdx, replaceIdx))
   )
   
-  val sbuffer_out_s0_valid = stateVec(sbuffer_out_s0_evictionIdx).isDcacheReqCandidate() &&
+  val sbuffer_out_s0_valid = candidateVec(sbuffer_out_s0_evictionIdx) &&
     (needDrain(sbuffer_state) || cohHasTimeOut || do_eviction)
   
-  assert(!(stateVec(sbuffer_out_s0_evictionIdx).isDcacheReqCandidate() &&
+  assert(!(candidateVec(sbuffer_out_s0_evictionIdx) &&
     !noSameBlockInflight(sbuffer_out_s0_evictionIdx)))
 
   // S1: 挂起一个正在等待发送的 entry，配合同步读 SRAM
@@ -496,11 +508,12 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   for (i <- 0 until size) {
     when (w_timeout(i) && stateVec(i).state_valid && stateVec(i).state_inflight && (replayBackoff(i) =/= 0.U)) {
       replayBackoff(i) := replayBackoff(i) - 1.U
-    }
-    when (w_timeout(i) && stateVec(i).state_valid && stateVec(i).state_inflight && (replayBackoff(i) === 0.U)) {
-      // timeout reached: allow this entry to be selected again
-      stateVec(i).state_inflight := false.B
-      missqReplayCount(i) := Mux(missqReplayCount(i) === "hFF".U, missqReplayCount(i), missqReplayCount(i) + 1.U)
+      when (replayBackoff(i) === 1.U) {
+        // Keep the entry logically inflight to preserve same-block ordering
+        // and forward uniqueness; candidateVec will reopen selection once the
+        // backoff expires.
+        missqReplayCount(i) := Mux(missqReplayCount(i) === "hFF".U, missqReplayCount(i), missqReplayCount(i) + 1.U)
+      }
     }
   }
   
@@ -705,7 +718,7 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   def noSameBlockInflight(idx: UInt): Bool = {
     val inflightMask = VecInit((0 until size).map(i => entryInflightVisible(i)))
     !Cat((0 until size).map(i => 
-      inflightMask(i) && ptag(idx) === ptag(i)
+      inflightMask(i) && (idx =/= i.U) && ptag(idx) === ptag(i)
     )).orR
   }
   

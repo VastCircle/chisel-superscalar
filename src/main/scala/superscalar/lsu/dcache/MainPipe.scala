@@ -494,7 +494,9 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
     s3_valid := false.B
   }
 
-  s4_ready := io.wb_req.ready
+  val s3_need_wb = WireInit(false.B)
+
+  s4_ready := io.wb_req.ready || !s3_need_wb
 
   
   s3_fire := s3_valid && s4_ready
@@ -665,7 +667,6 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   io.plru_update.way := s3_hit_way
   
   // 发送 Writeback 请求
-  val s3_need_wb = WireInit(false.B)
   val s3_wb_cmd = WireInit(0.U(2.W))
   val s3_wb_has_data = WireInit(false.B)
   val s3_wb_param = WireInit(0.U(3.W))
