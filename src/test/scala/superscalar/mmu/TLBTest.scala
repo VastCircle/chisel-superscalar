@@ -48,7 +48,9 @@ class TLBTest extends AnyFlatSpec with ChiselScalatestTester {
     x: Boolean = false,
     u: Boolean = false,
     a: Boolean = true,
-    d: Boolean = true
+    d: Boolean = true,
+    pageFault: Boolean = false,
+    accessFault: Boolean = false
   ): Unit = {
     dut.io.refill.valid.poke(true.B)
     dut.io.refill.bits.vpn.poke(vpn.U)
@@ -61,8 +63,8 @@ class TLBTest extends AnyFlatSpec with ChiselScalatestTester {
     dut.io.refill.bits.g.poke(false.B)
     dut.io.refill.bits.a.poke(a.B)
     dut.io.refill.bits.d.poke(d.B)
-    dut.io.refill.bits.fault.poke(false.B)
-    dut.io.refill.bits.faultCause.poke(0.U)
+    dut.io.refill.bits.pageFault.poke(pageFault.B)
+    dut.io.refill.bits.accessFault.poke(accessFault.B)
     dut.clock.step()
     dut.io.refill.valid.poke(false.B)
   }
@@ -110,6 +112,50 @@ class TLBTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.resp(0).miss.expect(false.B)
       dut.io.resp(0).exception.expect(true.B)
       dut.io.resp(0).excCause.expect(Causes.store_page_fault.U)
+    }
+  }
+
+  it should "derive cached fault causes from the current access type" in {
+    test(new TLB(4, 1)) { dut =>
+      initCsr(dut, satp = BigInt("8000000000000001", 16))
+      dut.io.csr.privMode.poke(PrivMode.S)
+
+      val vaddr = BigInt("0000000080004000", 16)
+      refillLeaf(dut, vpn = vaddr >> 12, ppn = BigInt("80005", 16), pageFault = true)
+
+      issueReq(dut, vaddr, MmuAccessType.fetch, cmd = 0.U)
+      dut.io.resp(0).exception.expect(true.B)
+      dut.io.resp(0).excCause.expect(Causes.fetch_page_fault.U)
+
+      issueReq(dut, vaddr, MmuAccessType.load)
+      dut.io.resp(0).exception.expect(true.B)
+      dut.io.resp(0).excCause.expect(Causes.load_page_fault.U)
+
+      issueReq(dut, vaddr, MmuAccessType.store, cmd = M_XWR)
+      dut.io.resp(0).exception.expect(true.B)
+      dut.io.resp(0).excCause.expect(Causes.store_page_fault.U)
+    }
+  }
+
+  it should "derive cached access-fault causes from the current access type" in {
+    test(new TLB(4, 1)) { dut =>
+      initCsr(dut, satp = BigInt("8000000000000001", 16))
+      dut.io.csr.privMode.poke(PrivMode.S)
+
+      val vaddr = BigInt("0000000080005000", 16)
+      refillLeaf(dut, vpn = vaddr >> 12, ppn = BigInt("80006", 16), accessFault = true)
+
+      issueReq(dut, vaddr, MmuAccessType.fetch, cmd = 0.U)
+      dut.io.resp(0).exception.expect(true.B)
+      dut.io.resp(0).excCause.expect(Causes.fetch_access.U)
+
+      issueReq(dut, vaddr, MmuAccessType.load)
+      dut.io.resp(0).exception.expect(true.B)
+      dut.io.resp(0).excCause.expect(Causes.load_access.U)
+
+      issueReq(dut, vaddr, MmuAccessType.store, cmd = M_XWR)
+      dut.io.resp(0).exception.expect(true.B)
+      dut.io.resp(0).excCause.expect(Causes.store_access.U)
     }
   }
 

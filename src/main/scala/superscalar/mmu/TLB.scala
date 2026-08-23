@@ -57,7 +57,8 @@ class TLB(nEntries: Int, nPorts: Int)(implicit p: Parameters) extends SSModule {
     val full = entry.vpn === vpn
     val giga = entry.vpn(26, 18) === vpn(26, 18)
     val mega = entry.vpn(26, 9) === vpn(26, 9)
-    Mux(entry.fault, full, MuxLookup(entry.level, full)(Seq(
+    val fault = entry.pageFault || entry.accessFault
+    Mux(fault, full, MuxLookup(entry.level, full)(Seq(
       0.U -> full,
       1.U -> mega,
       2.U -> giga
@@ -145,7 +146,8 @@ class TLB(nEntries: Int, nPorts: Int)(implicit p: Parameters) extends SSModule {
     }
 
     val translatedPaddr = composePaddr(hitEntry, req.vaddr)
-    val physicalPaddr = Mux(needTranslate && hit && !hitEntry.fault, translatedPaddr, req.vaddr(PAddrBits - 1, 0))
+    val entryFault = hitEntry.pageFault || hitEntry.accessFault
+    val physicalPaddr = Mux(needTranslate && hit && !entryFault, translatedPaddr, req.vaddr(PAddrBits - 1, 0))
 
     pmaPmpCheckers(i).io.paddr := physicalPaddr
     pmaPmpCheckers(i).io.access := req.access
@@ -178,9 +180,12 @@ class TLB(nEntries: Int, nPorts: Int)(implicit p: Parameters) extends SSModule {
       } .elsewhen (!hit) {
         io.resp(i).miss := true.B
         io.missReq(i).valid := true.B
-      } .elsewhen (hitEntry.fault) {
+      } .elsewhen (hitEntry.accessFault) {
         io.resp(i).exception := true.B
-        io.resp(i).excCause := hitEntry.faultCause
+        io.resp(i).excCause := accessFaultCause(req.access)
+      } .elsewhen (hitEntry.pageFault) {
+        io.resp(i).exception := true.B
+        io.resp(i).excCause := pageFaultCause(req.access)
       } .elsewhen (!permissionOkay(req, hitEntry)) {
         io.resp(i).exception := true.B
         io.resp(i).excCause := pageFaultCause(req.access)

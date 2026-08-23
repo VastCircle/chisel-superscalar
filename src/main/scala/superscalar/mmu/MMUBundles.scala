@@ -88,8 +88,10 @@ class TLBRefill(implicit p: Parameters) extends SSBundle {
   val g = Bool()
   val a = Bool()
   val d = Bool()
-  val fault = Bool()
-  val faultCause = UInt(ssParams.xlen.W)
+  // Page-walk faults are cached as access-independent state. The TLB
+  // derives the architectural cause from the current request type.
+  val pageFault = Bool()
+  val accessFault = Bool()
 }
 
 class PTWReq(implicit p: Parameters) extends SSBundle {

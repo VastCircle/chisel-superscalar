@@ -2,7 +2,6 @@ package superscalar.mmu
 
 import chisel3._
 import chisel3.util._
-import freechips.rocketchip.rocket.Causes
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.backend.csr.PrivMode
@@ -62,18 +61,6 @@ class PTW(implicit p: Parameters) extends SSModule {
     ))
   }
 
-  private def pageFaultCause(access: UInt): UInt = MuxLookup(access, Causes.fetch_page_fault.U(ssParams.xlen.W))(Seq(
-    MmuAccessType.fetch -> Causes.fetch_page_fault.U(ssParams.xlen.W),
-    MmuAccessType.load -> Causes.load_page_fault.U(ssParams.xlen.W),
-    MmuAccessType.store -> Causes.store_page_fault.U(ssParams.xlen.W)
-  ))
-
-  private def accessFaultCause(access: UInt): UInt = MuxLookup(access, Causes.fetch_access.U(ssParams.xlen.W))(Seq(
-    MmuAccessType.fetch -> Causes.fetch_access.U(ssParams.xlen.W),
-    MmuAccessType.load -> Causes.load_access.U(ssParams.xlen.W),
-    MmuAccessType.store -> Causes.store_access.U(ssParams.xlen.W)
-  ))
-
   private val currPteAddr = Cat(tablePpnReg, 0.U(MmuConstants.pageOffsetBits.W)) +
     (vpn(levelReg, reqReg.vaddr) << pteSizeLog2.U)
 
@@ -91,7 +78,7 @@ class PTW(implicit p: Parameters) extends SSModule {
 
   private def satpAsid(): UInt = satpReg(59, 44)
 
-  private def finishFault(cause: UInt): Unit = {
+  private def finishPageFault(): Unit = {
     respReg.valid := true.B
     respReg.bits.targetIsInst := reqReg.targetIsInst
     respReg.bits.refill.vpn := reqReg.vaddr(38, 12)
@@ -105,8 +92,27 @@ class PTW(implicit p: Parameters) extends SSModule {
     respReg.bits.refill.g := false.B
     respReg.bits.refill.a := false.B
     respReg.bits.refill.d := false.B
-    respReg.bits.refill.fault := true.B
-    respReg.bits.refill.faultCause := cause
+    respReg.bits.refill.pageFault := true.B
+    respReg.bits.refill.accessFault := false.B
+    state := sResp
+  }
+
+  private def finishAccessFault(): Unit = {
+    respReg.valid := true.B
+    respReg.bits.targetIsInst := reqReg.targetIsInst
+    respReg.bits.refill.vpn := reqReg.vaddr(38, 12)
+    respReg.bits.refill.ppn := 0.U
+    respReg.bits.refill.asid := satpAsid()
+    respReg.bits.refill.level := 0.U
+    respReg.bits.refill.r := false.B
+    respReg.bits.refill.w := false.B
+    respReg.bits.refill.x := false.B
+    respReg.bits.refill.u := false.B
+    respReg.bits.refill.g := false.B
+    respReg.bits.refill.a := false.B
+    respReg.bits.refill.d := false.B
+    respReg.bits.refill.pageFault := false.B
+    respReg.bits.refill.accessFault := true.B
     state := sResp
   }
 
@@ -124,8 +130,8 @@ class PTW(implicit p: Parameters) extends SSModule {
     respReg.bits.refill.g := pte(5)
     respReg.bits.refill.a := pte(6)
     respReg.bits.refill.d := pte(7)
-    respReg.bits.refill.fault := false.B
-    respReg.bits.refill.faultCause := 0.U
+    respReg.bits.refill.pageFault := false.B
+    respReg.bits.refill.accessFault := false.B
     state := sResp
   }
 
@@ -154,7 +160,7 @@ class PTW(implicit p: Parameters) extends SSModule {
   }
 
   when (state === sSendMem && !walkChecker.io.allow) {
-    finishFault(accessFaultCause(reqReg.access))
+    finishAccessFault()
   }
 
   when (state === sSendMem && io.mem.req.fire) {
@@ -181,13 +187,13 @@ class PTW(implicit p: Parameters) extends SSModule {
     } .elsewhen (io.mem.resp.bits.replay || io.mem.replay || io.mem.resp.bits.miss) {
       state := sReplay
     } .elsewhen (!pteV || (!pteR && pteW)) {
-      finishFault(pageFaultCause(reqReg.access))
+      finishPageFault()
     } .elsewhen (isLeaf && misalignedSuperpage) {
-      finishFault(pageFaultCause(reqReg.access))
+      finishPageFault()
     } .elsewhen (isLeaf) {
       finishLeaf(pte)
     } .elsewhen (levelReg === 0.U) {
-      finishFault(pageFaultCause(reqReg.access))
+      finishPageFault()
     } .otherwise {
       levelReg := levelReg - 1.U
       tablePpnReg := ptePpn

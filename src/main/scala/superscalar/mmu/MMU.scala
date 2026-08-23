@@ -80,7 +80,9 @@ class MMU(
   val pendingCount = RegInit(0.U(log2Ceil(pendingMissQueueSize + 1).W))
 
   private def sameMiss(a: PTWReq, b: PTWReq): Bool = {
-    (a.targetIsInst === b.targetIsInst) && (a.vaddr(38, 12) === b.vaddr(38, 12))
+    (a.targetIsInst === b.targetIsInst) &&
+      (a.access === b.access) &&
+      (a.vaddr(38, 12) === b.vaddr(38, 12))
   }
 
   private def wrapPtr(ptr: UInt, inc: UInt): UInt = {
