@@ -229,6 +229,18 @@ class CSRFile(implicit p: Parameters) extends SSModule {
   private def hpmeventOpIsLegal(value: UInt): Bool =
     value === 0.U || value === 1.U || value === 2.U || value === 4.U
 
+  // PMP configuration bytes are WARL.  Bits 6:5 are reserved and W=1/R=0
+  // is not a legal permission combination.
+  private def normalizePmpCfgByte(value: UInt): UInt = {
+    Cat(value(7), 0.U(2.W), value(4, 3), value(2), value(1) && value(0), value(0))
+  }
+
+  private def pmpCfgByte(value: UInt, idx: Int): UInt =
+    value(idx * 8 + 7, idx * 8)
+
+  private def overwritePmpCfgByte(value: UInt, idx: Int, byte: UInt): UInt =
+    overwriteBits(value, idx * 8 + 7, idx * 8, byte)
+
   // ========== Machine / supervisor CSR storage ==========
   val reg_mvendorid = RegInit(0.U(xlen.W))
   val reg_marchid = RegInit(0.U(xlen.W))
@@ -362,10 +374,32 @@ class CSRFile(implicit p: Parameters) extends SSModule {
       val nextAfterOp2 = Mux(keepOp2, overwriteBits(nextAfterOp1, 54, 50, oldValue(54, 50)), nextAfterOp1)
       mhpmeventAfterWrite(idx) := nextAfterOp2
     } .elsewhen (CSRAddr.isPmpcfg(writeAddr)) {
-      reg_pmpcfg(CSRAddr.pmpcfgIdx(writeAddr)) := writeData
+      val cfgIdx = CSRAddr.pmpcfgIdx(writeAddr)
+      when (cfgIdx === 0.U) {
+        // RV64 pmpcfg0 packs the active entry configuration bytes into the
+        // low 32 bits.  A locked entry keeps its old byte on later writes.
+        val nextCfg = (0 until pmpActiveEntries).foldLeft(reg_pmpcfg(0)) {
+          case (cfg, idx) =>
+            val oldByte = pmpCfgByte(reg_pmpcfg(0), idx)
+            val newByte = normalizePmpCfgByte(pmpCfgByte(writeData, idx))
+            Mux(oldByte(7), cfg, overwritePmpCfgByte(cfg, idx, newByte))
+        }
+        reg_pmpcfg(0) := nextCfg
+      } .otherwise {
+        // Keep the unimplemented higher PMP banks readable without allowing
+        // them to affect the four entries exposed to the MMU.
+        reg_pmpcfg(cfgIdx) := writeData
+      }
     } .elsewhen (CSRAddr.isPmpaddr(writeAddr)) {
       val idx = CSRAddr.pmpaddrIdx(writeAddr)
-      when (idx < pmpActiveEntries.U) {
+      val currentLocked = MuxLookup(idx, true.B)((0 until pmpActiveEntries).map { i =>
+        i.U -> pmpCfgByte(reg_pmpcfg(0), i)(7)
+      })
+      val nextTorLocked = MuxLookup(idx, false.B)((0 until pmpActiveEntries - 1).map { i =>
+        i.U -> (pmpCfgByte(reg_pmpcfg(0), i + 1)(7) &&
+          pmpCfgByte(reg_pmpcfg(0), i + 1)(4, 3) === 1.U)
+      })
+      when (idx < pmpActiveEntries.U && !currentLocked && !nextTorLocked) {
         reg_pmpaddr(idx) := maskWrite(
           reg_pmpaddr(idx),
           writeData,

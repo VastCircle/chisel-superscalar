@@ -49,7 +49,10 @@ class PmaPmpChecker(
 
   private val wordAddr = io.paddr(PAddrBits - 1, 2)
 
-  private def cfgByte(idx: Int): UInt = io.pmpcfg(idx)(7, 0)
+  // On RV64, pmpcfg0 contains the configuration byte for entries 0..7.
+  // This design implements four entries, so all active bytes come from
+  // pmpcfg0 rather than from four independent low bytes.
+  private def cfgByte(idx: Int): UInt = io.pmpcfg(0)(idx * 8 + 7, idx * 8)
 
   private def pmpMode(cfg: UInt): UInt = cfg(4, 3)
 
@@ -96,10 +99,23 @@ class PmaPmpChecker(
     ))
   })
 
-  private val pmpMatched = pmpMatchVec.reduce(_ || _)
-  private val pmpPermR = Mux(pmpMatched, Mux1H(pmpMatchVec, VecInit((0 until 4).map(i => cfgByte(i)(0)))), true.B)
-  private val pmpPermW = Mux(pmpMatched, Mux1H(pmpMatchVec, VecInit((0 until 4).map(i => cfgByte(i)(1)))), true.B)
-  private val pmpPermX = Mux(pmpMatched, Mux1H(pmpMatchVec, VecInit((0 until 4).map(i => cfgByte(i)(2)))), true.B)
+  // PMP entries are searched in ascending index order.  Only the first
+  // matching entry supplies permissions; later entries must not override it.
+  private val pmpFirstMatchVec = VecInit((0 until 4).map { idx =>
+    val priorMatch = if (idx == 0) false.B else pmpMatchVec.take(idx).reduce(_ || _)
+    pmpMatchVec(idx) && !priorMatch
+  })
+  private val pmpMatched = pmpFirstMatchVec.reduce(_ || _)
+  private val pmpMatchedCfg = Mux(pmpMatched,
+    Mux1H(pmpFirstMatchVec, VecInit((0 until 4).map(cfgByte))),
+    0.U(8.W))
+  private val pmpMatchedLocked = pmpMatched && pmpMatchedCfg(7)
+  private val pmpPermR = pmpMatched && pmpMatchedCfg(0)
+  // RISC-V reserves W=1 with R=0.  CSRFile canonicalizes this combination,
+  // and the explicit conjunction keeps the checker conservative for inputs
+  // supplied directly by a test or another implementation.
+  private val pmpPermW = pmpMatched && pmpMatchedCfg(1) && pmpMatchedCfg(0)
+  private val pmpPermX = pmpMatched && pmpMatchedCfg(2)
 
   private val pmpAllow = MuxLookup(io.access, true.B)(Seq(
     MmuAccessType.fetch -> pmpPermX,
@@ -107,7 +123,17 @@ class PmaPmpChecker(
     MmuAccessType.store -> pmpPermW
   ))
 
-  io.allow := pmaAllow && pmpAllow
+  // M-mode bypasses permissions of an unlocked matching entry.  If no entry
+  // matches, M-mode is also allowed while S/U-mode is denied because this
+  // implementation has PMP entries.  A locked entry constrains M-mode too.
+  private val isMachineMode = io.privMode === PrivMode.M
+  private val pmpAllowForPriv = Mux(
+    pmpMatched,
+    Mux(isMachineMode && !pmpMatchedLocked, true.B, pmpAllow),
+    isMachineMode
+  )
+
+  io.allow := pmaAllow && pmpAllowForPriv
   io.cacheable := regionCacheable
   io.mmio := regionMmio
 }
