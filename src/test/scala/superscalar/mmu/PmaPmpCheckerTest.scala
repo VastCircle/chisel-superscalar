@@ -49,13 +49,13 @@ class PmaPmpCheckerTest extends AnyFlatSpec with ChiselScalatestTester {
     }
   }
 
-  it should "deny S-mode without a matching PMP entry" in {
+  it should "allow an address outside PMP entries in the NEMU-compatible mode" in {
     test(new PmaPmpChecker) { dut =>
       init(dut)
       dut.io.allow.expect(true.B)
 
       dut.io.privMode.poke(PrivMode.S)
-      dut.io.allow.expect(false.B)
+      dut.io.allow.expect(true.B)
     }
   }
 

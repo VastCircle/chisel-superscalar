@@ -123,14 +123,15 @@ class PmaPmpChecker(
     MmuAccessType.store -> pmpPermW
   ))
 
-  // M-mode bypasses permissions of an unlocked matching entry.  If no entry
-  // matches, M-mode is also allowed while S/U-mode is denied because this
-  // implementation has PMP entries.  A locked entry constrains M-mode too.
+  // M-mode bypasses permissions of an unlocked matching entry.  This platform
+  // follows the NEMU configuration used for difftest (`pmp check: disable`):
+  // an address not covered by any configured entry is allowed for every mode.
+  // A matching locked entry still constrains M-mode and S/U-mode.
   private val isMachineMode = io.privMode === PrivMode.M
   private val pmpAllowForPriv = Mux(
     pmpMatched,
     Mux(isMachineMode && !pmpMatchedLocked, true.B, pmpAllow),
-    isMachineMode
+    true.B
   )
 
   io.allow := pmaAllow && pmpAllowForPriv
