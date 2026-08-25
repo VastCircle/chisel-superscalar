@@ -34,7 +34,7 @@ class PTW(implicit p: Parameters) extends SSModule {
   private val mstatusReg = Reg(UInt(ssParams.xlen.W))
   private val privModeReg = Reg(UInt(2.W))
   private val pmpcfgReg = Reg(Vec(4, UInt(ssParams.xlen.W)))
-  private val pmpaddrReg = Reg(Vec(4, UInt(ssParams.xlen.W)))
+  private val pmpaddrReg = Reg(Vec(8, UInt(ssParams.xlen.W)))
 
   private val levelReg = Reg(UInt(2.W))
   private val tablePpnReg = Reg(UInt(ppnBits.W))

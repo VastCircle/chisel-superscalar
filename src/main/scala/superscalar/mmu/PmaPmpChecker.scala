@@ -16,7 +16,7 @@ class PmaPmpChecker(
     val access = Input(UInt(MmuAccessType.width.W))
     val privMode = Input(UInt(2.W))
     val pmpcfg = Input(Vec(4, UInt(ssParams.xlen.W)))
-    val pmpaddr = Input(Vec(4, UInt(ssParams.xlen.W)))
+    val pmpaddr = Input(Vec(8, UInt(ssParams.xlen.W)))
 
     val allow = Output(Bool())
     val cacheable = Output(Bool())
@@ -50,8 +50,6 @@ class PmaPmpChecker(
   private val wordAddr = io.paddr(PAddrBits - 1, 2)
 
   // On RV64, pmpcfg0 contains the configuration byte for entries 0..7.
-  // This design implements four entries, so all active bytes come from
-  // pmpcfg0 rather than from four independent low bytes.
   private def cfgByte(idx: Int): UInt = io.pmpcfg(0)(idx * 8 + 7, idx * 8)
 
   private def pmpMode(cfg: UInt): UInt = cfg(4, 3)
@@ -89,7 +87,7 @@ class PmaPmpChecker(
     hitVec.reduce(_ || _)
   }
 
-  private val pmpMatchVec = VecInit((0 until 4).map { idx =>
+  private val pmpMatchVec = VecInit((0 until 8).map { idx =>
     val mode = pmpMode(cfgByte(idx))
     MuxLookup(mode, false.B)(Seq(
       0.U -> false.B,
@@ -101,13 +99,13 @@ class PmaPmpChecker(
 
   // PMP entries are searched in ascending index order.  Only the first
   // matching entry supplies permissions; later entries must not override it.
-  private val pmpFirstMatchVec = VecInit((0 until 4).map { idx =>
+  private val pmpFirstMatchVec = VecInit((0 until 8).map { idx =>
     val priorMatch = if (idx == 0) false.B else pmpMatchVec.take(idx).reduce(_ || _)
     pmpMatchVec(idx) && !priorMatch
   })
   private val pmpMatched = pmpFirstMatchVec.reduce(_ || _)
   private val pmpMatchedCfg = Mux(pmpMatched,
-    Mux1H(pmpFirstMatchVec, VecInit((0 until 4).map(cfgByte))),
+    Mux1H(pmpFirstMatchVec, VecInit((0 until 8).map(cfgByte))),
     0.U(8.W))
   private val pmpMatchedLocked = pmpMatched && pmpMatchedCfg(7)
   private val pmpPermR = pmpMatched && pmpMatchedCfg(0)
@@ -123,15 +121,15 @@ class PmaPmpChecker(
     MmuAccessType.store -> pmpPermW
   ))
 
-  // M-mode bypasses permissions of an unlocked matching entry.  This platform
-  // follows the NEMU configuration used for difftest (`pmp check: disable`):
-  // an address not covered by any configured entry is allowed for every mode.
-  // A matching locked entry still constrains M-mode and S/U-mode.
+  // M-mode bypasses permissions of an unlocked matching entry.  In S/U-mode,
+  // an address not covered by any active entry is denied by the RISC-V PMP
+  // default rule.  OpenSBI supplies an explicit final all-address region for
+  // Linux and other S/U memory once the hardware exposes enough entries.
   private val isMachineMode = io.privMode === PrivMode.M
   private val pmpAllowForPriv = Mux(
     pmpMatched,
     Mux(isMachineMode && !pmpMatchedLocked, true.B, pmpAllow),
-    true.B
+    isMachineMode
   )
 
   io.allow := pmaAllow && pmpAllowForPriv

@@ -196,7 +196,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
   })
 
   private val xlen = ssParams.xlen
-  private val pmpActiveEntries = 4
+  private val pmpActiveEntries = 8
   private val sstatusWriteMask = "h00000000000c6122".U(xlen.W)
   private val sstatusReadMask = "h80000003000de122".U(xlen.W)
   private val mstatusWriteMask = "h00000000007e79aa".U(xlen.W)
@@ -377,7 +377,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
       val cfgIdx = CSRAddr.pmpcfgIdx(writeAddr)
       when (cfgIdx === 0.U) {
         // RV64 pmpcfg0 packs the active entry configuration bytes into the
-        // low 32 bits.  A locked entry keeps its old byte on later writes.
+        // low 64 bits.  A locked entry keeps its old byte on later writes.
         val nextCfg = (0 until pmpActiveEntries).foldLeft(reg_pmpcfg(0)) {
           case (cfg, idx) =>
             val oldByte = pmpCfgByte(reg_pmpcfg(0), idx)
@@ -387,7 +387,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
         reg_pmpcfg(0) := nextCfg
       } .otherwise {
         // Keep the unimplemented higher PMP banks readable without allowing
-        // them to affect the four entries exposed to the MMU.
+        // them to affect the eight entries exposed to the MMU.
         reg_pmpcfg(cfgIdx) := writeData
       }
     } .elsewhen (CSRAddr.isPmpaddr(writeAddr)) {

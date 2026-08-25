@@ -28,8 +28,10 @@ class MmuCsrContext(implicit p: Parameters) extends SSBundle {
   val satp = UInt(ssParams.xlen.W)
   val mstatus = UInt(ssParams.xlen.W)
   val privMode = UInt(2.W)
+  // RV64 pmpcfg0 packs eight 8-bit entries; keep four 64-bit CSR banks
+  // for compatibility with the existing CSR interface.
   val pmpcfg = Vec(4, UInt(ssParams.xlen.W))
-  val pmpaddr = Vec(4, UInt(ssParams.xlen.W))
+  val pmpaddr = Vec(8, UInt(ssParams.xlen.W))
 }
 
 class SfenceReq(implicit p: Parameters) extends SSBundle {

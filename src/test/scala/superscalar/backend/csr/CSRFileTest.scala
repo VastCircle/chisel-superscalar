@@ -101,7 +101,7 @@ class CSRFileTest extends AnyFlatSpec with ChiselScalatestTester {
       expectRead(dut, CSRAddr.senvcfg, BigInt("3000000fd", 16))
       expectRead(dut, CSRAddr.pmpcfg0, BigInt("10141418", 16))
       expectRead(dut, CSRAddr.pmpaddr0, BigInt("3fffffff", 16))
-      expectRead(dut, CSRAddr.pmpaddr4, 0)
+      expectRead(dut, CSRAddr.pmpaddr4, BigInt("123456789abcdef0", 16) & BigInt("3fffffff", 16))
       expectRead(dut, "h323".U, BigInt("fc7fffffffffffff", 16))
     }
   }

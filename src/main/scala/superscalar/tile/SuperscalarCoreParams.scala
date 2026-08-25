@@ -34,7 +34,7 @@ case class SuperscalarCoreParams(
   val instBits = 32
   val nLocalInterrupts = 0
   val useNMI = false
-  val nPMPs = 4
+  val nPMPs = 8
   val pmpGranularity = 4
   val nBreakpoints = 0
   val useBPWatch = false
