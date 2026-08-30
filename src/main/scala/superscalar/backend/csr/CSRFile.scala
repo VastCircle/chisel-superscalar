@@ -205,6 +205,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
   private val supervisorInterruptMask = "h222".U(xlen.W)
   private val mipWriteMask = "h77f".U(xlen.W)
   private val pmpaddrWriteMask = "h3fffffff".U(xlen.W)
+  private val counterenWriteMask = "h00000000ffffffff".U(xlen.W)
   private val mcountinhibitWriteMask = "hfffffffd".U(xlen.W)
   private val mhpmeventWriteMask = "hfc7fffffffffffff".U(xlen.W)
   private val senvcfgWriteMask = "h00000003000000fd".U(xlen.W)
@@ -418,7 +419,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
           reg_stvec := writeData
         }
         is (CSRAddr.scounteren) {
-          reg_scounteren := writeData
+          reg_scounteren := maskWrite(reg_scounteren, writeData, counterenWriteMask)
         }
         is (CSRAddr.senvcfg) {
           reg_senvcfg := maskWrite(reg_senvcfg, writeData, senvcfgWriteMask)
@@ -460,7 +461,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
           reg_mtvec := writeData
         }
         is (CSRAddr.mcounteren) {
-          reg_mcounteren := writeData
+          reg_mcounteren := maskWrite(reg_mcounteren, writeData, counterenWriteMask)
         }
         is (CSRAddr.menvcfg) {
           reg_menvcfg := maskWrite(reg_menvcfg, writeData, menvcfgWriteMask)
