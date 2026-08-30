@@ -21,7 +21,8 @@ private class SuperscalarSocDifftestConfig extends Config(
   new SuperscalarBringupConfig
 )
 
-class SuperscalarSocSim(implicit p: Parameters) extends Module with HasDiffTestInterfaces {
+class SuperscalarSocSim(hardwareMemory: Boolean = false)(implicit p: Parameters)
+    extends Module with HasDiffTestInterfaces {
   override def cpuName: Option[String] = Some("SuperscalarSoC")
   val uartOut = IO(Output(Valid(UInt(8.W)))).suggestName("uart_out")
 
@@ -34,7 +35,14 @@ class SuperscalarSocSim(implicit p: Parameters) extends Module with HasDiffTestI
 
   dut.dontTouchPorts()
   dut.tieOffInterrupts()
-  SimDifftestAXIMem.connectMem(ldut)
+  private val hardwareMemPort = if (hardwareMemory) {
+    val port = IO(chiselTypeOf(ldut.mem_axi4.head)).suggestName("mem_axi4_0")
+    port <> ldut.mem_axi4.head
+    Some(port)
+  } else {
+    SimDifftestAXIMem.connectMem(ldut)
+    None
+  }
   SimAXIMem.connectMMIO(ldut)
 
   ldut.l2_frontend_bus_axi4.foreach { a =>
@@ -74,9 +82,20 @@ class SuperscalarSocSim(implicit p: Parameters) extends Module with HasDiffTestI
     difftest.uart.out.valid := uartOut.valid
     difftest.uart.out.ch := uartOut.bits
     difftest.uart.in.valid := false.B
-    Seq.empty
+    hardwareMemPort.toSeq
   }
 }
+
+private class SuperscalarSocHardwareConfig extends Config(
+  new WithCustomMemPort(
+    base_addr = BigInt("80000000", 16),
+    base_size = BigInt("400000000", 16),
+    data_width = 256,
+    id_bits = 4,
+    maxXferBytes = 256
+  ) ++
+  new SuperscalarSocDifftestConfig
+)
 
 object GenerateSocSimTop extends App {
   import java.nio.file.Paths
@@ -101,12 +120,18 @@ object GenerateSocSimTop extends App {
     }
   }
 
-  val (chiselArgs, firtoolOpts) = DifftestModule.parseArgs(args)
-  implicit val p: Parameters = new SuperscalarSocDifftestConfig
+  val hardwareMemory = args.contains("--hardware-memory")
+  val generatorArgs = args.filterNot(_ == "--hardware-memory")
+  val (chiselArgs, firtoolOpts) = DifftestModule.parseArgs(generatorArgs)
+  implicit val p: Parameters = if (hardwareMemory) {
+    new SuperscalarSocHardwareConfig
+  } else {
+    new SuperscalarSocDifftestConfig
+  }
 
   val startTime = System.currentTimeMillis()
   val verilog = chisel3.emitVerilog(
-    DifftestModule.top(new SuperscalarSocSim),
+    DifftestModule.top(new SuperscalarSocSim(hardwareMemory)),
     chiselArgs
   )
   val endTime = System.currentTimeMillis()
