@@ -183,6 +183,13 @@ object superscalar extends ScalaModule {
       Seq(PathRef(superscalar.millSourcePath / "test" / "scala"))
     }
   }
+
+  object icacheTest extends ScalaTests with TestModule.ScalaTest {
+    def ivyDeps = Agg(ivy"edu.berkeley.cs::chiseltest:6.0.0")
+    def sources = T.sources {
+      Seq(PathRef(superscalar.millSourcePath / "test" / "scala" / "superscalar" / "frontend" / "icache"))
+    }
+  }
 }
 
 object superscalarGenerator extends ScalaModule {
@@ -218,6 +225,8 @@ def compileAll() = T.command {
   diplomacy.compile()
   println("编译 rocketchip...")
   rocketchip.compile()
+  println("编译 rocket-chip-blocks...")
+  rocketchipblocks.compile()
   println("编译 difftest...")
   difftest.compile()
   println("编译 superscalar...")
@@ -225,8 +234,6 @@ def compileAll() = T.command {
   println("编译 superscalar generator...")
   superscalarGenerator.compile()
   println("✓ 全部编译完成！现在可以在 superscalar 中使用 RocketChip 的类了")
-  println("编译 rocket-chip-blocks...")
-  rocketchipblocks.compile()
 }
 
 def cleanAll() = T.command {

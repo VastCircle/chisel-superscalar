@@ -138,14 +138,22 @@ source env.sh
 
 ```bash
 make riscv-test-rv64ui
+make soc-riscv-test-rv64ui
 make riscv-test-rv64um
+make soc-riscv-test-rv64um
+make riscv-test-rv64ui-p
+make soc-riscv-test-rv64ui-v
 make riscv-test-rv64
+make soc-riscv-test-rv64
 make riscv-test-errors
+make riscv-test-errors GROUP=rv64ui-p
 ```
 
 用途：
 - 运行 `workload/riscv-tests/isa` 下的 rv64ui/rv64um 测试
-- `make riscv-test-errors` 会输出最近一次失败列表
+- 也支持按更细的文件名前缀分组运行，例如 `rv64ui-p`、`rv64ui-v`、`rv64ua-v`
+- `soc-*` 版本使用 SoC 级仿真器
+- `make riscv-test-errors` 默认输出最近一次 `rv64` 汇总失败列表，也可以通过 `GROUP=<prefix>` 指定分组
 
 ## 5. Vendored Chipyard 流程
 
