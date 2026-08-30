@@ -125,14 +125,14 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
 
 
   entries.zipWithIndex.foreach { case (entry, idx) =>
-    when (io.tlbWakeup.valid && entry.valid && !entry.paddr.valid &&
+    when (io.tlbWakeup.valid && entry.valid && !entry.paddr.valid && entry.vaddr.valid &&
       (entry.vaddr.bits(38, 12) === io.tlbWakeup.bits.vpn)) {
       can_replay_regs(idx) := true.B
     }
   }
 
   val need_replay_vec = entries.zipWithIndex.map { case (entry, idx) =>
-    entry.valid && !entry.paddr.valid && can_replay_regs(idx) 
+    entry.valid && !entry.paddr.valid && can_replay_regs(idx) && entry.vaddr.valid
   }
 
   val replayIdx = PriorityEncoder(need_replay_vec)

@@ -170,7 +170,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
 
   // RAW 违例检查：查询 LoadQueue 中是否有更年轻的、相同地址的 Load
   // 只在没有异常时进行RAW检查
-  io.lq_raw.check.valid := s3_valid && !s3_tlb_miss && !s3_has_exception && !s3_flush && !io.redirect.valid
+  io.lq_raw.check.valid := s3_valid && !s3_tlb_miss && !s3_has_exception && !s3_flush
   io.lq_raw.check.bits.sqIdx := s3_req.uop.stq_ptr
   io.lq_raw.check.bits.paddr := s3_paddr
   io.lq_raw.check.bits.mask := GenWriteMask(s3_req.vaddr, s3_req.uop.mem_size)
