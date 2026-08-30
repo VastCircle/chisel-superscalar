@@ -100,7 +100,7 @@ class Dispatch(implicit p: Parameters) extends SSModule {
     val stq_ready = before_stq_cnt < free_stq || !now_data.bits.uses_stq
 
     // 对于unique指令，它ready 一定要保证 empty 前面没有valid 的指令并且 rob是空的
-    val unique_ready = !now_data.bits.is_unique || (before_valid_cnt === 0.U && io.fromRob.empty)
+    val unique_ready = !now_data.bits.is_unique || (before_rob_cnt === 0.U && io.fromRob.empty)
 
 
 
