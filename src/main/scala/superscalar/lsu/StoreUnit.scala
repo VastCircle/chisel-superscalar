@@ -78,7 +78,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   
   // 检查是否跨16B边界（简化实现：假设不支持跨边界访存）
   val s0_cross_16b = (s0_req.vaddr(3, 0) + (1.U << s0_req.uop.mem_size)) > 16.U
-  val s0_misalign_exception = s0_misaligned && s0_cross_16b
+  val s0_misalign_exception = s0_misaligned
   
   // ready/fire：s0 是否能推进完全由 s1_ready 与 flush 决定
   s0_ready := s1_ready 
@@ -102,6 +102,8 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   s1_ready := !s1_valid || s2_ready || s1_flush
   s1_fire := s1_valid && s2_ready && !s1_flush
 
+
+  val s1_tlb_valid = RegEnable(io.tlb.req.valid, s0_fire)
   val s1_req = RegEnable(s0_req, 0.U.asTypeOf(s0_req), s0_fire)
   val s1_misalign_exception = RegEnable(s0_misalign_exception, false.B, s0_fire)
   
@@ -110,8 +112,13 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   val s1_exc_cause = DataHoldBypass(io.tlb.resp.exc_cause, RegNext(s0_fire))
   val s1_tlb_miss = DataHoldBypass(io.tlb.resp.miss, RegNext(s0_fire))
   val s1_tlb_exception = DataHoldBypass(io.tlb.resp.exception, RegNext(s0_fire))
-  val s1_cacheable = DataHoldBypass(!io.tlb.resp.miss && !io.tlb.resp.exception && io.tlb.resp.cacheable, RegNext(s0_fire))
-  val s1_mmio = DataHoldBypass(io.tlb.resp.mmio, RegNext(s0_fire))
+  val s1_cacheable_from_tlb = DataHoldBypass(
+    !io.tlb.resp.miss && !io.tlb.resp.exception && io.tlb.resp.cacheable,
+    s1_tlb_valid
+  )
+  val s1_cacheable = Mux(s1_misalign_exception, true.B, s1_cacheable_from_tlb)
+  val s1_mmio_from_tlb = DataHoldBypass(io.tlb.resp.mmio, RegNext(s0_fire))
+  val s1_mmio = Mux(s1_misalign_exception, false.B, s1_mmio_from_tlb)
 
   s1_flush := s1_req.uop.rob_ptr.needFlush(io.redirect)
  
@@ -183,9 +190,10 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   val s3_raw_stIdx = io.lq_raw.check.resp.stIdx
   
   // 如果发生 RAW 违例，发起重定向
+  val s3_raw_load_flush = s3_raw_robPtr.needFlush(io.redirect)
 
   io.sq.redirect <> DontCare
-  io.sq.redirect.valid := s3_raw_violation && !s3_flush
+  io.sq.redirect.valid := s3_raw_violation && !s3_flush && !s3_raw_load_flush
   io.sq.redirect.bits.ftqPtr := s3_raw_ftqPtr
   io.sq.redirect.bits.ldqPtr := s3_raw_ldIdx
   io.sq.redirect.bits.robPtr := s3_raw_robPtr

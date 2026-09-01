@@ -114,7 +114,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   
   // 检查是否跨16B边界
   val s0_cross_16b = (s0_req.vaddr(3, 0) + (1.U << s0_req.uop.mem_size)) > 16.U
-  val s0_misalign_exception = s0_misaligned && s0_cross_16b
+  val s0_misalign_exception = s0_misaligned
   
   // s0_ready取决于s1是否能接收（s1_ready）且没有flush
   s0_ready := s1_ready 
@@ -149,13 +149,24 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   s1_flush := s1_req.uop.rob_ptr.needFlush(io.redirect)
   
   // ========== Stage 1: DCache Data Access and Store Forwarding ==========
-  
+
   val s1_paddr = DataHoldBypass(io.tlb.resp.paddr, RegNext(s0_fire))
   val s1_tlb_miss = DataHoldBypass(io.tlb.resp.miss, RegNext(s0_fire))
   val s1_tlb_exception = DataHoldBypass(io.tlb.resp.exception, RegNext(s0_fire))
   val s1_exc_cause = DataHoldBypass(io.tlb.resp.exc_cause, RegNext(s0_fire))
-  val s1_uncache = DataHoldBypass(!io.tlb.resp.miss && !io.tlb.resp.exception && !io.tlb.resp.cacheable, RegNext(s0_fire))
-  val s1_mmio = DataHoldBypass(io.tlb.resp.mmio, RegNext(s0_fire))
+  // val s1_uncache = DataHoldBypass(!io.tlb.resp.miss && !io.tlb.resp.exception && !io.tlb.resp.cacheable,RegNext(s0_fire))
+  val s1_mmio_from_tlb = DataHoldBypass(io.tlb.resp.mmio, RegNext(s0_fire))
+  val s1_mmio = Mux(s1_misalign_exception, false.B, s1_mmio_from_tlb)
+  val s1_uncache = Mux(
+    s1_misalign_exception,
+    false.B,
+    DataHoldBypass(
+      !io.tlb.resp.miss &&
+      !io.tlb.resp.exception &&
+      !io.tlb.resp.cacheable,
+      RegNext(s0_fire)
+    )
+  )
 
   
   // 合并异常
