@@ -388,24 +388,24 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   dontTouch(activeMask)
   dontTouch(validMask)
   
-  // 扔掉的是没有发射的
   val drainIdx = PriorityEncoder(activeMask)
-  val drainReplayIdx = PriorityEncoder(replayReadyMask)
-  val drainHasActive = activeMask.asUInt.orR
+  val (replayTimeoutIdx, replayTimeoutHas) = PriorityEncoderWithFlag(replayReadyMask)
 
   dontTouch(drainIdx)
   
   val sbuffer_out_s0_evictionIdx = Mux(
-    needDrain(sbuffer_state),
-    // Once all non-inflight entries have drained, continue with entries whose
-    // replay backoff expired. PriorityEncoder(0) otherwise selects an invalid
-    // index (3 for a four-entry buffer) and can starve an inflight replay.
-    Mux(drainHasActive, drainIdx, drainReplayIdx),
-    Mux(replayHasUrgent, replayUrgentIdx, Mux(cohHasTimeOut, cohTimeOutIdx, replaceIdx))
+    replayTimeoutHas,
+    replayTimeoutIdx,
+    Mux(
+      needDrain(sbuffer_state),
+      drainIdx,
+      Mux(replayHasUrgent, replayUrgentIdx, Mux(cohHasTimeOut, cohTimeOutIdx, replaceIdx))
+    )
   )
   
-  val sbuffer_out_s0_valid = candidateVec(sbuffer_out_s0_evictionIdx) &&
-    (needDrain(sbuffer_state) || cohHasTimeOut || do_eviction)
+  val sbuffer_out_s0_valid = replayTimeoutHas ||
+    (candidateVec(sbuffer_out_s0_evictionIdx) &&
+      (needDrain(sbuffer_state) || cohHasTimeOut || do_eviction))
   
   assert(!(candidateVec(sbuffer_out_s0_evictionIdx) &&
     !noSameBlockInflight(sbuffer_out_s0_evictionIdx)))
@@ -428,6 +428,9 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
     dataModule.io.evictRead.en  := true.B
     dataModule.io.evictRead.idx := sbuffer_out_s0_evictionIdx
     stateVec(sbuffer_out_s0_evictionIdx).state_inflight := true.B
+    when (replayReadyMask(sbuffer_out_s0_evictionIdx)) {
+      w_timeout(sbuffer_out_s0_evictionIdx) := false.B
+    }
     s1_valid := true.B
     s1_idx   := sbuffer_out_s0_evictionIdx
   }
