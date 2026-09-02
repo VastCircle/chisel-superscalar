@@ -88,9 +88,7 @@ class SbufferData(size: Int, cacheLineBytes: Int, nFwdPorts: Int)(implicit p: Pa
 
   // 清除掩码（当 dcache 写入完成时）
   for (line <- 0 until size) {
-    val line_mask_clean_flag = RegNext(
-      io.maskFlushReq.valid && io.maskFlushReq.bits.wvec(line)
-    )
+    val line_mask_clean_flag = io.maskFlushReq.valid && io.maskFlushReq.bits.wvec(line)
     when (line_mask_clean_flag) {
       for (byte <- 0 until CacheLineBytes) {
         mask(line)(byte) := false.B
@@ -336,7 +334,8 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   
   // 选择目标 entry
   val targetIdx = Mux(canMerge, mergeIdx, freeIdx)
-  val canEnqueue = !aliasConflict && (canMerge || (hasFree && sbuffer_state =/= x_drain_all))
+  // val canEnqueue = !aliasConflict && (canMerge || (hasFree && sbuffer_state =/= x_drain_all))
+  val canEnqueue = !aliasConflict && (canMerge || (hasFree))
   
   io.enq.ready := canEnqueue
   
@@ -428,6 +427,7 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   when (sbuffer_out_s0_launch) {
     dataModule.io.evictRead.en  := true.B
     dataModule.io.evictRead.idx := sbuffer_out_s0_evictionIdx
+    stateVec(sbuffer_out_s0_evictionIdx).state_inflight := true.B
     s1_valid := true.B
     s1_idx   := sbuffer_out_s0_evictionIdx
   }
@@ -448,7 +448,6 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   val sbuffer_out_s1_fire = io.dcache.fire
   
   when (sbuffer_out_s1_fire) {
-    stateVec(s1_idx).state_inflight := true.B
     // sending again: clear backoff counter (keep w_timeout flag for priority until success)
     replayBackoff(s1_idx) := 0.U
     accessIdx(1).valid := true.B
