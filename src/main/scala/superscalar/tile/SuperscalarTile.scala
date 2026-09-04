@@ -123,6 +123,7 @@ class SuperscalarTileModuleImp(outer: SuperscalarTile) extends BaseTileModuleImp
   core.io.hartId := outer.hartIdSinkNode.bundle
   core.io.initPC := outer.resetVectorSinkNode.bundle
   core.io.start := start
+  outer.decodeCoreInterrupts(core.io.interrupts)
 
   require(core.io.hartId.getWidth >= outer.hartIdSinkNode.bundle.getWidth,
     s"core hartId wire (${core.io.hartId.getWidth}b) truncates external hartId wire (${outer.hartIdSinkNode.bundle.getWidth}b)")

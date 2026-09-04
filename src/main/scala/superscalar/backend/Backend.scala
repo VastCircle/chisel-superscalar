@@ -56,6 +56,7 @@ class Backend(implicit p: Parameters) extends SSModule {
     val dmem = new TLBundle(SSTileLink.dmemBundleParams(ssParams.idBits))
     val uncacheMem = new TLBundle(SSTileLink.uncacheBundleParams(1))
     val hartId = Input(UInt(ssParams.xlen.W))
+    val interrupts = Input(new freechips.rocketchip.tile.TileInterrupts)
     val mmuCsr = Output(new MmuCsrContext)
     val sfence = Output(Valid(new SfenceReq))
     val fencei = Output(Bool())
@@ -430,6 +431,7 @@ class Backend(implicit p: Parameters) extends SSModule {
   csrUnits.head.io.trapReturn := rob.io.trapReturn
   csrUnits.head.io.trapReturnMode := rob.io.trapReturnMode
   csrUnits.head.io.hartId := io.hartId
+  csrUnits.head.io.interrupts := io.interrupts
 
   // ========== 9. 重排序缓冲 (ROB) ==========
 
@@ -446,6 +448,7 @@ class Backend(implicit p: Parameters) extends SSModule {
   rob.io.redirect <> oldest_external_redirect
   rob.io.trapTarget := csrUnits.head.io.trapTarget
   rob.io.trapReturnTarget := csrUnits.head.io.trapReturnTarget
+  rob.io.interrupt := csrUnits.head.io.interrupt
   rob.io.fenceDone := fenceDone
 
   // TODO: 目前有快照就是选择快照，没快照就是选择deqptr

@@ -8,6 +8,8 @@ import superscalar._
 import superscalar.common._
 import superscalar.frontend.icache._
 import bus.tilelink._
+import freechips.rocketchip.tile.TileKey
+import superscalar.tile.SuperscalarTileParams
 
 /**
  * DCCoreTop is a Difftest-free synthesis wrapper around the processor core.
@@ -36,6 +38,7 @@ class DCCoreTop(implicit p: Parameters) extends SSModule {
   core.io.hartId := 0.U
   core.io.initPC := "h80000000".U(ssParams.vaddrBitsExtended.W)
   core.io.start := true.B
+  core.io.interrupts := 0.U.asTypeOf(core.io.interrupts)
 }
 
 object GenerateDCCoreTop extends App {
@@ -50,6 +53,7 @@ object GenerateDCCoreTop extends App {
 
   implicit val p: Parameters = Parameters.empty.alterPartial {
     case SSCoreParamsKey => SSCoreParams()
+    case TileKey => SuperscalarTileParams()
   }
 
   val outputDir = parseTargetDir(args)

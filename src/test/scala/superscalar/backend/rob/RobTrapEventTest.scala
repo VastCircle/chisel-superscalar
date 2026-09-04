@@ -16,6 +16,8 @@ class RobTrapEventTest extends AnyFlatSpec with ChiselScalatestTester {
     dut.io.snapshot_resp.rob_ptr.value.poke(0.U)
     dut.io.trapTarget.poke(0x80000000L.U)
     dut.io.trapReturnTarget.poke(0x1000L.U)
+    dut.io.interrupt.valid.poke(false.B)
+    dut.io.interrupt.bits.cause.poke(0.U)
     for (i <- 0 until 32) {
       dut.io.archRegMap(i).poke(i.U)
       dut.io.archRegRead(i).data.poke(0.U)
@@ -62,6 +64,70 @@ class RobTrapEventTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.localRedirect.bits.target.expect(0x80000000L.U)
       dut.io.trap.valid.expect(true.B)
       dut.io.trap.bits.cause.expect(11.U)
+      dut.io.commit(0).valid.expect(false.B)
+    }
+  }
+
+  it should "sign extend high virtual addresses into trapValue" in {
+    test(new Rob()) { dut =>
+      initRob(dut)
+      dut.clock.step(1)
+
+      val badAddress = BigInt("d801d8a003", 16)
+      val expectedTrapValue = BigInt("ffffffd801d8a003", 16)
+
+      dut.io.fromDispatch(0).valid.poke(true.B)
+      dut.io.fromDispatch(0).bits.pc.poke(BigInt("ffffffff80001cb0", 16).U)
+      dut.io.fromDispatch(0).bits.inst.poke("h0005b703".U)
+      dut.io.fromDispatch(0).bits.ldst.poke(14.U)
+      dut.io.fromDispatch(0).bits.pdst.poke(14.U)
+      dut.io.fromDispatch(0).bits.old_pdst.poke(0.U)
+      dut.clock.step(1)
+
+      dut.io.fromDispatch(0).valid.poke(false.B)
+      dut.io.wb_res(0).valid.poke(true.B)
+      dut.io.wb_res(0).bits.robPtr.flag.poke(false.B)
+      dut.io.wb_res(0).bits.robPtr.value.poke(0.U)
+      dut.io.wb_res(0).bits.exception.poke(true.B)
+      dut.io.wb_res(0).bits.exceptionVec.poke(4.U)
+      dut.io.wb_res(0).bits.memAddr.poke(badAddress.U)
+      dut.clock.step(1)
+
+      dut.io.wb_res(0).valid.poke(false.B)
+      dut.io.trap.valid.expect(true.B)
+      dut.io.trap.bits.cause.expect(4.U)
+      dut.io.trap.bits.trapValue.expect(expectedTrapValue.U)
+    }
+  }
+
+  it should "take a pending interrupt at the precise ROB head" in {
+    test(new Rob()) { dut =>
+      initRob(dut)
+      dut.clock.step(1)
+
+      dut.io.fromDispatch(0).valid.poke(true.B)
+      dut.io.fromDispatch(0).bits.pc.poke(0x2000.U)
+      dut.io.fromDispatch(0).bits.inst.poke("h00100093".U)
+      dut.io.fromDispatch(0).bits.ldst.poke(1.U)
+      dut.io.fromDispatch(0).bits.pdst.poke(1.U)
+      dut.io.fromDispatch(0).bits.old_pdst.poke(0.U)
+      dut.clock.step(1)
+
+      dut.io.fromDispatch(0).valid.poke(false.B)
+      dut.io.wb_res(0).valid.poke(true.B)
+      dut.io.wb_res(0).bits.robPtr.flag.poke(false.B)
+      dut.io.wb_res(0).bits.robPtr.value.poke(0.U)
+      dut.clock.step(1)
+
+      dut.io.wb_res(0).valid.poke(false.B)
+      dut.io.interrupt.valid.poke(true.B)
+      dut.io.interrupt.bits.cause.poke(7.U)
+      dut.io.localRedirect.valid.expect(true.B)
+      dut.io.localRedirect.bits.target.expect(0x80000000L.U)
+      dut.io.localRedirect.bits.flushItself.expect(true.B)
+      dut.io.trap.valid.expect(true.B)
+      dut.io.trap.bits.interrupt.expect(true.B)
+      dut.io.trap.bits.cause.expect(7.U)
       dut.io.commit(0).valid.expect(false.B)
     }
   }

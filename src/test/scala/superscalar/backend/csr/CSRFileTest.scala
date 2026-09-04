@@ -5,7 +5,9 @@ import chiseltest._
 import org.scalatest.flatspec.AnyFlatSpec
 import org.chipsalliance.cde.config.Parameters
 import freechips.rocketchip.rocket.Causes
+import freechips.rocketchip.tile.TileKey
 import superscalar.common._
+import superscalar.tile.SuperscalarTileParams
 
 /**
  * CSRFile tests aligned with the CSR subset and semantics mirrored from NutShell.
@@ -14,6 +16,7 @@ class CSRFileTest extends AnyFlatSpec with ChiselScalatestTester {
 
   implicit val p: Parameters = Parameters.empty.alterPartial {
     case SSCoreParamsKey => SSCoreParams()
+    case TileKey => SuperscalarTileParams()
   }
 
   private def initInputs(dut: CSRFile): Unit = {
@@ -30,6 +33,17 @@ class CSRFileTest extends AnyFlatSpec with ChiselScalatestTester {
     dut.io.trap.bits.trapValue.poke(0.U)
     dut.io.trapReturn.poke(false.B)
     dut.io.trapReturnMode.poke(PrivMode.M)
+    dut.io.interrupts.debug.poke(false.B)
+    dut.io.interrupts.mtip.poke(false.B)
+    dut.io.interrupts.msip.poke(false.B)
+    dut.io.interrupts.meip.poke(false.B)
+    dut.io.interrupts.seip.foreach(_.poke(false.B))
+    dut.io.interrupts.lip.foreach(_.poke(false.B))
+    dut.io.interrupts.nmi.foreach { nmi =>
+      nmi.rnmi.poke(false.B)
+      nmi.rnmi_interrupt_vector.poke(0.U)
+      nmi.rnmi_exception_vector.poke(0.U)
+    }
     dut.io.commitCount.poke(0.U)
   }
 
@@ -217,6 +231,30 @@ class CSRFileTest extends AnyFlatSpec with ChiselScalatestTester {
       expectRead(dut, "hb03".U, 0)
       expectRead(dut, "hc03".U, 0)
       expectRead(dut, "h323".U, BigInt("4000000000000000", 16))
+    }
+  }
+
+  it should "surface an enabled machine timer interrupt" in {
+    test(new CSRFile) { dut =>
+      initInputs(dut)
+
+      writeCsr(dut, CSRAddr.mie, BigInt(1) << 7)
+      writeCsr(dut, CSRAddr.mstatus, BigInt(1) << 3)
+
+      dut.io.interrupts.mtip.poke(true.B)
+      dut.io.interrupt.valid.expect(true.B)
+      dut.io.interrupt.bits.cause.expect(7.U)
+      expectRead(dut, CSRAddr.mip, BigInt(1) << 7)
+
+      dut.io.trap.valid.poke(true.B)
+      dut.io.trap.bits.interrupt.poke(true.B)
+      dut.io.trap.bits.cause.poke(7.U)
+      dut.io.trap.bits.trapPC.poke(BigInt("80001234", 16).U)
+      dut.clock.step(1)
+
+      expectRead(dut, CSRAddr.mcause, BigInt("8000000000000007", 16))
+      expectRead(dut, CSRAddr.mepc, BigInt("80001234", 16))
+      dut.io.privMode.expect(PrivMode.M)
     }
   }
 

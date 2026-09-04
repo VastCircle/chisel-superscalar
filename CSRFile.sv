@@ -18,9 +18,17 @@ module CSRFile(
   input  [63:0] io_trap_bits_trapValue,
   input         io_trapReturn,
   input  [1:0]  io_trapReturnMode,
+  input         io_interrupts_debug,
+                io_interrupts_mtip,
+                io_interrupts_msip,
+                io_interrupts_meip,
+                io_interrupts_seip,
   output [1:0]  io_privMode,
   output [39:0] io_trapTarget,
                 io_trapReturnTarget,
+  output        io_interrupt_valid,
+  output [63:0] io_interrupt_bits_cause,
+  input  [63:0] io_hartId,
   output [63:0] io_difftest_privilegeMode,
                 io_difftest_mstatus,
                 io_difftest_sstatus,
@@ -40,307 +48,180 @@ module CSRFile(
                 io_difftest_mideleg,
                 io_difftest_medeleg,
   output [7:0]  io_difftest_coreid,
+  output [63:0] io_mmu_satp,
+                io_mmu_mstatus,
+  output [1:0]  io_mmu_privMode,
+  output [63:0] io_mmu_pmpcfg_0,
+                io_mmu_pmpcfg_1,
+                io_mmu_pmpcfg_2,
+                io_mmu_pmpcfg_3,
+                io_mmu_pmpaddr_0,
+                io_mmu_pmpaddr_1,
+                io_mmu_pmpaddr_2,
+                io_mmu_pmpaddr_3,
+                io_mmu_pmpaddr_4,
+                io_mmu_pmpaddr_5,
+                io_mmu_pmpaddr_6,
+                io_mmu_pmpaddr_7,
   input  [1:0]  io_commitCount
 );
 
-  reg  [63:0]        reg_mstatus;
-  reg  [63:0]        reg_medeleg;
-  reg  [63:0]        reg_mideleg;
-  reg  [63:0]        reg_mie;
-  reg  [63:0]        reg_mtvec;
-  reg  [63:0]        reg_mcounteren;
-  reg  [63:0]        reg_mscratch;
-  reg  [63:0]        reg_mepc;
-  reg  [63:0]        reg_mcause;
-  reg  [63:0]        reg_mtval;
-  reg  [63:0]        reg_mip;
-  reg  [63:0]        reg_stvec;
-  reg  [63:0]        reg_scounteren;
-  reg  [63:0]        reg_sscratch;
-  reg  [63:0]        reg_sepc;
-  reg  [63:0]        reg_scause;
-  reg  [63:0]        reg_stval;
-  reg  [63:0]        reg_satp;
-  reg  [63:0]        reg_pmpcfg0;
-  reg  [63:0]        reg_pmpcfg1;
-  reg  [63:0]        reg_pmpcfg2;
-  reg  [63:0]        reg_pmpcfg3;
-  reg  [63:0]        reg_pmpaddr0;
-  reg  [63:0]        reg_pmpaddr1;
-  reg  [63:0]        reg_pmpaddr2;
-  reg  [63:0]        reg_pmpaddr3;
-  reg  [63:0]        perfCounters_0;
-  reg  [63:0]        perfCounters_1;
-  reg  [63:0]        perfCounters_2;
-  reg  [63:0]        perfCounters_3;
-  reg  [63:0]        perfCounters_4;
-  reg  [63:0]        perfCounters_5;
-  reg  [63:0]        perfCounters_6;
-  reg  [63:0]        perfCounters_7;
-  reg  [63:0]        perfCounters_8;
-  reg  [63:0]        perfCounters_9;
-  reg  [63:0]        perfCounters_10;
-  reg  [63:0]        perfCounters_11;
-  reg  [63:0]        perfCounters_12;
-  reg  [63:0]        perfCounters_13;
-  reg  [63:0]        perfCounters_14;
-  reg  [63:0]        perfCounters_15;
-  reg  [63:0]        perfCounters_16;
-  reg  [63:0]        perfCounters_17;
-  reg  [63:0]        perfCounters_18;
-  reg  [63:0]        perfCounters_19;
-  reg  [63:0]        perfCounters_20;
-  reg  [63:0]        perfCounters_21;
-  reg  [63:0]        perfCounters_22;
-  reg  [63:0]        perfCounters_23;
-  reg  [63:0]        perfCounters_24;
-  reg  [63:0]        perfCounters_25;
-  reg  [63:0]        perfCounters_26;
-  reg  [63:0]        perfCounters_27;
-  reg  [63:0]        perfCounters_28;
-  reg  [63:0]        perfCounters_29;
-  reg  [63:0]        perfCounters_30;
-  reg  [63:0]        perfCounters_31;
-  reg  [63:0]        perfCounters_32;
-  reg  [63:0]        perfCounters_33;
-  reg  [63:0]        perfCounters_34;
-  reg  [63:0]        perfCounters_35;
-  reg  [63:0]        perfCounters_36;
-  reg  [63:0]        perfCounters_37;
-  reg  [63:0]        perfCounters_38;
-  reg  [63:0]        perfCounters_39;
-  reg  [63:0]        perfCounters_40;
-  reg  [63:0]        perfCounters_41;
-  reg  [63:0]        perfCounters_42;
-  reg  [63:0]        perfCounters_43;
-  reg  [63:0]        perfCounters_44;
-  reg  [63:0]        perfCounters_45;
-  reg  [63:0]        perfCounters_46;
-  reg  [63:0]        perfCounters_47;
-  reg  [63:0]        perfCounters_48;
-  reg  [63:0]        perfCounters_49;
-  reg  [63:0]        perfCounters_50;
-  reg  [63:0]        perfCounters_51;
-  reg  [63:0]        perfCounters_52;
-  reg  [63:0]        perfCounters_53;
-  reg  [63:0]        perfCounters_54;
-  reg  [63:0]        perfCounters_55;
-  reg  [63:0]        perfCounters_56;
-  reg  [63:0]        perfCounters_57;
-  reg  [63:0]        perfCounters_58;
-  reg  [63:0]        perfCounters_59;
-  reg  [63:0]        perfCounters_60;
-  reg  [63:0]        perfCounters_61;
-  reg  [63:0]        perfCounters_62;
-  reg  [63:0]        perfCounters_63;
-  reg  [63:0]        perfCounters_64;
-  reg  [63:0]        perfCounters_65;
-  reg  [63:0]        perfCounters_66;
-  reg  [63:0]        perfCounters_67;
-  reg  [63:0]        perfCounters_68;
-  reg  [63:0]        perfCounters_69;
-  reg  [63:0]        perfCounters_70;
-  reg  [63:0]        perfCounters_71;
-  reg  [63:0]        perfCounters_72;
-  reg  [63:0]        perfCounters_73;
-  reg  [63:0]        perfCounters_74;
-  reg  [63:0]        perfCounters_75;
-  reg  [63:0]        perfCounters_76;
-  reg  [63:0]        perfCounters_77;
-  reg  [63:0]        perfCounters_78;
-  reg  [63:0]        perfCounters_79;
-  reg  [63:0]        perfCounters_80;
-  reg  [63:0]        perfCounters_81;
-  reg  [63:0]        perfCounters_82;
-  reg  [63:0]        perfCounters_83;
-  reg  [63:0]        perfCounters_84;
-  reg  [63:0]        perfCounters_85;
-  reg  [63:0]        perfCounters_86;
-  reg  [63:0]        perfCounters_87;
-  reg  [63:0]        perfCounters_88;
-  reg  [63:0]        perfCounters_89;
-  reg  [63:0]        perfCounters_90;
-  reg  [63:0]        perfCounters_91;
-  reg  [63:0]        perfCounters_92;
-  reg  [63:0]        perfCounters_93;
-  reg  [63:0]        perfCounters_94;
-  reg  [63:0]        perfCounters_95;
-  reg  [63:0]        perfCounters_96;
-  reg  [63:0]        perfCounters_97;
-  reg  [63:0]        perfCounters_98;
-  reg  [63:0]        perfCounters_99;
-  reg  [63:0]        perfCounters_100;
-  reg  [63:0]        perfCounters_101;
-  reg  [63:0]        perfCounters_102;
-  reg  [63:0]        perfCounters_103;
-  reg  [63:0]        perfCounters_104;
-  reg  [63:0]        perfCounters_105;
-  reg  [63:0]        perfCounters_106;
-  reg  [63:0]        perfCounters_107;
-  reg  [63:0]        perfCounters_108;
-  reg  [63:0]        perfCounters_109;
-  reg  [63:0]        perfCounters_110;
-  reg  [63:0]        perfCounters_111;
-  reg  [63:0]        perfCounters_112;
-  reg  [63:0]        perfCounters_113;
-  reg  [63:0]        perfCounters_114;
-  reg  [63:0]        perfCounters_115;
-  reg  [63:0]        perfCounters_116;
-  reg  [63:0]        perfCounters_117;
-  reg  [63:0]        perfCounters_118;
-  reg  [63:0]        perfCounters_119;
-  reg  [63:0]        perfCounters_120;
-  reg  [63:0]        perfCounters_121;
-  reg  [63:0]        perfCounters_122;
-  reg  [63:0]        perfCounters_123;
-  reg  [63:0]        perfCounters_124;
-  reg  [63:0]        perfCounters_125;
-  reg  [63:0]        perfCounters_126;
-  reg  [63:0]        perfCounters_127;
-  reg  [1:0]         reg_privMode;
-  wire [63:0]        sieMask = reg_mideleg & 64'h222;
-  wire [127:0][63:0] _GEN =
-    {{perfCounters_127},
-     {perfCounters_126},
-     {perfCounters_125},
-     {perfCounters_124},
-     {perfCounters_123},
-     {perfCounters_122},
-     {perfCounters_121},
-     {perfCounters_120},
-     {perfCounters_119},
-     {perfCounters_118},
-     {perfCounters_117},
-     {perfCounters_116},
-     {perfCounters_115},
-     {perfCounters_114},
-     {perfCounters_113},
-     {perfCounters_112},
-     {perfCounters_111},
-     {perfCounters_110},
-     {perfCounters_109},
-     {perfCounters_108},
-     {perfCounters_107},
-     {perfCounters_106},
-     {perfCounters_105},
-     {perfCounters_104},
-     {perfCounters_103},
-     {perfCounters_102},
-     {perfCounters_101},
-     {perfCounters_100},
-     {perfCounters_99},
-     {perfCounters_98},
-     {perfCounters_97},
-     {perfCounters_96},
-     {perfCounters_95},
-     {perfCounters_94},
-     {perfCounters_93},
-     {perfCounters_92},
-     {perfCounters_91},
-     {perfCounters_90},
-     {perfCounters_89},
-     {perfCounters_88},
-     {perfCounters_87},
-     {perfCounters_86},
-     {perfCounters_85},
-     {perfCounters_84},
-     {perfCounters_83},
-     {perfCounters_82},
-     {perfCounters_81},
-     {perfCounters_80},
-     {perfCounters_79},
-     {perfCounters_78},
-     {perfCounters_77},
-     {perfCounters_76},
-     {perfCounters_75},
-     {perfCounters_74},
-     {perfCounters_73},
-     {perfCounters_72},
-     {perfCounters_71},
-     {perfCounters_70},
-     {perfCounters_69},
-     {perfCounters_68},
-     {perfCounters_67},
-     {perfCounters_66},
-     {perfCounters_65},
-     {perfCounters_64},
-     {perfCounters_63},
-     {perfCounters_62},
-     {perfCounters_61},
-     {perfCounters_60},
-     {perfCounters_59},
-     {perfCounters_58},
-     {perfCounters_57},
-     {perfCounters_56},
-     {perfCounters_55},
-     {perfCounters_54},
-     {perfCounters_53},
-     {perfCounters_52},
-     {perfCounters_51},
-     {perfCounters_50},
-     {perfCounters_49},
-     {perfCounters_48},
-     {perfCounters_47},
-     {perfCounters_46},
-     {perfCounters_45},
-     {perfCounters_44},
-     {perfCounters_43},
-     {perfCounters_42},
-     {perfCounters_41},
-     {perfCounters_40},
-     {perfCounters_39},
-     {perfCounters_38},
-     {perfCounters_37},
-     {perfCounters_36},
-     {perfCounters_35},
-     {perfCounters_34},
-     {perfCounters_33},
-     {perfCounters_32},
-     {perfCounters_31},
-     {perfCounters_30},
-     {perfCounters_29},
-     {perfCounters_28},
-     {perfCounters_27},
-     {perfCounters_26},
-     {perfCounters_25},
-     {perfCounters_24},
-     {perfCounters_23},
-     {perfCounters_22},
-     {perfCounters_21},
-     {perfCounters_20},
-     {perfCounters_19},
-     {perfCounters_18},
-     {perfCounters_17},
-     {perfCounters_16},
-     {perfCounters_15},
-     {perfCounters_14},
-     {perfCounters_13},
-     {perfCounters_12},
-     {perfCounters_11},
-     {perfCounters_10},
-     {perfCounters_9},
-     {perfCounters_8},
-     {perfCounters_7},
-     {perfCounters_6},
-     {perfCounters_5},
-     {perfCounters_4},
-     {perfCounters_3},
-     {perfCounters_2},
-     {perfCounters_1},
-     {perfCounters_0}};
-  wire               writePerfCounter =
-    io_write_bits_addr > 12'hAFF & io_write_bits_addr < 12'hB80;
-  wire               _GEN_0 =
-    io_write_valid & reg_privMode >= io_write_bits_addr[9:8] & ~io_trap_valid
-    & ~io_trapReturn;
-  wire [63:0]        _GEN_1 = {58'h0, io_trap_bits_cause[5:0]};
-  wire [63:0]        _trapDelegatedToS_T_1 = reg_mideleg >> _GEN_1;
-  wire [63:0]        _trapDelegatedToS_T_5 = reg_medeleg >> _GEN_1;
-  wire               trapDelegatedToS =
+  reg  [63:0]       reg_mstatus;
+  reg  [63:0]       reg_medeleg;
+  reg  [63:0]       reg_mideleg;
+  reg  [63:0]       reg_mie;
+  reg  [63:0]       reg_mtvec;
+  reg  [63:0]       reg_mcounteren;
+  reg  [63:0]       reg_menvcfg;
+  reg  [63:0]       reg_mcountinhibit;
+  reg  [63:0]       reg_mscratch;
+  reg  [63:0]       reg_mepc;
+  reg  [63:0]       reg_mcause;
+  reg  [63:0]       reg_mtval;
+  reg  [63:0]       reg_mip;
+  reg  [63:0]       reg_stvec;
+  reg  [63:0]       reg_scounteren;
+  reg  [63:0]       reg_senvcfg;
+  reg  [63:0]       reg_sscratch;
+  reg  [63:0]       reg_sepc;
+  reg  [63:0]       reg_scause;
+  reg  [63:0]       reg_stval;
+  reg  [63:0]       reg_satp;
+  reg  [63:0]       reg_pmpcfg_0;
+  reg  [63:0]       reg_pmpcfg_1;
+  reg  [63:0]       reg_pmpcfg_2;
+  reg  [63:0]       reg_pmpcfg_3;
+  reg  [63:0]       reg_pmpaddr_0;
+  reg  [63:0]       reg_pmpaddr_1;
+  reg  [63:0]       reg_pmpaddr_2;
+  reg  [63:0]       reg_pmpaddr_3;
+  reg  [63:0]       reg_pmpaddr_4;
+  reg  [63:0]       reg_pmpaddr_5;
+  reg  [63:0]       reg_pmpaddr_6;
+  reg  [63:0]       reg_pmpaddr_7;
+  reg  [63:0]       reg_pmpaddr_8;
+  reg  [63:0]       reg_pmpaddr_9;
+  reg  [63:0]       reg_pmpaddr_10;
+  reg  [63:0]       reg_pmpaddr_11;
+  reg  [63:0]       reg_pmpaddr_12;
+  reg  [63:0]       reg_pmpaddr_13;
+  reg  [63:0]       reg_pmpaddr_14;
+  reg  [63:0]       reg_pmpaddr_15;
+  reg  [63:0]       reg_mcycle;
+  reg  [63:0]       reg_time;
+  reg  [63:0]       reg_minstret;
+  reg  [63:0]       reg_mhpmevent_0;
+  reg  [63:0]       reg_mhpmevent_1;
+  reg  [63:0]       reg_mhpmevent_2;
+  reg  [63:0]       reg_mhpmevent_3;
+  reg  [63:0]       reg_mhpmevent_4;
+  reg  [63:0]       reg_mhpmevent_5;
+  reg  [63:0]       reg_mhpmevent_6;
+  reg  [63:0]       reg_mhpmevent_7;
+  reg  [63:0]       reg_mhpmevent_8;
+  reg  [63:0]       reg_mhpmevent_9;
+  reg  [63:0]       reg_mhpmevent_10;
+  reg  [63:0]       reg_mhpmevent_11;
+  reg  [63:0]       reg_mhpmevent_12;
+  reg  [63:0]       reg_mhpmevent_13;
+  reg  [63:0]       reg_mhpmevent_14;
+  reg  [63:0]       reg_mhpmevent_15;
+  reg  [63:0]       reg_mhpmevent_16;
+  reg  [63:0]       reg_mhpmevent_17;
+  reg  [63:0]       reg_mhpmevent_18;
+  reg  [63:0]       reg_mhpmevent_19;
+  reg  [63:0]       reg_mhpmevent_20;
+  reg  [63:0]       reg_mhpmevent_21;
+  reg  [63:0]       reg_mhpmevent_22;
+  reg  [63:0]       reg_mhpmevent_23;
+  reg  [63:0]       reg_mhpmevent_24;
+  reg  [63:0]       reg_mhpmevent_25;
+  reg  [63:0]       reg_mhpmevent_26;
+  reg  [63:0]       reg_mhpmevent_27;
+  reg  [63:0]       reg_mhpmevent_28;
+  reg  [1:0]        reg_privMode;
+  wire [63:0]       sieMask = reg_mideleg & 64'h222;
+  wire [63:0]       mipWithMachineLines =
+    reg_mip & 64'hFFFFFFFFFFFFF777
+    | {52'h0,
+       io_interrupts_meip,
+       3'h0,
+       io_interrupts_mtip,
+       3'h0,
+       io_interrupts_msip,
+       3'h0};
+  wire              _mipValue_T_1 = reg_mip[9] | io_interrupts_seip;
+  wire [63:0]       mipValue =
+    {mipWithMachineLines[63:10], _mipValue_T_1, mipWithMachineLines[8:0]};
+  wire [31:0][63:0] _GEN =
+    {{reg_mhpmevent_0},
+     {reg_mhpmevent_0},
+     {reg_mhpmevent_0},
+     {reg_mhpmevent_28},
+     {reg_mhpmevent_27},
+     {reg_mhpmevent_26},
+     {reg_mhpmevent_25},
+     {reg_mhpmevent_24},
+     {reg_mhpmevent_23},
+     {reg_mhpmevent_22},
+     {reg_mhpmevent_21},
+     {reg_mhpmevent_20},
+     {reg_mhpmevent_19},
+     {reg_mhpmevent_18},
+     {reg_mhpmevent_17},
+     {reg_mhpmevent_16},
+     {reg_mhpmevent_15},
+     {reg_mhpmevent_14},
+     {reg_mhpmevent_13},
+     {reg_mhpmevent_12},
+     {reg_mhpmevent_11},
+     {reg_mhpmevent_10},
+     {reg_mhpmevent_9},
+     {reg_mhpmevent_8},
+     {reg_mhpmevent_7},
+     {reg_mhpmevent_6},
+     {reg_mhpmevent_5},
+     {reg_mhpmevent_4},
+     {reg_mhpmevent_3},
+     {reg_mhpmevent_2},
+     {reg_mhpmevent_1},
+     {reg_mhpmevent_0}};
+  wire [3:0][63:0]  _GEN_0 =
+    {{reg_pmpcfg_3}, {reg_pmpcfg_2}, {reg_pmpcfg_1}, {reg_pmpcfg_0}};
+  wire [15:0][63:0] _GEN_1 =
+    {{reg_pmpaddr_15},
+     {reg_pmpaddr_14},
+     {reg_pmpaddr_13},
+     {reg_pmpaddr_12},
+     {reg_pmpaddr_11},
+     {reg_pmpaddr_10},
+     {reg_pmpaddr_9},
+     {reg_pmpaddr_8},
+     {reg_pmpaddr_7},
+     {reg_pmpaddr_6},
+     {reg_pmpaddr_5},
+     {reg_pmpaddr_4},
+     {reg_pmpaddr_3},
+     {reg_pmpaddr_2},
+     {reg_pmpaddr_1},
+     {reg_pmpaddr_0}};
+  wire [63:0]       _supervisorPending_T = mipValue & reg_mie;
+  wire [63:0]       _machinePending_T_1 = ~reg_mideleg;
+  wire              machineEligible =
+    (|(_supervisorPending_T & _machinePending_T_1))
+    & (reg_privMode != 2'h3 | reg_mstatus[3]);
+  wire              supervisorEligible =
+    (|(_supervisorPending_T & reg_mideleg))
+    & (reg_privMode == 2'h0 | reg_privMode == 2'h1 & reg_mstatus[1]);
+  wire [63:0]       _GEN_2 = {58'h0, io_trap_bits_cause[5:0]};
+  wire [63:0]       _trapDelegatedToS_T_1 = reg_mideleg >> _GEN_2;
+  wire [63:0]       _trapDelegatedToS_T_5 = reg_medeleg >> _GEN_2;
+  wire              trapDelegatedToS =
     reg_privMode != 2'h3
     & (io_trap_bits_interrupt & _trapDelegatedToS_T_1[0] | ~io_trap_bits_interrupt
        & _trapDelegatedToS_T_5[0]);
-  wire               _io_trapReturnTarget_T = io_trapReturnMode == 2'h1;
+  wire [39:0]       trapVectorBase = trapDelegatedToS ? reg_stvec[39:0] : reg_mtvec[39:0];
+  wire              _io_trapReturnTarget_T = io_trapReturnMode == 2'h1;
   always @(posedge clock) begin
     if (reset) begin
       reg_mstatus <= 64'hA00001800;
@@ -349,6 +230,8 @@ module CSRFile(
       reg_mie <= 64'h0;
       reg_mtvec <= 64'h0;
       reg_mcounteren <= 64'h0;
+      reg_menvcfg <= 64'h0;
+      reg_mcountinhibit <= 64'h0;
       reg_mscratch <= 64'h0;
       reg_mepc <= 64'h0;
       reg_mcause <= 64'h0;
@@ -356,164 +239,129 @@ module CSRFile(
       reg_mip <= 64'h0;
       reg_stvec <= 64'h0;
       reg_scounteren <= 64'h0;
+      reg_senvcfg <= 64'h0;
       reg_sscratch <= 64'h0;
       reg_sepc <= 64'h0;
       reg_scause <= 64'h0;
       reg_stval <= 64'h0;
       reg_satp <= 64'h0;
-      reg_pmpcfg0 <= 64'h0;
-      reg_pmpcfg1 <= 64'h0;
-      reg_pmpcfg2 <= 64'h0;
-      reg_pmpcfg3 <= 64'h0;
-      reg_pmpaddr0 <= 64'h0;
-      reg_pmpaddr1 <= 64'h0;
-      reg_pmpaddr2 <= 64'h0;
-      reg_pmpaddr3 <= 64'h0;
-      perfCounters_0 <= 64'h0;
-      perfCounters_1 <= 64'h0;
-      perfCounters_2 <= 64'h0;
-      perfCounters_3 <= 64'h0;
-      perfCounters_4 <= 64'h0;
-      perfCounters_5 <= 64'h0;
-      perfCounters_6 <= 64'h0;
-      perfCounters_7 <= 64'h0;
-      perfCounters_8 <= 64'h0;
-      perfCounters_9 <= 64'h0;
-      perfCounters_10 <= 64'h0;
-      perfCounters_11 <= 64'h0;
-      perfCounters_12 <= 64'h0;
-      perfCounters_13 <= 64'h0;
-      perfCounters_14 <= 64'h0;
-      perfCounters_15 <= 64'h0;
-      perfCounters_16 <= 64'h0;
-      perfCounters_17 <= 64'h0;
-      perfCounters_18 <= 64'h0;
-      perfCounters_19 <= 64'h0;
-      perfCounters_20 <= 64'h0;
-      perfCounters_21 <= 64'h0;
-      perfCounters_22 <= 64'h0;
-      perfCounters_23 <= 64'h0;
-      perfCounters_24 <= 64'h0;
-      perfCounters_25 <= 64'h0;
-      perfCounters_26 <= 64'h0;
-      perfCounters_27 <= 64'h0;
-      perfCounters_28 <= 64'h0;
-      perfCounters_29 <= 64'h0;
-      perfCounters_30 <= 64'h0;
-      perfCounters_31 <= 64'h0;
-      perfCounters_32 <= 64'h0;
-      perfCounters_33 <= 64'h0;
-      perfCounters_34 <= 64'h0;
-      perfCounters_35 <= 64'h0;
-      perfCounters_36 <= 64'h0;
-      perfCounters_37 <= 64'h0;
-      perfCounters_38 <= 64'h0;
-      perfCounters_39 <= 64'h0;
-      perfCounters_40 <= 64'h0;
-      perfCounters_41 <= 64'h0;
-      perfCounters_42 <= 64'h0;
-      perfCounters_43 <= 64'h0;
-      perfCounters_44 <= 64'h0;
-      perfCounters_45 <= 64'h0;
-      perfCounters_46 <= 64'h0;
-      perfCounters_47 <= 64'h0;
-      perfCounters_48 <= 64'h0;
-      perfCounters_49 <= 64'h0;
-      perfCounters_50 <= 64'h0;
-      perfCounters_51 <= 64'h0;
-      perfCounters_52 <= 64'h0;
-      perfCounters_53 <= 64'h0;
-      perfCounters_54 <= 64'h0;
-      perfCounters_55 <= 64'h0;
-      perfCounters_56 <= 64'h0;
-      perfCounters_57 <= 64'h0;
-      perfCounters_58 <= 64'h0;
-      perfCounters_59 <= 64'h0;
-      perfCounters_60 <= 64'h0;
-      perfCounters_61 <= 64'h0;
-      perfCounters_62 <= 64'h0;
-      perfCounters_63 <= 64'h0;
-      perfCounters_64 <= 64'h0;
-      perfCounters_65 <= 64'h0;
-      perfCounters_66 <= 64'h0;
-      perfCounters_67 <= 64'h0;
-      perfCounters_68 <= 64'h0;
-      perfCounters_69 <= 64'h0;
-      perfCounters_70 <= 64'h0;
-      perfCounters_71 <= 64'h0;
-      perfCounters_72 <= 64'h0;
-      perfCounters_73 <= 64'h0;
-      perfCounters_74 <= 64'h0;
-      perfCounters_75 <= 64'h0;
-      perfCounters_76 <= 64'h0;
-      perfCounters_77 <= 64'h0;
-      perfCounters_78 <= 64'h0;
-      perfCounters_79 <= 64'h0;
-      perfCounters_80 <= 64'h0;
-      perfCounters_81 <= 64'h0;
-      perfCounters_82 <= 64'h0;
-      perfCounters_83 <= 64'h0;
-      perfCounters_84 <= 64'h0;
-      perfCounters_85 <= 64'h0;
-      perfCounters_86 <= 64'h0;
-      perfCounters_87 <= 64'h0;
-      perfCounters_88 <= 64'h0;
-      perfCounters_89 <= 64'h0;
-      perfCounters_90 <= 64'h0;
-      perfCounters_91 <= 64'h0;
-      perfCounters_92 <= 64'h0;
-      perfCounters_93 <= 64'h0;
-      perfCounters_94 <= 64'h0;
-      perfCounters_95 <= 64'h0;
-      perfCounters_96 <= 64'h0;
-      perfCounters_97 <= 64'h0;
-      perfCounters_98 <= 64'h0;
-      perfCounters_99 <= 64'h0;
-      perfCounters_100 <= 64'h0;
-      perfCounters_101 <= 64'h0;
-      perfCounters_102 <= 64'h0;
-      perfCounters_103 <= 64'h0;
-      perfCounters_104 <= 64'h0;
-      perfCounters_105 <= 64'h0;
-      perfCounters_106 <= 64'h0;
-      perfCounters_107 <= 64'h0;
-      perfCounters_108 <= 64'h0;
-      perfCounters_109 <= 64'h0;
-      perfCounters_110 <= 64'h0;
-      perfCounters_111 <= 64'h0;
-      perfCounters_112 <= 64'h0;
-      perfCounters_113 <= 64'h0;
-      perfCounters_114 <= 64'h0;
-      perfCounters_115 <= 64'h0;
-      perfCounters_116 <= 64'h0;
-      perfCounters_117 <= 64'h0;
-      perfCounters_118 <= 64'h0;
-      perfCounters_119 <= 64'h0;
-      perfCounters_120 <= 64'h0;
-      perfCounters_121 <= 64'h0;
-      perfCounters_122 <= 64'h0;
-      perfCounters_123 <= 64'h0;
-      perfCounters_124 <= 64'h0;
-      perfCounters_125 <= 64'h0;
-      perfCounters_126 <= 64'h0;
-      perfCounters_127 <= 64'h0;
+      reg_pmpcfg_0 <= 64'h0;
+      reg_pmpcfg_1 <= 64'h0;
+      reg_pmpcfg_2 <= 64'h0;
+      reg_pmpcfg_3 <= 64'h0;
+      reg_pmpaddr_0 <= 64'h0;
+      reg_pmpaddr_1 <= 64'h0;
+      reg_pmpaddr_2 <= 64'h0;
+      reg_pmpaddr_3 <= 64'h0;
+      reg_pmpaddr_4 <= 64'h0;
+      reg_pmpaddr_5 <= 64'h0;
+      reg_pmpaddr_6 <= 64'h0;
+      reg_pmpaddr_7 <= 64'h0;
+      reg_pmpaddr_8 <= 64'h0;
+      reg_pmpaddr_9 <= 64'h0;
+      reg_pmpaddr_10 <= 64'h0;
+      reg_pmpaddr_11 <= 64'h0;
+      reg_pmpaddr_12 <= 64'h0;
+      reg_pmpaddr_13 <= 64'h0;
+      reg_pmpaddr_14 <= 64'h0;
+      reg_pmpaddr_15 <= 64'h0;
+      reg_mcycle <= 64'h0;
+      reg_time <= 64'h0;
+      reg_minstret <= 64'h0;
+      reg_mhpmevent_0 <= 64'h0;
+      reg_mhpmevent_1 <= 64'h0;
+      reg_mhpmevent_2 <= 64'h0;
+      reg_mhpmevent_3 <= 64'h0;
+      reg_mhpmevent_4 <= 64'h0;
+      reg_mhpmevent_5 <= 64'h0;
+      reg_mhpmevent_6 <= 64'h0;
+      reg_mhpmevent_7 <= 64'h0;
+      reg_mhpmevent_8 <= 64'h0;
+      reg_mhpmevent_9 <= 64'h0;
+      reg_mhpmevent_10 <= 64'h0;
+      reg_mhpmevent_11 <= 64'h0;
+      reg_mhpmevent_12 <= 64'h0;
+      reg_mhpmevent_13 <= 64'h0;
+      reg_mhpmevent_14 <= 64'h0;
+      reg_mhpmevent_15 <= 64'h0;
+      reg_mhpmevent_16 <= 64'h0;
+      reg_mhpmevent_17 <= 64'h0;
+      reg_mhpmevent_18 <= 64'h0;
+      reg_mhpmevent_19 <= 64'h0;
+      reg_mhpmevent_20 <= 64'h0;
+      reg_mhpmevent_21 <= 64'h0;
+      reg_mhpmevent_22 <= 64'h0;
+      reg_mhpmevent_23 <= 64'h0;
+      reg_mhpmevent_24 <= 64'h0;
+      reg_mhpmevent_25 <= 64'h0;
+      reg_mhpmevent_26 <= 64'h0;
+      reg_mhpmevent_27 <= 64'h0;
+      reg_mhpmevent_28 <= 64'h0;
       reg_privMode <= 2'h3;
     end
     else begin
-      automatic logic        _GEN_2;
       automatic logic        _GEN_3;
       automatic logic        _GEN_4;
       automatic logic        _GEN_5;
       automatic logic        _GEN_6;
+      automatic logic [63:0] _mcountinhibitAfterWrite_T_3;
       automatic logic        _GEN_7;
+      automatic logic [2:0]  mcountinhibitAfterWrite;
       automatic logic        _GEN_8;
       automatic logic        _GEN_9;
+      automatic logic [4:0]  _idx_T_1 = io_write_bits_addr[4:0] - 5'h3;
+      automatic logic [63:0] maskedWrite;
+      automatic logic        _keepOp0_T_7;
+      automatic logic        _keepOp1_T_7;
+      automatic logic        _keepOp2_T_7;
+      automatic logic [63:0] _nextAfterOp0_T_5;
+      automatic logic [63:0] nextAfterOp0;
+      automatic logic [63:0] _nextAfterOp1_T_5;
+      automatic logic [63:0] nextAfterOp1;
+      automatic logic [63:0] _nextAfterOp2_T_5;
       automatic logic        _GEN_10;
       automatic logic        _GEN_11;
-      automatic logic        _GEN_12;
+      automatic logic        _GEN_12 = io_write_bits_addr[1:0] == 2'h0;
       automatic logic        _GEN_13;
       automatic logic        _GEN_14;
-      automatic logic        _GEN_15;
+      automatic logic        _nextTorLocked_T_44 = io_write_bits_addr[3:0] == 4'h1;
+      automatic logic        _nextTorLocked_T_46 = io_write_bits_addr[3:0] == 4'h2;
+      automatic logic        _nextTorLocked_T_48 = io_write_bits_addr[3:0] == 4'h3;
+      automatic logic        _nextTorLocked_T_50 = io_write_bits_addr[3:0] == 4'h4;
+      automatic logic        _nextTorLocked_T_52 = io_write_bits_addr[3:0] == 4'h5;
+      automatic logic        _nextTorLocked_T_54 = io_write_bits_addr[3:0] == 4'h6;
+      automatic logic        _GEN_15 =
+        ~(io_write_bits_addr[3])
+        & ~(io_write_bits_addr[3:0] == 4'h7
+              ? reg_pmpcfg_0[63]
+              : _nextTorLocked_T_54
+                  ? reg_pmpcfg_0[55]
+                  : _nextTorLocked_T_52
+                      ? reg_pmpcfg_0[47]
+                      : _nextTorLocked_T_50
+                          ? reg_pmpcfg_0[39]
+                          : _nextTorLocked_T_48
+                              ? reg_pmpcfg_0[31]
+                              : _nextTorLocked_T_46
+                                  ? reg_pmpcfg_0[23]
+                                  : _nextTorLocked_T_44
+                                      ? reg_pmpcfg_0[15]
+                                      : (|(io_write_bits_addr[3:0])) | reg_pmpcfg_0[7])
+        & ~(_nextTorLocked_T_54
+              ? reg_pmpcfg_0[63] & reg_pmpcfg_0[60:59] == 2'h1
+              : _nextTorLocked_T_52
+                  ? reg_pmpcfg_0[55] & reg_pmpcfg_0[52:51] == 2'h1
+                  : _nextTorLocked_T_50
+                      ? reg_pmpcfg_0[47] & reg_pmpcfg_0[44:43] == 2'h1
+                      : _nextTorLocked_T_48
+                          ? reg_pmpcfg_0[39] & reg_pmpcfg_0[36:35] == 2'h1
+                          : _nextTorLocked_T_46
+                              ? reg_pmpcfg_0[31] & reg_pmpcfg_0[28:27] == 2'h1
+                              : _nextTorLocked_T_44
+                                  ? reg_pmpcfg_0[23] & reg_pmpcfg_0[20:19] == 2'h1
+                                  : ~(|(io_write_bits_addr[3:0])) & reg_pmpcfg_0[15]
+                                    & reg_pmpcfg_0[12:11] == 2'h1);
+      automatic logic [63:0] _reg_pmpaddr_T_3;
       automatic logic        _GEN_16;
       automatic logic        _GEN_17;
       automatic logic        _GEN_18;
@@ -521,54 +369,104 @@ module CSRFile(
       automatic logic        _GEN_20;
       automatic logic        _GEN_21;
       automatic logic        _GEN_22;
-      automatic logic        _GEN_23 = io_write_bits_addr == 12'h3A0;
-      automatic logic        _GEN_24 = io_write_bits_addr == 12'h3A1;
-      automatic logic        _GEN_25 = io_write_bits_addr == 12'h3A2;
-      automatic logic        _GEN_26 = io_write_bits_addr == 12'h3A3;
-      automatic logic        _GEN_27 = io_write_bits_addr == 12'h3B0;
-      automatic logic        _GEN_28 = io_write_bits_addr == 12'h3B1;
-      automatic logic        _GEN_29 = io_write_bits_addr == 12'h3B2;
-      automatic logic [63:0] _GEN_30;
+      automatic logic        _GEN_23;
+      automatic logic        _GEN_24;
+      automatic logic        _GEN_25;
+      automatic logic        _GEN_26;
+      automatic logic        _GEN_27;
+      automatic logic        _GEN_28;
+      automatic logic        _GEN_29;
+      automatic logic        _GEN_30;
+      automatic logic        _GEN_31;
+      automatic logic        _GEN_32;
+      automatic logic        _GEN_33;
+      automatic logic        _GEN_34;
+      automatic logic        _GEN_35;
+      automatic logic        _GEN_36;
+      automatic logic        _GEN_37;
+      automatic logic        _GEN_38;
+      automatic logic [63:0] trapPC64;
       automatic logic [63:0] trapValue;
-      _GEN_2 = io_write_bits_addr == 12'h100;
-      _GEN_3 = io_write_bits_addr == 12'h104;
-      _GEN_4 = io_write_bits_addr == 12'h105;
-      _GEN_5 = io_write_bits_addr == 12'h106;
-      _GEN_6 = io_write_bits_addr == 12'h140;
-      _GEN_7 = io_write_bits_addr == 12'h141;
-      _GEN_8 = io_write_bits_addr == 12'h142;
-      _GEN_9 = io_write_bits_addr == 12'h143;
-      _GEN_10 = io_write_bits_addr == 12'h144;
-      _GEN_11 = io_write_bits_addr == 12'h180;
-      _GEN_12 = io_write_bits_addr == 12'h300;
-      _GEN_13 = io_write_bits_addr == 12'h302;
-      _GEN_14 = io_write_bits_addr == 12'h303;
-      _GEN_15 = io_write_bits_addr == 12'h304;
-      _GEN_16 = io_write_bits_addr == 12'h305;
-      _GEN_17 = io_write_bits_addr == 12'h306;
-      _GEN_18 = io_write_bits_addr == 12'h340;
-      _GEN_19 = io_write_bits_addr == 12'h341;
-      _GEN_20 = io_write_bits_addr == 12'h342;
-      _GEN_21 = io_write_bits_addr == 12'h343;
-      _GEN_22 = io_write_bits_addr == 12'h344;
-      _GEN_30 = {24'h0, io_trap_bits_trapPC};
+      _GEN_3 =
+        io_write_valid & reg_privMode >= io_write_bits_addr[9:8] & ~io_trap_valid
+        & ~io_trapReturn;
+      _GEN_4 = io_write_bits_addr == 12'hB00;
+      _GEN_5 = io_write_bits_addr == 12'hB02;
+      _GEN_6 = io_write_bits_addr == 12'h320;
+      _mcountinhibitAfterWrite_T_3 =
+        io_write_bits_data & 64'hFFFFFFFD | reg_mcountinhibit & 64'hFFFFFFFF00000002;
+      _GEN_7 = ~_GEN_3 | _GEN_4 | _GEN_5 | ~_GEN_6;
+      mcountinhibitAfterWrite =
+        _GEN_7 ? reg_mcountinhibit[2:0] : _mcountinhibitAfterWrite_T_3[2:0];
+      _GEN_8 = io_write_bits_addr > 12'hB02 & io_write_bits_addr < 12'hB20;
+      _GEN_9 = io_write_bits_addr > 12'h322 & io_write_bits_addr < 12'h340;
+      maskedWrite = io_write_bits_data & 64'hFC7FFFFFFFFFFFFF;
+      _keepOp0_T_7 =
+        io_write_bits_data[44:40] == 5'h0 | io_write_bits_data[44:40] == 5'h1
+        | io_write_bits_data[44:40] == 5'h2 | io_write_bits_data[44:40] == 5'h4;
+      _keepOp1_T_7 =
+        io_write_bits_data[49:45] == 5'h0 | io_write_bits_data[49:45] == 5'h1
+        | io_write_bits_data[49:45] == 5'h2 | io_write_bits_data[49:45] == 5'h4;
+      _keepOp2_T_7 =
+        io_write_bits_data[54:50] == 5'h0 | io_write_bits_data[54:50] == 5'h1
+        | io_write_bits_data[54:50] == 5'h2 | io_write_bits_data[54:50] == 5'h4;
+      _nextAfterOp0_T_5 =
+        {io_write_bits_data[63:45] & 19'h7E3FF,
+         _GEN[_idx_T_1][44:40],
+         io_write_bits_data[39:0]};
+      nextAfterOp0 = _keepOp0_T_7 ? maskedWrite : _nextAfterOp0_T_5;
+      _nextAfterOp1_T_5 =
+        {nextAfterOp0[63:50], _GEN[_idx_T_1][49:45], nextAfterOp0[44:0]};
+      nextAfterOp1 = _keepOp1_T_7 ? nextAfterOp0 : _nextAfterOp1_T_5;
+      _nextAfterOp2_T_5 =
+        {nextAfterOp1[63:55], _GEN[_idx_T_1][54:50], nextAfterOp1[49:0]};
+      _GEN_10 = _GEN_4 | _GEN_5 | _GEN_6 | _GEN_8;
+      _GEN_11 = io_write_bits_addr > 12'h39F & io_write_bits_addr < 12'h3A4;
+      _GEN_13 = _GEN_4 | _GEN_5 | _GEN_6 | _GEN_8 | _GEN_9;
+      _GEN_14 = io_write_bits_addr > 12'h3AF & io_write_bits_addr < 12'h3C0;
+      _reg_pmpaddr_T_3 =
+        io_write_bits_data & 64'h3FFFFFFF | _GEN_1[io_write_bits_addr[3:0]]
+        & 64'hFFFFFFFFC0000000;
+      _GEN_16 = _GEN_4 | _GEN_5 | _GEN_6 | _GEN_8 | _GEN_9 | _GEN_11;
+      _GEN_17 = io_write_bits_addr == 12'h100;
+      _GEN_18 = io_write_bits_addr == 12'h104;
+      _GEN_19 = io_write_bits_addr == 12'h105;
+      _GEN_20 = io_write_bits_addr == 12'h106;
+      _GEN_21 = io_write_bits_addr == 12'h10A;
+      _GEN_22 = io_write_bits_addr == 12'h140;
+      _GEN_23 = io_write_bits_addr == 12'h141;
+      _GEN_24 = io_write_bits_addr == 12'h142;
+      _GEN_25 = io_write_bits_addr == 12'h143;
+      _GEN_26 = io_write_bits_addr == 12'h144;
+      _GEN_27 = io_write_bits_addr == 12'h180;
+      _GEN_28 = io_write_bits_addr == 12'h300;
+      _GEN_29 = io_write_bits_addr == 12'h302;
+      _GEN_30 = io_write_bits_addr == 12'h303;
+      _GEN_31 = io_write_bits_addr == 12'h304;
+      _GEN_32 = io_write_bits_addr == 12'h305;
+      _GEN_33 = io_write_bits_addr == 12'h306;
+      _GEN_34 = io_write_bits_addr == 12'h30A;
+      _GEN_35 = io_write_bits_addr == 12'h340;
+      _GEN_36 = io_write_bits_addr == 12'h341;
+      _GEN_37 = io_write_bits_addr == 12'h342;
+      _GEN_38 = io_write_bits_addr == 12'h343;
+      trapPC64 = {{24{io_trap_bits_trapPC[39]}}, io_trap_bits_trapPC};
       trapValue =
         io_trap_bits_interrupt
           ? 64'h0
           : io_trap_bits_cause == 64'hF | io_trap_bits_cause == 64'hD
               ? io_trap_bits_trapValue
               : io_trap_bits_cause == 64'hC
-                  ? _GEN_30
+                  ? trapPC64
                   : io_trap_bits_cause == 64'h7 | io_trap_bits_cause == 64'h6
                     | io_trap_bits_cause == 64'h5 | io_trap_bits_cause == 64'h4
                       ? io_trap_bits_trapValue
                       : io_trap_bits_cause == 64'h3
-                          ? _GEN_30
-                          : io_trap_bits_cause == 64'h2
-                              ? {32'h0, io_trap_bits_trapInst}
-                              : io_trap_bits_cause == 64'h1 | io_trap_bits_cause == 64'h0
-                                  ? _GEN_30
-                                  : 64'h0;
+                        | ~(io_trap_bits_cause == 64'h2
+                            | ~(io_trap_bits_cause == 64'h1
+                                | io_trap_bits_cause == 64'h0))
+                          ? trapPC64
+                          : 64'h0;
       if (io_trap_valid) begin
         if (trapDelegatedToS)
           reg_mstatus <=
@@ -592,17 +490,18 @@ module CSRFile(
           & 63'h7FFFFFFFFFF39EDD;
         automatic logic [63:0] _reg_mstatus_T_7;
         automatic logic [62:0] _reg_mstatus_T_11 =
-          {40'h0, io_write_bits_data[22:1] & 22'h3F3FD5, 1'h0} | reg_mstatus[62:0]
-          & 63'h7FFFFFFFFF818055;
+          {40'h0, io_write_bits_data[22:1] & 22'h3F3CD5, 1'h0} | reg_mstatus[62:0]
+          & 63'h7FFFFFFFFF818655;
         automatic logic [63:0] _reg_mstatus_T_15;
-        automatic logic        _GEN_31;
-        automatic logic        _GEN_32;
+        automatic logic        _GEN_39;
+        automatic logic        _GEN_40;
         _reg_mstatus_T_7 = {&(_reg_mstatus_T_3[14:13]), _reg_mstatus_T_3};
         _reg_mstatus_T_15 = {&(_reg_mstatus_T_11[14:13]), _reg_mstatus_T_11};
-        _GEN_31 =
-          _GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_7 | _GEN_8 | _GEN_9 | _GEN_10 | _GEN_11
-          | ~_GEN_12;
-        _GEN_32 = ~_GEN_0 | writePerfCounter;
+        _GEN_39 =
+          _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | _GEN_22 | _GEN_23 | _GEN_24 | _GEN_25
+          | _GEN_26 | _GEN_27 | ~_GEN_28;
+        _GEN_40 =
+          ~_GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_8 | _GEN_9 | _GEN_11 | _GEN_14;
         if (io_trapReturn) begin
           if (&io_trapReturnMode) begin
             reg_mstatus <=
@@ -618,602 +517,969 @@ module CSRFile(
                reg_mstatus[0]};
             reg_privMode <= {1'h0, reg_mstatus[8]};
           end
-          else if (_GEN_32) begin
+          else if (_GEN_40) begin
           end
-          else if (_GEN_2)
+          else if (_GEN_17)
             reg_mstatus <= _reg_mstatus_T_7;
-          else if (_GEN_31) begin
+          else if (_GEN_39) begin
           end
           else
             reg_mstatus <= _reg_mstatus_T_15;
         end
-        else if (_GEN_32) begin
+        else if (_GEN_40) begin
         end
-        else if (_GEN_2)
+        else if (_GEN_17)
           reg_mstatus <= _reg_mstatus_T_7;
-        else if (_GEN_31) begin
+        else if (_GEN_39) begin
         end
         else
           reg_mstatus <= _reg_mstatus_T_15;
       end
-      if (~_GEN_0 | writePerfCounter | _GEN_2 | _GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_7
-          | _GEN_8 | _GEN_9 | _GEN_10 | _GEN_11 | _GEN_12 | ~_GEN_13) begin
+      if (~_GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_8 | _GEN_9 | _GEN_11 | _GEN_14
+          | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | _GEN_22 | _GEN_23 | _GEN_24
+          | _GEN_25 | _GEN_26 | _GEN_27 | _GEN_28 | ~_GEN_29) begin
       end
       else
-        reg_medeleg <= io_write_bits_data & 64'hBBFF | reg_medeleg & 64'hFFFFFFFFFFFF4400;
-      if (~_GEN_0 | writePerfCounter | _GEN_2 | _GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_7
-          | _GEN_8 | _GEN_9 | _GEN_10 | _GEN_11 | _GEN_12 | _GEN_13 | ~_GEN_14) begin
+        reg_medeleg <=
+          io_write_bits_data & 64'hCB3FF | reg_medeleg & 64'hFFFFFFFFFFF34C00;
+      if (~_GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_8 | _GEN_9 | _GEN_11 | _GEN_14
+          | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | _GEN_22 | _GEN_23 | _GEN_24
+          | _GEN_25 | _GEN_26 | _GEN_27 | _GEN_28 | _GEN_29 | ~_GEN_30) begin
       end
       else
         reg_mideleg <= io_write_bits_data & 64'h222 | reg_mideleg & 64'hFFFFFFFFFFFFFDDD;
-      if (~_GEN_0 | writePerfCounter | _GEN_2) begin
+      if (~_GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_8 | _GEN_9 | _GEN_11 | _GEN_14
+          | _GEN_17) begin
       end
-      else if (_GEN_3)
+      else if (_GEN_18)
         reg_mie <= io_write_bits_data & sieMask | reg_mie & ~sieMask;
-      else if (_GEN_4 | _GEN_5 | _GEN_6 | _GEN_7 | _GEN_8 | _GEN_9 | _GEN_10 | _GEN_11
-               | _GEN_12 | _GEN_13 | _GEN_14 | ~_GEN_15) begin
+      else if (_GEN_19 | _GEN_20 | _GEN_21 | _GEN_22 | _GEN_23 | _GEN_24 | _GEN_25
+               | _GEN_26 | _GEN_27 | _GEN_28 | _GEN_29 | _GEN_30 | ~_GEN_31) begin
       end
       else
         reg_mie <= io_write_bits_data;
-      if (~_GEN_0 | writePerfCounter | _GEN_2 | _GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_7
-          | _GEN_8 | _GEN_9 | _GEN_10 | _GEN_11 | _GEN_12 | _GEN_13 | _GEN_14 | _GEN_15
-          | ~_GEN_16) begin
+      if (~_GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_8 | _GEN_9 | _GEN_11 | _GEN_14
+          | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | _GEN_22 | _GEN_23 | _GEN_24
+          | _GEN_25 | _GEN_26 | _GEN_27 | _GEN_28 | _GEN_29 | _GEN_30 | _GEN_31
+          | ~_GEN_32) begin
       end
       else
         reg_mtvec <= io_write_bits_data;
-      if (~_GEN_0 | writePerfCounter | _GEN_2 | _GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_7
-          | _GEN_8 | _GEN_9 | _GEN_10 | _GEN_11 | _GEN_12 | _GEN_13 | _GEN_14 | _GEN_15
-          | _GEN_16 | ~_GEN_17) begin
+      if (~_GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_8 | _GEN_9 | _GEN_11 | _GEN_14
+          | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | _GEN_22 | _GEN_23 | _GEN_24
+          | _GEN_25 | _GEN_26 | _GEN_27 | _GEN_28 | _GEN_29 | _GEN_30 | _GEN_31 | _GEN_32
+          | ~_GEN_33) begin
       end
       else
-        reg_mcounteren <= io_write_bits_data;
-      if (~_GEN_0 | writePerfCounter | _GEN_2 | _GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_7
-          | _GEN_8 | _GEN_9 | _GEN_10 | _GEN_11 | _GEN_12 | _GEN_13 | _GEN_14 | _GEN_15
-          | _GEN_16 | _GEN_17 | ~_GEN_18) begin
+        reg_mcounteren <=
+          io_write_bits_data & 64'hFFFFFFFF | reg_mcounteren & 64'hFFFFFFFF00000000;
+      if (~_GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_8 | _GEN_9 | _GEN_11 | _GEN_14
+          | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | _GEN_22 | _GEN_23 | _GEN_24
+          | _GEN_25 | _GEN_26 | _GEN_27 | _GEN_28 | _GEN_29 | _GEN_30 | _GEN_31 | _GEN_32
+          | _GEN_33 | ~_GEN_34) begin
+      end
+      else
+        reg_menvcfg <=
+          io_write_bits_data & 64'hF8000003000000FD | reg_menvcfg & 64'h7FFFFFCFFFFFF02;
+      if (_GEN_7) begin
+      end
+      else
+        reg_mcountinhibit <= _mcountinhibitAfterWrite_T_3;
+      if (~_GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_8 | _GEN_9 | _GEN_11 | _GEN_14
+          | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | _GEN_22 | _GEN_23 | _GEN_24
+          | _GEN_25 | _GEN_26 | _GEN_27 | _GEN_28 | _GEN_29 | _GEN_30 | _GEN_31 | _GEN_32
+          | _GEN_33 | _GEN_34 | ~_GEN_35) begin
       end
       else
         reg_mscratch <= io_write_bits_data;
       if (~io_trap_valid | trapDelegatedToS) begin
-        if (~_GEN_0 | writePerfCounter | _GEN_2 | _GEN_3 | _GEN_4 | _GEN_5 | _GEN_6
-            | _GEN_7 | _GEN_8 | _GEN_9 | _GEN_10 | _GEN_11 | _GEN_12 | _GEN_13 | _GEN_14
-            | _GEN_15 | _GEN_16 | _GEN_17 | _GEN_18 | ~_GEN_19) begin
+        if (~_GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_8 | _GEN_9 | _GEN_11 | _GEN_14
+            | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | _GEN_22 | _GEN_23
+            | _GEN_24 | _GEN_25 | _GEN_26 | _GEN_27 | _GEN_28 | _GEN_29 | _GEN_30
+            | _GEN_31 | _GEN_32 | _GEN_33 | _GEN_34 | _GEN_35 | ~_GEN_36) begin
         end
         else
           reg_mepc <= io_write_bits_data;
-        if (~_GEN_0 | writePerfCounter | _GEN_2 | _GEN_3 | _GEN_4 | _GEN_5 | _GEN_6
-            | _GEN_7 | _GEN_8 | _GEN_9 | _GEN_10 | _GEN_11 | _GEN_12 | _GEN_13 | _GEN_14
-            | _GEN_15 | _GEN_16 | _GEN_17 | _GEN_18 | _GEN_19 | ~_GEN_20) begin
+        if (~_GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_8 | _GEN_9 | _GEN_11 | _GEN_14
+            | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | _GEN_22 | _GEN_23
+            | _GEN_24 | _GEN_25 | _GEN_26 | _GEN_27 | _GEN_28 | _GEN_29 | _GEN_30
+            | _GEN_31 | _GEN_32 | _GEN_33 | _GEN_34 | _GEN_35 | _GEN_36 | ~_GEN_37) begin
         end
         else
           reg_mcause <= io_write_bits_data;
-        if (~_GEN_0 | writePerfCounter | _GEN_2 | _GEN_3 | _GEN_4 | _GEN_5 | _GEN_6
-            | _GEN_7 | _GEN_8 | _GEN_9 | _GEN_10 | _GEN_11 | _GEN_12 | _GEN_13 | _GEN_14
-            | _GEN_15 | _GEN_16 | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | ~_GEN_21) begin
+        if (~_GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_8 | _GEN_9 | _GEN_11 | _GEN_14
+            | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | _GEN_22 | _GEN_23
+            | _GEN_24 | _GEN_25 | _GEN_26 | _GEN_27 | _GEN_28 | _GEN_29 | _GEN_30
+            | _GEN_31 | _GEN_32 | _GEN_33 | _GEN_34 | _GEN_35 | _GEN_36 | _GEN_37
+            | ~_GEN_38) begin
         end
         else
           reg_mtval <= io_write_bits_data;
       end
       else begin
-        reg_mepc <= _GEN_30;
+        reg_mepc <= trapPC64;
         reg_mcause <= {io_trap_bits_interrupt, io_trap_bits_cause[62:0]};
         reg_mtval <= trapValue;
       end
-      if (~_GEN_0 | writePerfCounter | _GEN_2 | _GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_7
-          | _GEN_8 | _GEN_9) begin
+      if (~_GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_8 | _GEN_9 | _GEN_11 | _GEN_14
+          | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | _GEN_22 | _GEN_23 | _GEN_24
+          | _GEN_25) begin
       end
-      else if (_GEN_10)
+      else if (_GEN_26)
         reg_mip <= io_write_bits_data & sieMask | reg_mip & ~sieMask;
-      else if (_GEN_11 | _GEN_12 | _GEN_13 | _GEN_14 | _GEN_15 | _GEN_16 | _GEN_17
-               | _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | ~_GEN_22) begin
+      else if (_GEN_27 | _GEN_28 | _GEN_29 | _GEN_30 | _GEN_31 | _GEN_32 | _GEN_33
+               | _GEN_34 | _GEN_35 | _GEN_36 | _GEN_37 | _GEN_38
+               | io_write_bits_addr != 12'h344) begin
       end
       else
         reg_mip <= io_write_bits_data & 64'h77F | reg_mip & 64'hFFFFFFFFFFFFF880;
-      if (~_GEN_0 | writePerfCounter | _GEN_2 | _GEN_3 | ~_GEN_4) begin
+      if (~_GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_8 | _GEN_9 | _GEN_11 | _GEN_14
+          | _GEN_17 | _GEN_18 | ~_GEN_19) begin
       end
       else
         reg_stvec <= io_write_bits_data;
-      if (~_GEN_0 | writePerfCounter | _GEN_2 | _GEN_3 | _GEN_4 | ~_GEN_5) begin
+      if (~_GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_8 | _GEN_9 | _GEN_11 | _GEN_14
+          | _GEN_17 | _GEN_18 | _GEN_19 | ~_GEN_20) begin
       end
       else
-        reg_scounteren <= io_write_bits_data;
-      if (~_GEN_0 | writePerfCounter | _GEN_2 | _GEN_3 | _GEN_4 | _GEN_5 | ~_GEN_6) begin
+        reg_scounteren <=
+          io_write_bits_data & 64'hFFFFFFFF | reg_scounteren & 64'hFFFFFFFF00000000;
+      if (~_GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_8 | _GEN_9 | _GEN_11 | _GEN_14
+          | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | ~_GEN_21) begin
+      end
+      else
+        reg_senvcfg <=
+          io_write_bits_data & 64'h3000000FD | reg_senvcfg & 64'hFFFFFFFCFFFFFF02;
+      if (~_GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_8 | _GEN_9 | _GEN_11 | _GEN_14
+          | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | ~_GEN_22) begin
       end
       else
         reg_sscratch <= io_write_bits_data;
       if (io_trap_valid & trapDelegatedToS) begin
-        reg_sepc <= _GEN_30;
+        reg_sepc <= trapPC64;
         reg_scause <= {io_trap_bits_interrupt, io_trap_bits_cause[62:0]};
         reg_stval <= trapValue;
       end
       else begin
-        if (~_GEN_0 | writePerfCounter | _GEN_2 | _GEN_3 | _GEN_4 | _GEN_5 | _GEN_6
-            | ~_GEN_7) begin
+        if (~_GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_8 | _GEN_9 | _GEN_11 | _GEN_14
+            | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | _GEN_22 | ~_GEN_23) begin
         end
         else
           reg_sepc <= io_write_bits_data;
-        if (~_GEN_0 | writePerfCounter | _GEN_2 | _GEN_3 | _GEN_4 | _GEN_5 | _GEN_6
-            | _GEN_7 | ~_GEN_8) begin
+        if (~_GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_8 | _GEN_9 | _GEN_11 | _GEN_14
+            | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | _GEN_22 | _GEN_23
+            | ~_GEN_24) begin
         end
         else
           reg_scause <= io_write_bits_data;
-        if (~_GEN_0 | writePerfCounter | _GEN_2 | _GEN_3 | _GEN_4 | _GEN_5 | _GEN_6
-            | _GEN_7 | _GEN_8 | ~_GEN_9) begin
+        if (~_GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_8 | _GEN_9 | _GEN_11 | _GEN_14
+            | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | _GEN_22 | _GEN_23
+            | _GEN_24 | ~_GEN_25) begin
         end
         else
           reg_stval <= io_write_bits_data;
       end
-      if (~_GEN_0 | writePerfCounter | _GEN_2 | _GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_7
-          | _GEN_8 | _GEN_9 | _GEN_10
-          | ~(_GEN_11
+      if (~_GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_8 | _GEN_9 | _GEN_11 | _GEN_14
+          | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | _GEN_22 | _GEN_23 | _GEN_24
+          | _GEN_25 | _GEN_26
+          | ~(_GEN_27
               & (io_write_bits_data[63:60] == 4'h0
                  | io_write_bits_data[63:60] == 4'h8))) begin
       end
       else
         reg_satp <= io_write_bits_data;
-      if (~_GEN_0 | writePerfCounter | _GEN_2 | _GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_7
-          | _GEN_8 | _GEN_9 | _GEN_10 | _GEN_11 | _GEN_12 | _GEN_13 | _GEN_14 | _GEN_15
-          | _GEN_16 | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | _GEN_22
-          | ~_GEN_23) begin
+      if (~_GEN_3 | _GEN_13 | ~(_GEN_11 & _GEN_12)) begin
+      end
+      else begin
+        automatic logic [63:0] _nextCfg_T_5;
+        automatic logic [63:0] _nextCfg_T_6;
+        automatic logic [63:0] _nextCfg_T_12;
+        automatic logic [63:0] _nextCfg_T_13;
+        automatic logic [63:0] _nextCfg_T_19;
+        automatic logic [63:0] _nextCfg_T_20;
+        automatic logic [63:0] _nextCfg_T_26;
+        automatic logic [63:0] _nextCfg_T_27;
+        automatic logic [63:0] _nextCfg_T_33;
+        automatic logic [63:0] _nextCfg_T_34;
+        automatic logic [63:0] _nextCfg_T_40;
+        automatic logic [63:0] _nextCfg_T_41;
+        automatic logic [63:0] _nextCfg_T_47;
+        _nextCfg_T_5 =
+          {reg_pmpcfg_0[63:8],
+           io_write_bits_data[7],
+           2'h0,
+           io_write_bits_data[4:2],
+           io_write_bits_data[1] & io_write_bits_data[0],
+           io_write_bits_data[0]};
+        _nextCfg_T_6 = reg_pmpcfg_0[7] ? reg_pmpcfg_0 : _nextCfg_T_5;
+        _nextCfg_T_12 =
+          {_nextCfg_T_6[63:16],
+           io_write_bits_data[15],
+           2'h0,
+           io_write_bits_data[12:10],
+           io_write_bits_data[9] & io_write_bits_data[8],
+           io_write_bits_data[8],
+           _nextCfg_T_6[7:0]};
+        _nextCfg_T_13 = reg_pmpcfg_0[15] ? _nextCfg_T_6 : _nextCfg_T_12;
+        _nextCfg_T_19 =
+          {_nextCfg_T_13[63:24],
+           io_write_bits_data[23],
+           2'h0,
+           io_write_bits_data[20:18],
+           io_write_bits_data[17] & io_write_bits_data[16],
+           io_write_bits_data[16],
+           _nextCfg_T_13[15:0]};
+        _nextCfg_T_20 = reg_pmpcfg_0[23] ? _nextCfg_T_13 : _nextCfg_T_19;
+        _nextCfg_T_26 =
+          {_nextCfg_T_20[63:32],
+           io_write_bits_data[31],
+           2'h0,
+           io_write_bits_data[28:26],
+           io_write_bits_data[25] & io_write_bits_data[24],
+           io_write_bits_data[24],
+           _nextCfg_T_20[23:0]};
+        _nextCfg_T_27 = reg_pmpcfg_0[31] ? _nextCfg_T_20 : _nextCfg_T_26;
+        _nextCfg_T_33 =
+          {_nextCfg_T_27[63:40],
+           io_write_bits_data[39],
+           2'h0,
+           io_write_bits_data[36:34],
+           io_write_bits_data[33] & io_write_bits_data[32],
+           io_write_bits_data[32],
+           _nextCfg_T_27[31:0]};
+        _nextCfg_T_34 = reg_pmpcfg_0[39] ? _nextCfg_T_27 : _nextCfg_T_33;
+        _nextCfg_T_40 =
+          {_nextCfg_T_34[63:48],
+           io_write_bits_data[47],
+           2'h0,
+           io_write_bits_data[44:42],
+           io_write_bits_data[41] & io_write_bits_data[40],
+           io_write_bits_data[40],
+           _nextCfg_T_34[39:0]};
+        _nextCfg_T_41 = reg_pmpcfg_0[47] ? _nextCfg_T_34 : _nextCfg_T_40;
+        _nextCfg_T_47 =
+          {_nextCfg_T_41[63:56],
+           io_write_bits_data[55],
+           2'h0,
+           io_write_bits_data[52:50],
+           io_write_bits_data[49] & io_write_bits_data[48],
+           io_write_bits_data[48],
+           _nextCfg_T_41[47:0]};
+        if (reg_pmpcfg_0[63]) begin
+          if (reg_pmpcfg_0[55]) begin
+            if (reg_pmpcfg_0[47]) begin
+              if (reg_pmpcfg_0[39]) begin
+                if (reg_pmpcfg_0[31]) begin
+                  if (reg_pmpcfg_0[23]) begin
+                    if (reg_pmpcfg_0[15]) begin
+                      if (reg_pmpcfg_0[7]) begin
+                      end
+                      else
+                        reg_pmpcfg_0 <= _nextCfg_T_5;
+                    end
+                    else
+                      reg_pmpcfg_0 <= _nextCfg_T_12;
+                  end
+                  else
+                    reg_pmpcfg_0 <= _nextCfg_T_19;
+                end
+                else
+                  reg_pmpcfg_0 <= _nextCfg_T_26;
+              end
+              else
+                reg_pmpcfg_0 <= _nextCfg_T_33;
+            end
+            else
+              reg_pmpcfg_0 <= _nextCfg_T_40;
+          end
+          else
+            reg_pmpcfg_0 <= _nextCfg_T_47;
+        end
+        else
+          reg_pmpcfg_0 <=
+            (reg_pmpcfg_0[55] ? _nextCfg_T_41 : _nextCfg_T_47) & 64'hFFFFFFFFFFFFFF
+            | {io_write_bits_data[63],
+               2'h0,
+               io_write_bits_data[60:58],
+               io_write_bits_data[57] & io_write_bits_data[56],
+               io_write_bits_data[56],
+               56'h0};
+      end
+      if (~_GEN_3 | _GEN_13 | ~_GEN_11 | _GEN_12 | io_write_bits_addr[1:0] != 2'h1) begin
       end
       else
-        reg_pmpcfg0 <= io_write_bits_data;
-      if (~_GEN_0 | writePerfCounter | _GEN_2 | _GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_7
-          | _GEN_8 | _GEN_9 | _GEN_10 | _GEN_11 | _GEN_12 | _GEN_13 | _GEN_14 | _GEN_15
-          | _GEN_16 | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | _GEN_22 | _GEN_23
-          | ~_GEN_24) begin
+        reg_pmpcfg_1 <= io_write_bits_data;
+      if (~_GEN_3 | _GEN_13 | ~_GEN_11 | _GEN_12 | io_write_bits_addr[1:0] != 2'h2) begin
       end
       else
-        reg_pmpcfg1 <= io_write_bits_data;
-      if (~_GEN_0 | writePerfCounter | _GEN_2 | _GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_7
-          | _GEN_8 | _GEN_9 | _GEN_10 | _GEN_11 | _GEN_12 | _GEN_13 | _GEN_14 | _GEN_15
-          | _GEN_16 | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | _GEN_22 | _GEN_23
-          | _GEN_24 | ~_GEN_25) begin
+        reg_pmpcfg_2 <= io_write_bits_data;
+      if (~_GEN_3 | _GEN_13 | ~_GEN_11 | _GEN_12 | io_write_bits_addr[1:0] != 2'h3) begin
       end
       else
-        reg_pmpcfg2 <= io_write_bits_data;
-      if (~_GEN_0 | writePerfCounter | _GEN_2 | _GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_7
-          | _GEN_8 | _GEN_9 | _GEN_10 | _GEN_11 | _GEN_12 | _GEN_13 | _GEN_14 | _GEN_15
-          | _GEN_16 | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | _GEN_22 | _GEN_23
-          | _GEN_24 | _GEN_25 | ~_GEN_26) begin
+        reg_pmpcfg_3 <= io_write_bits_data;
+      if (~_GEN_3 | _GEN_16 | ~(_GEN_14 & _GEN_15 & ~(|(io_write_bits_addr[3:0])))) begin
       end
       else
-        reg_pmpcfg3 <= io_write_bits_data;
-      if (~_GEN_0 | writePerfCounter | _GEN_2 | _GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_7
-          | _GEN_8 | _GEN_9 | _GEN_10 | _GEN_11 | _GEN_12 | _GEN_13 | _GEN_14 | _GEN_15
-          | _GEN_16 | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | _GEN_22 | _GEN_23
-          | _GEN_24 | _GEN_25 | _GEN_26 | ~_GEN_27) begin
+        reg_pmpaddr_0 <= _reg_pmpaddr_T_3;
+      if (~_GEN_3 | _GEN_16
+          | ~(_GEN_14 & _GEN_15 & io_write_bits_addr[3:0] == 4'h1)) begin
       end
       else
-        reg_pmpaddr0 <=
-          io_write_bits_data & 64'h3FFFFFFF | reg_pmpaddr0 & 64'hFFFFFFFFC0000000;
-      if (~_GEN_0 | writePerfCounter | _GEN_2 | _GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_7
-          | _GEN_8 | _GEN_9 | _GEN_10 | _GEN_11 | _GEN_12 | _GEN_13 | _GEN_14 | _GEN_15
-          | _GEN_16 | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | _GEN_22 | _GEN_23
-          | _GEN_24 | _GEN_25 | _GEN_26 | _GEN_27 | ~_GEN_28) begin
+        reg_pmpaddr_1 <= _reg_pmpaddr_T_3;
+      if (~_GEN_3 | _GEN_16
+          | ~(_GEN_14 & _GEN_15 & io_write_bits_addr[3:0] == 4'h2)) begin
       end
       else
-        reg_pmpaddr1 <=
-          io_write_bits_data & 64'h3FFFFFFF | reg_pmpaddr1 & 64'hFFFFFFFFC0000000;
-      if (~_GEN_0 | writePerfCounter | _GEN_2 | _GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_7
-          | _GEN_8 | _GEN_9 | _GEN_10 | _GEN_11 | _GEN_12 | _GEN_13 | _GEN_14 | _GEN_15
-          | _GEN_16 | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | _GEN_22 | _GEN_23
-          | _GEN_24 | _GEN_25 | _GEN_26 | _GEN_27 | _GEN_28 | ~_GEN_29) begin
+        reg_pmpaddr_2 <= _reg_pmpaddr_T_3;
+      if (~_GEN_3 | _GEN_16
+          | ~(_GEN_14 & _GEN_15 & io_write_bits_addr[3:0] == 4'h3)) begin
       end
       else
-        reg_pmpaddr2 <=
-          io_write_bits_data & 64'h3FFFFFFF | reg_pmpaddr2 & 64'hFFFFFFFFC0000000;
-      if (~_GEN_0 | writePerfCounter | _GEN_2 | _GEN_3 | _GEN_4 | _GEN_5 | _GEN_6 | _GEN_7
-          | _GEN_8 | _GEN_9 | _GEN_10 | _GEN_11 | _GEN_12 | _GEN_13 | _GEN_14 | _GEN_15
-          | _GEN_16 | _GEN_17 | _GEN_18 | _GEN_19 | _GEN_20 | _GEN_21 | _GEN_22 | _GEN_23
-          | _GEN_24 | _GEN_25 | _GEN_26 | _GEN_27 | _GEN_28 | _GEN_29
-          | io_write_bits_addr != 12'h3B3) begin
+        reg_pmpaddr_3 <= _reg_pmpaddr_T_3;
+      if (~_GEN_3 | _GEN_16
+          | ~(_GEN_14 & _GEN_15 & io_write_bits_addr[3:0] == 4'h4)) begin
       end
       else
-        reg_pmpaddr3 <=
-          io_write_bits_data & 64'h3FFFFFFF | reg_pmpaddr3 & 64'hFFFFFFFFC0000000;
-      perfCounters_0 <=
-        (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h0
-           ? io_write_bits_data
-           : perfCounters_0) + 64'h1;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h1)
-        perfCounters_1 <= io_write_bits_data;
-      perfCounters_2 <=
-        (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h2
-           ? io_write_bits_data
-           : perfCounters_2) + {62'h0, io_commitCount};
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h3)
-        perfCounters_3 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h4)
-        perfCounters_4 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h5)
-        perfCounters_5 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h6)
-        perfCounters_6 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h7)
-        perfCounters_7 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h8)
-        perfCounters_8 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h9)
-        perfCounters_9 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'hA)
-        perfCounters_10 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'hB)
-        perfCounters_11 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'hC)
-        perfCounters_12 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'hD)
-        perfCounters_13 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'hE)
-        perfCounters_14 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'hF)
-        perfCounters_15 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h10)
-        perfCounters_16 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h11)
-        perfCounters_17 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h12)
-        perfCounters_18 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h13)
-        perfCounters_19 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h14)
-        perfCounters_20 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h15)
-        perfCounters_21 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h16)
-        perfCounters_22 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h17)
-        perfCounters_23 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h18)
-        perfCounters_24 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h19)
-        perfCounters_25 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h1A)
-        perfCounters_26 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h1B)
-        perfCounters_27 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h1C)
-        perfCounters_28 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h1D)
-        perfCounters_29 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h1E)
-        perfCounters_30 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h1F)
-        perfCounters_31 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h20)
-        perfCounters_32 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h21)
-        perfCounters_33 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h22)
-        perfCounters_34 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h23)
-        perfCounters_35 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h24)
-        perfCounters_36 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h25)
-        perfCounters_37 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h26)
-        perfCounters_38 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h27)
-        perfCounters_39 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h28)
-        perfCounters_40 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h29)
-        perfCounters_41 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h2A)
-        perfCounters_42 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h2B)
-        perfCounters_43 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h2C)
-        perfCounters_44 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h2D)
-        perfCounters_45 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h2E)
-        perfCounters_46 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h2F)
-        perfCounters_47 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h30)
-        perfCounters_48 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h31)
-        perfCounters_49 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h32)
-        perfCounters_50 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h33)
-        perfCounters_51 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h34)
-        perfCounters_52 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h35)
-        perfCounters_53 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h36)
-        perfCounters_54 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h37)
-        perfCounters_55 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h38)
-        perfCounters_56 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h39)
-        perfCounters_57 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h3A)
-        perfCounters_58 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h3B)
-        perfCounters_59 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h3C)
-        perfCounters_60 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h3D)
-        perfCounters_61 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h3E)
-        perfCounters_62 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h3F)
-        perfCounters_63 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h40)
-        perfCounters_64 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h41)
-        perfCounters_65 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h42)
-        perfCounters_66 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h43)
-        perfCounters_67 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h44)
-        perfCounters_68 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h45)
-        perfCounters_69 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h46)
-        perfCounters_70 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h47)
-        perfCounters_71 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h48)
-        perfCounters_72 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h49)
-        perfCounters_73 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h4A)
-        perfCounters_74 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h4B)
-        perfCounters_75 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h4C)
-        perfCounters_76 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h4D)
-        perfCounters_77 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h4E)
-        perfCounters_78 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h4F)
-        perfCounters_79 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h50)
-        perfCounters_80 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h51)
-        perfCounters_81 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h52)
-        perfCounters_82 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h53)
-        perfCounters_83 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h54)
-        perfCounters_84 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h55)
-        perfCounters_85 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h56)
-        perfCounters_86 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h57)
-        perfCounters_87 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h58)
-        perfCounters_88 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h59)
-        perfCounters_89 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h5A)
-        perfCounters_90 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h5B)
-        perfCounters_91 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h5C)
-        perfCounters_92 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h5D)
-        perfCounters_93 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h5E)
-        perfCounters_94 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h5F)
-        perfCounters_95 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h60)
-        perfCounters_96 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h61)
-        perfCounters_97 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h62)
-        perfCounters_98 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h63)
-        perfCounters_99 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h64)
-        perfCounters_100 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h65)
-        perfCounters_101 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h66)
-        perfCounters_102 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h67)
-        perfCounters_103 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h68)
-        perfCounters_104 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h69)
-        perfCounters_105 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h6A)
-        perfCounters_106 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h6B)
-        perfCounters_107 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h6C)
-        perfCounters_108 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h6D)
-        perfCounters_109 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h6E)
-        perfCounters_110 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h6F)
-        perfCounters_111 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h70)
-        perfCounters_112 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h71)
-        perfCounters_113 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h72)
-        perfCounters_114 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h73)
-        perfCounters_115 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h74)
-        perfCounters_116 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h75)
-        perfCounters_117 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h76)
-        perfCounters_118 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h77)
-        perfCounters_119 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h78)
-        perfCounters_120 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h79)
-        perfCounters_121 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h7A)
-        perfCounters_122 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h7B)
-        perfCounters_123 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h7C)
-        perfCounters_124 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h7D)
-        perfCounters_125 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & io_write_bits_addr[6:0] == 7'h7E)
-        perfCounters_126 <= io_write_bits_data;
-      if (_GEN_0 & writePerfCounter & (&(io_write_bits_addr[6:0])))
-        perfCounters_127 <= io_write_bits_data;
+        reg_pmpaddr_4 <= _reg_pmpaddr_T_3;
+      if (~_GEN_3 | _GEN_16
+          | ~(_GEN_14 & _GEN_15 & io_write_bits_addr[3:0] == 4'h5)) begin
+      end
+      else
+        reg_pmpaddr_5 <= _reg_pmpaddr_T_3;
+      if (~_GEN_3 | _GEN_16
+          | ~(_GEN_14 & _GEN_15 & io_write_bits_addr[3:0] == 4'h6)) begin
+      end
+      else
+        reg_pmpaddr_6 <= _reg_pmpaddr_T_3;
+      if (~_GEN_3 | _GEN_16
+          | ~(_GEN_14 & _GEN_15 & io_write_bits_addr[3:0] == 4'h7)) begin
+      end
+      else
+        reg_pmpaddr_7 <= _reg_pmpaddr_T_3;
+      if (~_GEN_3 | _GEN_16
+          | ~(_GEN_14 & _GEN_15 & io_write_bits_addr[3:0] == 4'h8)) begin
+      end
+      else
+        reg_pmpaddr_8 <= _reg_pmpaddr_T_3;
+      if (~_GEN_3 | _GEN_16
+          | ~(_GEN_14 & _GEN_15 & io_write_bits_addr[3:0] == 4'h9)) begin
+      end
+      else
+        reg_pmpaddr_9 <= _reg_pmpaddr_T_3;
+      if (~_GEN_3 | _GEN_16
+          | ~(_GEN_14 & _GEN_15 & io_write_bits_addr[3:0] == 4'hA)) begin
+      end
+      else
+        reg_pmpaddr_10 <= _reg_pmpaddr_T_3;
+      if (~_GEN_3 | _GEN_16
+          | ~(_GEN_14 & _GEN_15 & io_write_bits_addr[3:0] == 4'hB)) begin
+      end
+      else
+        reg_pmpaddr_11 <= _reg_pmpaddr_T_3;
+      if (~_GEN_3 | _GEN_16
+          | ~(_GEN_14 & _GEN_15 & io_write_bits_addr[3:0] == 4'hC)) begin
+      end
+      else
+        reg_pmpaddr_12 <= _reg_pmpaddr_T_3;
+      if (~_GEN_3 | _GEN_16
+          | ~(_GEN_14 & _GEN_15 & io_write_bits_addr[3:0] == 4'hD)) begin
+      end
+      else
+        reg_pmpaddr_13 <= _reg_pmpaddr_T_3;
+      if (~_GEN_3 | _GEN_16
+          | ~(_GEN_14 & _GEN_15 & io_write_bits_addr[3:0] == 4'hE)) begin
+      end
+      else
+        reg_pmpaddr_14 <= _reg_pmpaddr_T_3;
+      if (~_GEN_3 | _GEN_16 | ~(_GEN_14 & _GEN_15 & (&(io_write_bits_addr[3:0])))) begin
+      end
+      else
+        reg_pmpaddr_15 <= _reg_pmpaddr_T_3;
+      reg_mcycle <=
+        (_GEN_3 & _GEN_4 ? io_write_bits_data : reg_mcycle)
+        + {63'h0, ~(mcountinhibitAfterWrite[0])};
+      reg_time <= reg_time + 64'h1;
+      reg_minstret <=
+        (~_GEN_3 | _GEN_4 | ~_GEN_5 ? reg_minstret : io_write_bits_data)
+        + {62'h0, mcountinhibitAfterWrite[2] ? 2'h0 : io_commitCount};
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'h0)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_0 <= maskedWrite;
+          else
+            reg_mhpmevent_0 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_0 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_0 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'h1)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_1 <= maskedWrite;
+          else
+            reg_mhpmevent_1 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_1 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_1 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'h2)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_2 <= maskedWrite;
+          else
+            reg_mhpmevent_2 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_2 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_2 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'h3)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_3 <= maskedWrite;
+          else
+            reg_mhpmevent_3 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_3 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_3 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'h4)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_4 <= maskedWrite;
+          else
+            reg_mhpmevent_4 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_4 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_4 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'h5)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_5 <= maskedWrite;
+          else
+            reg_mhpmevent_5 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_5 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_5 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'h6)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_6 <= maskedWrite;
+          else
+            reg_mhpmevent_6 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_6 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_6 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'h7)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_7 <= maskedWrite;
+          else
+            reg_mhpmevent_7 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_7 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_7 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'h8)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_8 <= maskedWrite;
+          else
+            reg_mhpmevent_8 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_8 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_8 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'h9)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_9 <= maskedWrite;
+          else
+            reg_mhpmevent_9 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_9 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_9 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'hA)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_10 <= maskedWrite;
+          else
+            reg_mhpmevent_10 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_10 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_10 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'hB)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_11 <= maskedWrite;
+          else
+            reg_mhpmevent_11 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_11 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_11 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'hC)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_12 <= maskedWrite;
+          else
+            reg_mhpmevent_12 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_12 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_12 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'hD)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_13 <= maskedWrite;
+          else
+            reg_mhpmevent_13 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_13 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_13 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'hE)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_14 <= maskedWrite;
+          else
+            reg_mhpmevent_14 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_14 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_14 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'hF)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_15 <= maskedWrite;
+          else
+            reg_mhpmevent_15 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_15 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_15 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'h10)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_16 <= maskedWrite;
+          else
+            reg_mhpmevent_16 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_16 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_16 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'h11)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_17 <= maskedWrite;
+          else
+            reg_mhpmevent_17 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_17 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_17 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'h12)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_18 <= maskedWrite;
+          else
+            reg_mhpmevent_18 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_18 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_18 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'h13)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_19 <= maskedWrite;
+          else
+            reg_mhpmevent_19 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_19 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_19 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'h14)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_20 <= maskedWrite;
+          else
+            reg_mhpmevent_20 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_20 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_20 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'h15)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_21 <= maskedWrite;
+          else
+            reg_mhpmevent_21 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_21 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_21 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'h16)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_22 <= maskedWrite;
+          else
+            reg_mhpmevent_22 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_22 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_22 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'h17)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_23 <= maskedWrite;
+          else
+            reg_mhpmevent_23 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_23 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_23 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'h18)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_24 <= maskedWrite;
+          else
+            reg_mhpmevent_24 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_24 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_24 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'h19)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_25 <= maskedWrite;
+          else
+            reg_mhpmevent_25 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_25 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_25 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'h1A)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_26 <= maskedWrite;
+          else
+            reg_mhpmevent_26 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_26 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_26 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'h1B)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_27 <= maskedWrite;
+          else
+            reg_mhpmevent_27 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_27 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_27 <= _nextAfterOp2_T_5;
+      if (~_GEN_3 | _GEN_10 | ~(_GEN_9 & _idx_T_1 == 5'h1C)) begin
+      end
+      else if (_keepOp2_T_7) begin
+        if (_keepOp1_T_7) begin
+          if (_keepOp0_T_7)
+            reg_mhpmevent_28 <= maskedWrite;
+          else
+            reg_mhpmevent_28 <= _nextAfterOp0_T_5;
+        end
+        else
+          reg_mhpmevent_28 <= _nextAfterOp1_T_5;
+      end
+      else
+        reg_mhpmevent_28 <= _nextAfterOp2_T_5;
     end
   end // always @(posedge)
   assign io_read_0_data =
-    io_read_0_addr > 12'hAFF & io_read_0_addr < 12'hB80
-      ? _GEN[io_read_0_addr[6:0]]
-      : io_read_0_addr == 12'h100
-          ? reg_mstatus & 64'h80000003000DE122
-          : io_read_0_addr == 12'h104
-              ? reg_mie & sieMask
-              : io_read_0_addr == 12'h105
-                  ? reg_stvec
-                  : io_read_0_addr == 12'h106
-                      ? reg_scounteren
-                      : io_read_0_addr == 12'h140
-                          ? reg_sscratch
-                          : io_read_0_addr == 12'h141
-                              ? reg_sepc
-                              : io_read_0_addr == 12'h142
-                                  ? reg_scause
-                                  : io_read_0_addr == 12'h143
-                                      ? reg_stval
-                                      : io_read_0_addr == 12'h144
-                                          ? reg_mip & sieMask
-                                          : io_read_0_addr == 12'h180
-                                              ? reg_satp
-                                              : io_read_0_addr == 12'hF11
-                                                | io_read_0_addr == 12'hF12
-                                                | io_read_0_addr == 12'hF13
-                                                | io_read_0_addr == 12'hF14
-                                                  ? 64'h0
-                                                  : io_read_0_addr == 12'h300
-                                                      ? reg_mstatus
-                                                      : io_read_0_addr == 12'h301
-                                                          ? 64'h8000000000141105
-                                                          : io_read_0_addr == 12'h302
-                                                              ? reg_medeleg
-                                                              : io_read_0_addr == 12'h303
-                                                                  ? reg_mideleg
-                                                                  : io_read_0_addr == 12'h304
-                                                                      ? reg_mie
-                                                                      : io_read_0_addr == 12'h305
-                                                                          ? reg_mtvec
-                                                                          : io_read_0_addr == 12'h306
-                                                                              ? reg_mcounteren
-                                                                              : io_read_0_addr == 12'h340
-                                                                                  ? reg_mscratch
-                                                                                  : io_read_0_addr == 12'h341
-                                                                                      ? reg_mepc
-                                                                                      : io_read_0_addr == 12'h342
-                                                                                          ? reg_mcause
-                                                                                          : io_read_0_addr == 12'h343
-                                                                                              ? reg_mtval
-                                                                                              : io_read_0_addr == 12'h344
-                                                                                                  ? reg_mip
-                                                                                                  : io_read_0_addr == 12'h3A0
-                                                                                                      ? reg_pmpcfg0
-                                                                                                      : io_read_0_addr == 12'h3A1
-                                                                                                          ? reg_pmpcfg1
-                                                                                                          : io_read_0_addr == 12'h3A2
-                                                                                                              ? reg_pmpcfg2
-                                                                                                              : io_read_0_addr == 12'h3A3
-                                                                                                                  ? reg_pmpcfg3
-                                                                                                                  : io_read_0_addr == 12'h3B0
-                                                                                                                      ? reg_pmpaddr0
-                                                                                                                      : io_read_0_addr == 12'h3B1
-                                                                                                                          ? reg_pmpaddr1
-                                                                                                                          : io_read_0_addr == 12'h3B2
-                                                                                                                              ? reg_pmpaddr2
-                                                                                                                              : io_read_0_addr == 12'h3B3
-                                                                                                                                  ? reg_pmpaddr3
-                                                                                                                                  : 64'h0;
+    io_read_0_addr == 12'hB00 | io_read_0_addr == 12'hC00
+      ? reg_mcycle
+      : io_read_0_addr == 12'hC01
+          ? reg_time
+          : io_read_0_addr == 12'hB02 | io_read_0_addr == 12'hC02
+              ? reg_minstret
+              : io_read_0_addr > 12'hB02 & io_read_0_addr < 12'hB20
+                | io_read_0_addr > 12'hC02 & io_read_0_addr < 12'hC20
+                  ? 64'h0
+                  : io_read_0_addr > 12'h322 & io_read_0_addr < 12'h340
+                      ? _GEN[io_read_0_addr[4:0] - 5'h3]
+                      : io_read_0_addr > 12'h39F & io_read_0_addr < 12'h3A4
+                          ? _GEN_0[io_read_0_addr[1:0]]
+                          : io_read_0_addr > 12'h3AF & io_read_0_addr < 12'h3C0
+                              ? (io_read_0_addr[3] ? 64'h0 : _GEN_1[io_read_0_addr[3:0]])
+                              : io_read_0_addr == 12'h100
+                                  ? reg_mstatus & 64'h80000003000DE122
+                                  : io_read_0_addr == 12'h104
+                                      ? reg_mie & sieMask
+                                      : io_read_0_addr == 12'h105
+                                          ? reg_stvec
+                                          : io_read_0_addr == 12'h106
+                                              ? reg_scounteren
+                                              : io_read_0_addr == 12'h10A
+                                                  ? reg_senvcfg
+                                                  : io_read_0_addr == 12'h140
+                                                      ? reg_sscratch
+                                                      : io_read_0_addr == 12'h141
+                                                          ? reg_sepc
+                                                          : io_read_0_addr == 12'h142
+                                                              ? reg_scause
+                                                              : io_read_0_addr == 12'h143
+                                                                  ? reg_stval
+                                                                  : io_read_0_addr == 12'h144
+                                                                      ? mipValue & sieMask
+                                                                      : io_read_0_addr == 12'h180
+                                                                          ? reg_satp
+                                                                          : io_read_0_addr == 12'hF11
+                                                                            | io_read_0_addr == 12'hF12
+                                                                            | io_read_0_addr == 12'hF13
+                                                                              ? 64'h0
+                                                                              : io_read_0_addr == 12'hF14
+                                                                                  ? io_hartId
+                                                                                  : io_read_0_addr == 12'h300
+                                                                                      ? reg_mstatus
+                                                                                      : io_read_0_addr == 12'h301
+                                                                                          ? 64'h8000000000141105
+                                                                                          : io_read_0_addr == 12'h302
+                                                                                              ? reg_medeleg
+                                                                                              : io_read_0_addr == 12'h303
+                                                                                                  ? reg_mideleg
+                                                                                                  : io_read_0_addr == 12'h304
+                                                                                                      ? reg_mie
+                                                                                                      : io_read_0_addr == 12'h305
+                                                                                                          ? reg_mtvec
+                                                                                                          : io_read_0_addr == 12'h306
+                                                                                                              ? reg_mcounteren
+                                                                                                              : io_read_0_addr == 12'h30A
+                                                                                                                  ? reg_menvcfg
+                                                                                                                  : io_read_0_addr == 12'h320
+                                                                                                                      ? reg_mcountinhibit
+                                                                                                                      : io_read_0_addr == 12'h340
+                                                                                                                          ? reg_mscratch
+                                                                                                                          : io_read_0_addr == 12'h341
+                                                                                                                              ? reg_mepc
+                                                                                                                              : io_read_0_addr == 12'h342
+                                                                                                                                  ? reg_mcause
+                                                                                                                                  : io_read_0_addr == 12'h343
+                                                                                                                                      ? reg_mtval
+                                                                                                                                      : io_read_0_addr == 12'h344
+                                                                                                                                          ? mipValue
+                                                                                                                                          : 64'h0;
   assign io_read_1_data =
-    io_read_1_addr > 12'hAFF & io_read_1_addr < 12'hB80
-      ? _GEN[io_read_1_addr[6:0]]
-      : io_read_1_addr == 12'h100
-          ? reg_mstatus & 64'h80000003000DE122
-          : io_read_1_addr == 12'h104
-              ? reg_mie & sieMask
-              : io_read_1_addr == 12'h105
-                  ? reg_stvec
-                  : io_read_1_addr == 12'h106
-                      ? reg_scounteren
-                      : io_read_1_addr == 12'h140
-                          ? reg_sscratch
-                          : io_read_1_addr == 12'h141
-                              ? reg_sepc
-                              : io_read_1_addr == 12'h142
-                                  ? reg_scause
-                                  : io_read_1_addr == 12'h143
-                                      ? reg_stval
-                                      : io_read_1_addr == 12'h144
-                                          ? reg_mip & sieMask
-                                          : io_read_1_addr == 12'h180
-                                              ? reg_satp
-                                              : io_read_1_addr == 12'hF11
-                                                | io_read_1_addr == 12'hF12
-                                                | io_read_1_addr == 12'hF13
-                                                | io_read_1_addr == 12'hF14
-                                                  ? 64'h0
-                                                  : io_read_1_addr == 12'h300
-                                                      ? reg_mstatus
-                                                      : io_read_1_addr == 12'h301
-                                                          ? 64'h8000000000141105
-                                                          : io_read_1_addr == 12'h302
-                                                              ? reg_medeleg
-                                                              : io_read_1_addr == 12'h303
-                                                                  ? reg_mideleg
-                                                                  : io_read_1_addr == 12'h304
-                                                                      ? reg_mie
-                                                                      : io_read_1_addr == 12'h305
-                                                                          ? reg_mtvec
-                                                                          : io_read_1_addr == 12'h306
-                                                                              ? reg_mcounteren
-                                                                              : io_read_1_addr == 12'h340
-                                                                                  ? reg_mscratch
-                                                                                  : io_read_1_addr == 12'h341
-                                                                                      ? reg_mepc
-                                                                                      : io_read_1_addr == 12'h342
-                                                                                          ? reg_mcause
-                                                                                          : io_read_1_addr == 12'h343
-                                                                                              ? reg_mtval
-                                                                                              : io_read_1_addr == 12'h344
-                                                                                                  ? reg_mip
-                                                                                                  : io_read_1_addr == 12'h3A0
-                                                                                                      ? reg_pmpcfg0
-                                                                                                      : io_read_1_addr == 12'h3A1
-                                                                                                          ? reg_pmpcfg1
-                                                                                                          : io_read_1_addr == 12'h3A2
-                                                                                                              ? reg_pmpcfg2
-                                                                                                              : io_read_1_addr == 12'h3A3
-                                                                                                                  ? reg_pmpcfg3
-                                                                                                                  : io_read_1_addr == 12'h3B0
-                                                                                                                      ? reg_pmpaddr0
-                                                                                                                      : io_read_1_addr == 12'h3B1
-                                                                                                                          ? reg_pmpaddr1
-                                                                                                                          : io_read_1_addr == 12'h3B2
-                                                                                                                              ? reg_pmpaddr2
-                                                                                                                              : io_read_1_addr == 12'h3B3
-                                                                                                                                  ? reg_pmpaddr3
-                                                                                                                                  : 64'h0;
+    io_read_1_addr == 12'hB00 | io_read_1_addr == 12'hC00
+      ? reg_mcycle
+      : io_read_1_addr == 12'hC01
+          ? reg_time
+          : io_read_1_addr == 12'hB02 | io_read_1_addr == 12'hC02
+              ? reg_minstret
+              : io_read_1_addr > 12'hB02 & io_read_1_addr < 12'hB20
+                | io_read_1_addr > 12'hC02 & io_read_1_addr < 12'hC20
+                  ? 64'h0
+                  : io_read_1_addr > 12'h322 & io_read_1_addr < 12'h340
+                      ? _GEN[io_read_1_addr[4:0] - 5'h3]
+                      : io_read_1_addr > 12'h39F & io_read_1_addr < 12'h3A4
+                          ? _GEN_0[io_read_1_addr[1:0]]
+                          : io_read_1_addr > 12'h3AF & io_read_1_addr < 12'h3C0
+                              ? (io_read_1_addr[3] ? 64'h0 : _GEN_1[io_read_1_addr[3:0]])
+                              : io_read_1_addr == 12'h100
+                                  ? reg_mstatus & 64'h80000003000DE122
+                                  : io_read_1_addr == 12'h104
+                                      ? reg_mie & sieMask
+                                      : io_read_1_addr == 12'h105
+                                          ? reg_stvec
+                                          : io_read_1_addr == 12'h106
+                                              ? reg_scounteren
+                                              : io_read_1_addr == 12'h10A
+                                                  ? reg_senvcfg
+                                                  : io_read_1_addr == 12'h140
+                                                      ? reg_sscratch
+                                                      : io_read_1_addr == 12'h141
+                                                          ? reg_sepc
+                                                          : io_read_1_addr == 12'h142
+                                                              ? reg_scause
+                                                              : io_read_1_addr == 12'h143
+                                                                  ? reg_stval
+                                                                  : io_read_1_addr == 12'h144
+                                                                      ? mipValue & sieMask
+                                                                      : io_read_1_addr == 12'h180
+                                                                          ? reg_satp
+                                                                          : io_read_1_addr == 12'hF11
+                                                                            | io_read_1_addr == 12'hF12
+                                                                            | io_read_1_addr == 12'hF13
+                                                                              ? 64'h0
+                                                                              : io_read_1_addr == 12'hF14
+                                                                                  ? io_hartId
+                                                                                  : io_read_1_addr == 12'h300
+                                                                                      ? reg_mstatus
+                                                                                      : io_read_1_addr == 12'h301
+                                                                                          ? 64'h8000000000141105
+                                                                                          : io_read_1_addr == 12'h302
+                                                                                              ? reg_medeleg
+                                                                                              : io_read_1_addr == 12'h303
+                                                                                                  ? reg_mideleg
+                                                                                                  : io_read_1_addr == 12'h304
+                                                                                                      ? reg_mie
+                                                                                                      : io_read_1_addr == 12'h305
+                                                                                                          ? reg_mtvec
+                                                                                                          : io_read_1_addr == 12'h306
+                                                                                                              ? reg_mcounteren
+                                                                                                              : io_read_1_addr == 12'h30A
+                                                                                                                  ? reg_menvcfg
+                                                                                                                  : io_read_1_addr == 12'h320
+                                                                                                                      ? reg_mcountinhibit
+                                                                                                                      : io_read_1_addr == 12'h340
+                                                                                                                          ? reg_mscratch
+                                                                                                                          : io_read_1_addr == 12'h341
+                                                                                                                              ? reg_mepc
+                                                                                                                              : io_read_1_addr == 12'h342
+                                                                                                                                  ? reg_mcause
+                                                                                                                                  : io_read_1_addr == 12'h343
+                                                                                                                                      ? reg_mtval
+                                                                                                                                      : io_read_1_addr == 12'h344
+                                                                                                                                          ? mipValue
+                                                                                                                                          : 64'h0;
   assign io_privMode = reg_privMode;
-  assign io_trapTarget = trapDelegatedToS ? reg_stvec[39:0] : reg_mtvec[39:0];
+  assign io_trapTarget =
+    {trapVectorBase[39:2], 2'h0}
+    + (io_trap_bits_interrupt & trapVectorBase[1:0] == 2'h1
+         ? {io_trap_bits_cause[37:0], 2'h0}
+         : 40'h0);
   assign io_trapReturnTarget = _io_trapReturnTarget_T ? reg_sepc[39:0] : reg_mepc[39:0];
+  assign io_interrupt_valid = machineEligible | supervisorEligible;
+  assign io_interrupt_bits_cause =
+    machineEligible
+      ? (mipWithMachineLines[11] & reg_mie[11] & _machinePending_T_1[11]
+           ? 64'hB
+           : mipWithMachineLines[3] & reg_mie[3] & _machinePending_T_1[3]
+               ? 64'h3
+               : mipWithMachineLines[7] & reg_mie[7] & _machinePending_T_1[7]
+                   ? 64'h7
+                   : 64'h0)
+      : supervisorEligible
+          ? (_mipValue_T_1 & reg_mie[9] & reg_mideleg[9]
+               ? 64'h9
+               : mipWithMachineLines[1] & reg_mie[1] & reg_mideleg[1]
+                   ? 64'h1
+                   : mipWithMachineLines[5] & reg_mie[5] & reg_mideleg[5] ? 64'h5 : 64'h0)
+          : 64'h0;
   assign io_difftest_privilegeMode = {62'h0, reg_privMode};
   assign io_difftest_mstatus = reg_mstatus;
   assign io_difftest_sstatus = reg_mstatus & 64'h80000003000DE122;
@@ -1226,12 +1492,27 @@ module CSRFile(
   assign io_difftest_mcause = reg_mcause;
   assign io_difftest_scause = reg_scause;
   assign io_difftest_satp = reg_satp;
-  assign io_difftest_mip = reg_mip;
+  assign io_difftest_mip = mipValue;
   assign io_difftest_mie = reg_mie;
   assign io_difftest_mscratch = reg_mscratch;
   assign io_difftest_sscratch = reg_sscratch;
   assign io_difftest_mideleg = reg_mideleg;
   assign io_difftest_medeleg = reg_medeleg;
-  assign io_difftest_coreid = 8'h0;
+  assign io_difftest_coreid = io_hartId[7:0];
+  assign io_mmu_satp = reg_satp;
+  assign io_mmu_mstatus = reg_mstatus;
+  assign io_mmu_privMode = reg_privMode;
+  assign io_mmu_pmpcfg_0 = reg_pmpcfg_0;
+  assign io_mmu_pmpcfg_1 = reg_pmpcfg_1;
+  assign io_mmu_pmpcfg_2 = reg_pmpcfg_2;
+  assign io_mmu_pmpcfg_3 = reg_pmpcfg_3;
+  assign io_mmu_pmpaddr_0 = reg_pmpaddr_0;
+  assign io_mmu_pmpaddr_1 = reg_pmpaddr_1;
+  assign io_mmu_pmpaddr_2 = reg_pmpaddr_2;
+  assign io_mmu_pmpaddr_3 = reg_pmpaddr_3;
+  assign io_mmu_pmpaddr_4 = reg_pmpaddr_4;
+  assign io_mmu_pmpaddr_5 = reg_pmpaddr_5;
+  assign io_mmu_pmpaddr_6 = reg_pmpaddr_6;
+  assign io_mmu_pmpaddr_7 = reg_pmpaddr_7;
 endmodule
 

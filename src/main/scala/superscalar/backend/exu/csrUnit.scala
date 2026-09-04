@@ -33,11 +33,13 @@ class CsrExuIO(implicit p: Parameters) extends baseExuIO {
   val trapReturnMode = Input(UInt(2.W))
   val commitCount    = Input(UInt(log2Ceil(ssParams.commitWidth + 1).W))
   val hartId         = Input(UInt(ssParams.xlen.W))
+  val interrupts     = Input(new freechips.rocketchip.tile.TileInterrupts)
 
   // 导出给后端其它模块的 CSR 状态
   val privMode         = Output(UInt(2.W))
   val trapTarget       = Output(UInt(ssParams.vaddrBitsExtended.W))
   val trapReturnTarget = Output(UInt(ssParams.vaddrBitsExtended.W))
+  val interrupt        = Output(Valid(new CoreInterruptCause))
   val mmuCsr           = Output(new MmuCsrContext)
 }
 
@@ -94,10 +96,12 @@ class CsrUnit(implicit p: Parameters) extends SSModule {
   csrFile.io.trapReturnMode := io.trapReturnMode
   csrFile.io.commitCount  := io.commitCount
   csrFile.io.hartId       := io.hartId
+  csrFile.io.interrupts    := io.interrupts
 
   io.privMode         := csrFile.io.privMode
   io.trapTarget       := csrFile.io.trapTarget
   io.trapReturnTarget := csrFile.io.trapReturnTarget
+  io.interrupt        := csrFile.io.interrupt
   io.mmuCsr           := csrFile.io.mmu
 
   val privMode = csrFile.io.privMode

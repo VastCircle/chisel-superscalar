@@ -114,8 +114,9 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   val s1_tlb_exception = DataHoldBypass(io.tlb.resp.exception, RegNext(s0_fire))
   val s1_cacheable_from_tlb = DataHoldBypass(
     !io.tlb.resp.miss && !io.tlb.resp.exception && io.tlb.resp.cacheable,
-    s1_tlb_valid
+    RegNext(s0_fire)
   )
+
   val s1_cacheable = Mux(s1_misalign_exception, true.B, s1_cacheable_from_tlb)
   val s1_mmio_from_tlb = DataHoldBypass(io.tlb.resp.mmio, RegNext(s0_fire))
   val s1_mmio = Mux(s1_misalign_exception, false.B, s1_mmio_from_tlb)
@@ -131,7 +132,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   )
   
   // 更新 StoreQueue：标记地址已就绪（只在没有异常时更新）
-  io.sq.update_addr.valid := s1_valid && !s1_has_exception && !s1_flush
+  io.sq.update_addr.valid := s1_fire && !s1_has_exception && !s1_flush
   io.sq.update_addr.bits.sqIdx := s1_req.uop.stq_ptr.value
   io.sq.update_addr.bits.vaddr := s1_req.vaddr
   io.sq.update_addr.bits.paddr.bits := s1_paddr

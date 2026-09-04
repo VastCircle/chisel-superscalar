@@ -27,6 +27,10 @@ trait HasSSCoreParams extends HasSuperScalarCoreParameter
 
 class SSBundle(implicit val p: Parameters) extends Bundle
     with HasSSCoreParams
+
+class CoreInterruptCause(implicit p: Parameters) extends SSBundle {
+  val cause = UInt(ssParams.xlen.W)
+}
     
 
 

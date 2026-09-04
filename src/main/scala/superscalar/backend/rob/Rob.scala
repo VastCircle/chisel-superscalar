@@ -153,6 +153,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     val trapReturnMode = Output(UInt(2.W))
     val trapTarget = Input(UInt(ssParams.vaddrBitsExtended.W))
     val trapReturnTarget = Input(UInt(ssParams.vaddrBitsExtended.W))
+    val interrupt = Input(Valid(new CoreInterruptCause))
     val fenceReq = Output(Valid(new FenceReq))
     val fenceDone = Input(Bool())
 
@@ -332,7 +333,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
         when (wb.bits.exception) {
           robMem(idx).exception := true.B
           robMem(idx).exceptionVec := wb.bits.exceptionVec
-          robMem(idx).trapValue := wb.bits.memAddr
+          robMem(idx).trapValue := sextVAddrTo64(wb.bits.memAddr)
           // exceptionPC is already set during dispatch
         }
         when (wb.bits.sfence.valid) {
@@ -352,7 +353,9 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
       val headReady = State =/= s_walk && !io.redirect.valid && headEntry.valid && headEntry.executed && enqPtr =/= deqPtr  // 确保不是空 ROB 的情况
       val headException = headReady && headEntry.exception
       val headTrapReturn = headReady && !headEntry.exception && isTrapReturnInst(headEntry.instr)
-      val headFlushOnCommit = headReady && !headEntry.exception && !headTrapReturn && headEntry.flush_on_commit
+      val headWfi = headReady && headEntry.instr === "h10500073".U
+      val headFlushOnCommit = headReady && !headEntry.exception && !headTrapReturn && !headWfi && headEntry.flush_on_commit
+      val interruptTake = headReady && !headException && !headTrapReturn && !headFlushOnCommit && io.interrupt.valid
       val headFence = headFlushOnCommit && headEntry.instr === FENCE
       val headFenceI = headFlushOnCommit && headEntry.instr === FENCE_I
       val headSfence = headFlushOnCommit && headEntry.instr === SFENCE_VMA
@@ -360,15 +363,15 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
       val headSerialCommit = headFlushOnCommit && !headFenceReq
       val headFenceDone = headFenceReq && io.fenceDone
       val headNextPc = headEntry.pc + Mux(headEntry.isRVC, 2.U(ssParams.vaddrBitsExtended.W), 4.U(ssParams.vaddrBitsExtended.W))
-      val localRedirectValid = headException || headTrapReturn || headSerialCommit || headFenceDone
+      val localRedirectValid = headException || interruptTake || headTrapReturn || headSerialCommit || headFenceDone
 
-      io.trap.valid := headException
-      io.trap.bits.exception := true.B
-      io.trap.bits.interrupt := false.B
-      io.trap.bits.cause := headEntry.exceptionVec
+      io.trap.valid := headException || interruptTake
+      io.trap.bits.exception := headException
+      io.trap.bits.interrupt := interruptTake
+      io.trap.bits.cause := Mux(interruptTake, io.interrupt.bits.cause, headEntry.exceptionVec)
       io.trap.bits.trapPC := headEntry.pc
       io.trap.bits.trapInst := headEntry.instr
-      io.trap.bits.trapValue := headEntry.trapValue
+      io.trap.bits.trapValue := Mux(interruptTake, 0.U, headEntry.trapValue)
       io.trapReturn := headTrapReturn
       io.trapReturnMode := Mux(isSretInst(headEntry.instr), PrivMode.S, PrivMode.M)
       io.fenceReq.valid := headFenceReq
@@ -384,11 +387,11 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
       io.localRedirect.bits.cfi_type := CFI_X
       io.localRedirect.bits.uop := 0.U.asTypeOf(new MicroOp)
       io.localRedirect.bits.cfi_idx := headEntry.cfi_idx
-      io.localRedirect.bits.target := Mux(headException, io.trapTarget, Mux(headTrapReturn, io.trapReturnTarget, headNextPc))
+      io.localRedirect.bits.target := Mux(headException || interruptTake, io.trapTarget, Mux(headTrapReturn, io.trapReturnTarget, headNextPc))
       io.localRedirect.bits.robPtr := deqPtr
       io.localRedirect.bits.ldqPtr := headEntry.ldq_ptr
       io.localRedirect.bits.stqPtr := headEntry.stq_ptr
-      io.localRedirect.bits.flushItself := headException
+      io.localRedirect.bits.flushItself := headException || interruptTake
 
       // rob 提交逻辑
       // 3.1 扫描逻辑: 从 deqPtr 开始，找出连续 N 个 "executed=true" 的指令
@@ -420,6 +423,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
             !entryException &&
             !entryTrapReturn &&
             !entryFlushOnCommit &&
+            !(i.U === 0.U && headWfi) &&
             !redirect
         )
       }
@@ -659,9 +663,9 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   diffArchEvent.coreid := 0.U  // Single core system
   
 
-  diffArchEvent.valid := headException
+  diffArchEvent.valid := headException || interruptTake
 
-  when (headException) {
+  when (headException || interruptTake) {
     diffArchEvent.exception := headEntry.exceptionVec
     diffArchEvent.exceptionPC := headEntry.exceptionPC
     diffArchEvent.exceptionInst := headEntry.instr
@@ -671,9 +675,10 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     diffArchEvent.exceptionInst := 0.U
   }
   
-  // Interrupt handling (not yet implemented in the processor)
-  // When interrupt support is added, connect interrupt cause here
-  diffArchEvent.interrupt := 0.U
+  diffArchEvent.interrupt := Mux(interruptTake, io.interrupt.bits.cause(31, 0), 0.U)
+  when (interruptTake) {
+    diffArchEvent.exception := 0.U
+  }
   
   // Additional fields for advanced interrupt handling (not yet used)
   diffArchEvent.hasNMI := false.B
@@ -739,7 +744,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   diffTrapEvent.hasTrap := trapCommit
   diffTrapEvent.cycleCnt := cycleCnt
   diffTrapEvent.instrCnt := instrCnt
-  diffTrapEvent.hasWFI := false.B  // WFI not yet implemented
+  diffTrapEvent.hasWFI := headWfi
   diffTrapEvent.pc := trapPC
   
   // Extract exit code from register a0 (x10)

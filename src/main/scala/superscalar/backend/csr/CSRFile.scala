@@ -7,6 +7,7 @@ import superscalar.common._
 import freechips.rocketchip.rocket.Causes
 import difftest._
 import superscalar.mmu.MmuCsrContext
+import freechips.rocketchip.tile.TileInterrupts
 
 
 /**
@@ -78,6 +79,7 @@ object CSRAddr {
   val mcycle           = 0xB00.U(12.W)
   val minstret         = 0xB02.U(12.W)
   val cycle            = 0xC00.U(12.W)
+  val time             = 0xC01.U(12.W)
   val instret          = 0xC02.U(12.W)
   val mhpmcounterBase  = 0xB03.U(12.W)
   val mhpmcounterLast  = 0xB1F.U(12.W)
@@ -91,7 +93,7 @@ object CSRAddr {
     sstatus, sie, stvec, scounteren, senvcfg, sscratch, sepc, scause, stval, sip, satp,
     mvendorid, marchid, mimpid, mhartid,
     mstatus, misa, medeleg, mideleg, mie, mtvec, mcounteren, menvcfg, mcountinhibit, mscratch, mepc, mcause, mtval, mip,
-    mcycle, minstret, cycle, instret,
+    mcycle, minstret, cycle, time, instret,
     pmpcfg0, pmpcfg1, pmpcfg2, pmpcfg3
   ) ++ pmpaddrSeq
 
@@ -117,7 +119,7 @@ object CSRAddr {
   def mhpmeventIdx(addr: UInt): UInt = addr(4, 0) - 3.U(5.W)
 
   def shouldSkipCounterRead(addr: UInt): Bool =
-    addr === mcycle || addr === minstret || addr === cycle || addr === instret
+    addr === mcycle || addr === minstret || addr === cycle || addr === time || addr === instret
 
   def isPmpcfg(addr: UInt): Bool =
     addr >= pmpcfgSeq.head && addr <= pmpcfgSeq.last
@@ -182,10 +184,12 @@ class CSRFile(implicit p: Parameters) extends SSModule {
     val trap = Input(Valid(new TrapIO))
     val trapReturn = Input(Bool())
     val trapReturnMode = Input(UInt(2.W))
+    val interrupts = Input(new TileInterrupts)
 
     val privMode = Output(UInt(2.W))
     val trapTarget = Output(UInt(ssParams.vaddrBitsExtended.W))
     val trapReturnTarget = Output(UInt(ssParams.vaddrBitsExtended.W))
+    val interrupt = Output(Valid(new CoreInterruptCause))
     val hartId = Input(UInt(ssParams.xlen.W))
 
     val difftest = Output(new DiffCSRState)
@@ -275,6 +279,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
   val reg_pmpcfg = RegInit(VecInit(Seq.fill(4)(0.U(xlen.W))))
   val reg_pmpaddr = RegInit(VecInit(Seq.fill(16)(0.U(xlen.W))))
   val reg_mcycle = RegInit(0.U(xlen.W))
+  val reg_time = RegInit(0.U(xlen.W))
   val reg_minstret = RegInit(0.U(xlen.W))
   val reg_mhpmevent = RegInit(VecInit(Seq.fill(CSRAddr.hpmCounterCount)(0.U(xlen.W))))
 
@@ -291,12 +296,20 @@ class CSRFile(implicit p: Parameters) extends SSModule {
   val sieMask = supervisorInterruptMask & reg_mideleg
   val sipMask = supervisorInterruptMask & reg_mideleg
 
+  val mipWithMachineLines = (reg_mip & ~"h888".U(xlen.W)) |
+    Mux(io.interrupts.msip, "h8".U(xlen.W), 0.U(xlen.W)) |
+    Mux(io.interrupts.mtip, "h80".U(xlen.W), 0.U(xlen.W)) |
+    Mux(io.interrupts.meip, "h800".U(xlen.W), 0.U(xlen.W))
+  val mipValue = overwriteBit(mipWithMachineLines, 9, reg_mip(9) || io.interrupts.seip.getOrElse(false.B))
+
   for (i <- 0 until io.read.length) {
     val addr = io.read(i).addr
     val readData = WireDefault(0.U(xlen.W))
 
     when (addr === CSRAddr.mcycle || addr === CSRAddr.cycle) {
       readData := reg_mcycle
+    } .elsewhen (addr === CSRAddr.time) {
+      readData := reg_time
     } .elsewhen (addr === CSRAddr.minstret || addr === CSRAddr.instret) {
       readData := reg_minstret
     } .elsewhen (CSRAddr.isMhpmcounter(addr) || CSRAddr.isHpmcounter(addr)) {
@@ -319,7 +332,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
         is (CSRAddr.sepc)       { readData := reg_sepc }
         is (CSRAddr.scause)     { readData := reg_scause }
         is (CSRAddr.stval)      { readData := reg_stval }
-        is (CSRAddr.sip)        { readData := reg_mip & sipMask }
+        is (CSRAddr.sip)        { readData := mipValue & sipMask }
         is (CSRAddr.satp)       { readData := reg_satp }
 
         is (CSRAddr.mvendorid)  { readData := reg_mvendorid }
@@ -340,7 +353,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
         is (CSRAddr.mepc)       { readData := reg_mepc }
         is (CSRAddr.mcause)     { readData := reg_mcause }
         is (CSRAddr.mtval)      { readData := reg_mtval }
-        is (CSRAddr.mip)        { readData := reg_mip }
+        is (CSRAddr.mip)        { readData := mipValue }
 
       }
     }
@@ -489,7 +502,37 @@ class CSRFile(implicit p: Parameters) extends SSModule {
   reg_mcountinhibit := mcountinhibitAfterWrite
   reg_mhpmevent := mhpmeventAfterWrite
   reg_mcycle := mcycleAfterWrite + Mux(mcountinhibitAfterWrite(0), 0.U, 1.U)
+  reg_time := reg_time + 1.U
   reg_minstret := minstretAfterWrite + Mux(mcountinhibitAfterWrite(2), 0.U, io.commitCount)
+
+  val machinePending = mipValue & reg_mie & ~reg_mideleg
+  val supervisorPending = mipValue & reg_mie & reg_mideleg
+  val machineEligible = (machinePending =/= 0.U) &&
+    ((reg_privMode =/= PrivMode.M) || reg_mstatus(3))
+  val supervisorEligible = (supervisorPending =/= 0.U) &&
+    ((reg_privMode === PrivMode.U) || (reg_privMode === PrivMode.S && reg_mstatus(1)))
+  val interruptCause = WireDefault(0.U(xlen.W))
+
+  when (machineEligible) {
+    when (machinePending(11)) {
+      interruptCause := 11.U
+    } .elsewhen (machinePending(3)) {
+      interruptCause := 3.U
+    } .elsewhen (machinePending(7)) {
+      interruptCause := 7.U
+    }
+  } .elsewhen (supervisorEligible) {
+    when (supervisorPending(9)) {
+      interruptCause := 9.U
+    } .elsewhen (supervisorPending(1)) {
+      interruptCause := 1.U
+    } .elsewhen (supervisorPending(5)) {
+      interruptCause := 5.U
+    }
+  }
+
+  io.interrupt.valid := machineEligible || supervisorEligible
+  io.interrupt.bits.cause := interruptCause
 
   // ========== Trap handling ==========
   val trapCause = io.trap.bits.cause
@@ -520,7 +563,13 @@ class CSRFile(implicit p: Parameters) extends SSModule {
     ))
   }
 
-  io.trapTarget := Mux(trapDelegatedToS, reg_stvec, reg_mtvec)(ssParams.vaddrBitsExtended - 1, 0)
+  val trapVectorBase = Mux(trapDelegatedToS, reg_stvec, reg_mtvec)
+  val trapVectorOffset = Mux(
+    io.trap.bits.interrupt && trapVectorBase(1, 0) === 1.U,
+    trapCause << 2,
+    0.U
+  )
+  io.trapTarget := ((trapVectorBase & ~3.U(xlen.W)) + trapVectorOffset)(ssParams.vaddrBitsExtended - 1, 0)
   io.trapReturnTarget := Mux(io.trapReturnMode === PrivMode.S, reg_sepc, reg_mepc)(ssParams.vaddrBitsExtended - 1, 0)
 
   when (io.trap.valid) {

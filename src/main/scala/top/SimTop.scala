@@ -10,6 +10,8 @@ import superscalar._
 import bus.tilelink._
 import org.chipsalliance.diplomacy.lazymodule.LazyModule
 import superscalar.system.SimPrintIO
+import freechips.rocketchip.tile.{TileKey, TileInterrupts}
+import superscalar.tile.SuperscalarTileParams
 
 
 // import ced for circt.stage in Chisel 7.0.0
@@ -61,6 +63,7 @@ class SuperscalarSim(implicit p: Parameters) extends SSModule with HasDiffTestIn
   core.io.hartId := 0.U
   core.io.initPC := initPC_internal
   core.io.start := start_internal
+  core.io.interrupts := 0.U.asTypeOf(core.io.interrupts)
 
   val fabric = Module(LazyModule(new SuperscalarTLBusFabric).module)
   core.io.imem <> fabric.io.imem
@@ -106,6 +109,7 @@ object GenerateSimTop extends App {
   // Use default configuration
   implicit val p: Parameters = Parameters.empty.alterPartial({
     case SSCoreParamsKey => SSCoreParams()
+    case TileKey => SuperscalarTileParams()
   })
   
   val ssParams = p(SSCoreParamsKey)

@@ -4,6 +4,8 @@ import chisel3._
 import circt.stage.ChiselStage
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
+import freechips.rocketchip.tile.TileKey
+import superscalar.tile.SuperscalarTileParams
 
 /**
  * Generator for CSRFile module
@@ -12,6 +14,7 @@ import superscalar.common._
 object GenerateCSRFile extends App {
   implicit val p: Parameters = Parameters.empty.alterPartial {
     case SSCoreParamsKey => SSCoreParams()
+    case TileKey => SuperscalarTileParams()
   }
   
   ChiselStage.emitSystemVerilogFile(

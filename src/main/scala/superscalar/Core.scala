@@ -8,6 +8,7 @@ import superscalar.frontend._
 import superscalar.frontend.icache._
 import superscalar.backend._
 import superscalar.mmu._
+import freechips.rocketchip.tile.TileInterrupts
 import freechips.rocketchip.tilelink._
 import bus.tilelink._
 
@@ -42,6 +43,7 @@ class Core(implicit p: Parameters) extends SSModule {
     val hartId = Input(UInt(ssParams.xlen.W))
     val initPC = Input(UInt(ssParams.vaddrBitsExtended.W))
     val start = Input(Bool())
+    val interrupts = Input(new TileInterrupts)
    
   })
 
@@ -60,6 +62,7 @@ class Core(implicit p: Parameters) extends SSModule {
   backend.io.dmem <> io.dmem
   backend.io.uncacheMem <> io.uncacheMem
   backend.io.hartId := io.hartId
+  backend.io.interrupts := io.interrupts
   mmu.io.ptwMem <> io.ptwMem
 
   dontTouch(io.dmem)
