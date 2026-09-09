@@ -196,7 +196,7 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
       when (violations(idx)) {
         when (!hit){
           older := entry.uop.ldq_ptr
-        }.elsewhen((entry.uop.ldq_ptr > acc)) {
+        }.elsewhen((entry.uop.ldq_ptr < acc)) {
           older := entry.uop.ldq_ptr
         }
       }

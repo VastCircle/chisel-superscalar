@@ -64,6 +64,8 @@ class SuperscalarSim(implicit p: Parameters) extends SSModule with HasDiffTestIn
   core.io.initPC := initPC_internal
   core.io.start := start_internal
   core.io.interrupts := 0.U.asTypeOf(core.io.interrupts)
+  core.io.time.valid := false.B
+  core.io.time.bits := 0.U
 
   val fabric = Module(LazyModule(new SuperscalarTLBusFabric).module)
   core.io.imem <> fabric.io.imem

@@ -185,6 +185,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
     val trapReturn = Input(Bool())
     val trapReturnMode = Input(UInt(2.W))
     val interrupts = Input(new TileInterrupts)
+    val time = Input(Valid(UInt(ssParams.xlen.W)))
 
     val privMode = Output(UInt(2.W))
     val trapTarget = Output(UInt(ssParams.vaddrBitsExtended.W))
@@ -301,6 +302,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
     Mux(io.interrupts.mtip, "h80".U(xlen.W), 0.U(xlen.W)) |
     Mux(io.interrupts.meip, "h800".U(xlen.W), 0.U(xlen.W))
   val mipValue = overwriteBit(mipWithMachineLines, 9, reg_mip(9) || io.interrupts.seip.getOrElse(false.B))
+  val timeValue = Mux(io.time.valid, io.time.bits, reg_time)
 
   for (i <- 0 until io.read.length) {
     val addr = io.read(i).addr
@@ -309,7 +311,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
     when (addr === CSRAddr.mcycle || addr === CSRAddr.cycle) {
       readData := reg_mcycle
     } .elsewhen (addr === CSRAddr.time) {
-      readData := reg_time
+      readData := timeValue
     } .elsewhen (addr === CSRAddr.minstret || addr === CSRAddr.instret) {
       readData := reg_minstret
     } .elsewhen (CSRAddr.isMhpmcounter(addr) || CSRAddr.isHpmcounter(addr)) {
@@ -502,7 +504,9 @@ class CSRFile(implicit p: Parameters) extends SSModule {
   reg_mcountinhibit := mcountinhibitAfterWrite
   reg_mhpmevent := mhpmeventAfterWrite
   reg_mcycle := mcycleAfterWrite + Mux(mcountinhibitAfterWrite(0), 0.U, 1.U)
-  reg_time := reg_time + 1.U
+  when (!io.time.valid) {
+    reg_time := reg_time + 1.U
+  }
   reg_minstret := minstretAfterWrite + Mux(mcountinhibitAfterWrite(2), 0.U, io.commitCount)
 
   val machinePending = mipValue & reg_mie & ~reg_mideleg

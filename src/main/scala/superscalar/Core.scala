@@ -44,6 +44,7 @@ class Core(implicit p: Parameters) extends SSModule {
     val initPC = Input(UInt(ssParams.vaddrBitsExtended.W))
     val start = Input(Bool())
     val interrupts = Input(new TileInterrupts)
+    val time = Input(Valid(UInt(ssParams.xlen.W)))
    
   })
 
@@ -63,6 +64,7 @@ class Core(implicit p: Parameters) extends SSModule {
   backend.io.uncacheMem <> io.uncacheMem
   backend.io.hartId := io.hartId
   backend.io.interrupts := io.interrupts
+  backend.io.time := io.time
   mmu.io.ptwMem <> io.ptwMem
 
   dontTouch(io.dmem)

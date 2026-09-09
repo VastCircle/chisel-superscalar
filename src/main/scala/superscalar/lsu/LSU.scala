@@ -30,8 +30,6 @@ class LSU(implicit p: Parameters) extends SSModule {
   val dcache = Module(new superscalar.lsu.dcache.NonBlockingDCache(dcacheParams))
   val uncache = Module(new Uncache(1))
 
-  dcache.io.flush <> io.redirect.valid
-
   // 将 MissQueue 状态一路暴露到 LSU 顶层
   io.fromMissQueue <> dcache.io.fromMissQueue
 
@@ -58,6 +56,8 @@ class LSU(implicit p: Parameters) extends SSModule {
   atomicsUnit.io.tlbWakeup := io.tlbWakeup
   atomicsUnit.io.mshrReady := io.fromMissQueue.mshr_ready
   atomicsUnit.io.storeDrainEmpty := io.storeDrainEmpty
+
+  dcache.io.flush := io.redirect.valid && !atomicsUnit.io.atomicInFlight
   
   // agu 发起请求
   for (i <- 0 until backendParams.numLsuExu) {
@@ -70,26 +70,28 @@ class LSU(implicit p: Parameters) extends SSModule {
     val isAtomic = memReq.bits.uop.isAtomic
     val isAgen  = memReq.bits.uop.iw_issued_partial_agen
     val isDgen  = memReq.bits.uop.iw_issued_partial_dgen
+    val normalMemAllowed = !atomicsUnit.io.atomicBusy
 
     // Route loads
     loadUnit.io.memReq.bits := memReq.bits
-    loadUnit.io.memReq.valid := memReq.valid && isLoad
+    loadUnit.io.memReq.valid := memReq.valid && isLoad && normalMemAllowed
 
     // Route store AGEN into StoreUnit
     storeUnit.io.memReq.bits := memReq.bits
-    storeUnit.io.memReq.valid := memReq.valid && isStore && isAgen
+    storeUnit.io.memReq.valid := memReq.valid && isStore && isAgen && normalMemAllowed
 
     // Route store DGEN directly into StoreQueue.update_data
-    storeQueue.io.update_data(i).valid := memReq.valid && isStore && isDgen
+    storeQueue.io.update_data(i).valid := memReq.valid && isStore && isDgen && normalMemAllowed
     storeQueue.io.update_data(i).bits.sqIdx := memReq.bits.uop.stq_ptr.value
     storeQueue.io.update_data(i).bits.data := memReq.bits.data
 
     // Backpressure / ready: accept when the selected sink is ready
     val sinkReady = Mux(isAtomic, atomicsUnit.io.memReq.ready,
+                    Mux(!normalMemAllowed, false.B,
                     Mux(isLoad, loadUnit.io.memReq.ready,
                     Mux(isStore && isAgen, storeUnit.io.memReq.ready,
                       Mux(isStore && isDgen, storeQueue.io.update_data(i).ready,
-                        true.B))))
+                        true.B)))))
     memReq.ready := sinkReady
       
   }

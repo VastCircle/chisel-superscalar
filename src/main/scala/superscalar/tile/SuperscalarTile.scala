@@ -1,6 +1,7 @@
 package superscalar.tile
 
 import chisel3._
+import chisel3.util.experimental.BoringUtils
 
 import org.chipsalliance.cde.config.Parameters
 import org.chipsalliance.diplomacy.DisableMonitors
@@ -124,6 +125,10 @@ class SuperscalarTileModuleImp(outer: SuperscalarTile) extends BaseTileModuleImp
   core.io.initPC := outer.resetVectorSinkNode.bundle
   core.io.start := start
   outer.decodeCoreInterrupts(core.io.interrupts)
+  val clintTime = WireDefault(0.U(64.W))
+  BoringUtils.addSink(clintTime, "clint_mtime", disableDedup = true)
+  core.io.time.valid := true.B
+  core.io.time.bits := clintTime
 
   require(core.io.hartId.getWidth >= outer.hartIdSinkNode.bundle.getWidth,
     s"core hartId wire (${core.io.hartId.getWidth}b) truncates external hartId wire (${outer.hartIdSinkNode.bundle.getWidth}b)")

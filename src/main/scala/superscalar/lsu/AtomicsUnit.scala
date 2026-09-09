@@ -28,6 +28,8 @@ class AtomicsUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(i
     val mshrReady = Input(Vec(params.nMSHRs, Bool()))
     val storeDrainEmpty = Input(Bool())
     val flushSbReq = Output(Bool())
+    val atomicBusy = Output(Bool())
+    val atomicInFlight = Output(Bool())
   })
 
   val sIdle :: sWaitDrain :: sTlbReq :: sTlbResp :: sTlbMiss :: sDcacheReq :: sDcacheResp :: sWaitMiss :: sWb :: Nil = Enum(9)
@@ -38,12 +40,17 @@ class AtomicsUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(i
   val wbReg = Reg(new ExuOutBundle)
   val waitMshrValid = RegInit(false.B)
   val waitMshrId = Reg(UInt(log2Ceil(params.nMSHRs).W))
+  val dcacheIssued = RegInit(false.B)
 
-  val reqFlush = state =/= sIdle && reqReg.uop.rob_ptr.needFlush(io.redirect)
+  val reqFlush = state =/= sIdle && !dcacheIssued && reqReg.uop.rob_ptr.needFlush(io.redirect)
   when (reqFlush) {
     state := sIdle
     waitMshrValid := false.B
+    dcacheIssued := false.B
   }
+
+  io.atomicBusy := state =/= sIdle
+  io.atomicInFlight := dcacheIssued
 
   private def isMisaligned(addr: UInt, size: UInt): Bool = MuxLookup(size, false.B)(Seq(
     0.U -> false.B,
@@ -72,12 +79,12 @@ class AtomicsUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(i
   }
 
   io.memReq.ready := state === sIdle && !reqFlush
-  io.tlb.req.valid := state === sTlbReq
+  io.tlb.req.valid := state === sTlbReq && !reqFlush
   io.tlb.req.bits.vaddr := Mux(reqReg.paddr_valid, reqReg.paddr, reqReg.vaddr)
   io.tlb.req.bits.cmd := reqReg.uop.mem_cmd
   io.tlb.req.bits.is_paddr := reqReg.paddr_valid
 
-  io.dcache.req.valid := state === sDcacheReq
+  io.dcache.req.valid := state === sDcacheReq && !reqFlush
   io.dcache.req.bits.vaddr := reqReg.vaddr
   io.dcache.req.bits.paddr := paddrReg
   io.dcache.req.bits.cmd := reqReg.uop.mem_cmd
@@ -98,6 +105,7 @@ class AtomicsUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(i
       when (io.memReq.fire) {
         reqReg := io.memReq.bits
         waitMshrValid := false.B
+        dcacheIssued := false.B
         state := sWaitDrain
       }
     }
@@ -140,6 +148,7 @@ class AtomicsUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(i
 
     is (sDcacheReq) {
       when (io.dcache.req.fire) {
+        dcacheIssued := true.B
         state := sDcacheResp
       }
     }
@@ -168,6 +177,7 @@ class AtomicsUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(i
 
     is (sWb) {
       when (io.writeBack.fire) {
+        dcacheIssued := false.B
         state := sIdle
       }
     }

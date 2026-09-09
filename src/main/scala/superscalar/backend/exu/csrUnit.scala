@@ -34,6 +34,7 @@ class CsrExuIO(implicit p: Parameters) extends baseExuIO {
   val commitCount    = Input(UInt(log2Ceil(ssParams.commitWidth + 1).W))
   val hartId         = Input(UInt(ssParams.xlen.W))
   val interrupts     = Input(new freechips.rocketchip.tile.TileInterrupts)
+  val time           = Input(Valid(UInt(ssParams.xlen.W)))
 
   // 导出给后端其它模块的 CSR 状态
   val privMode         = Output(UInt(2.W))
@@ -97,6 +98,7 @@ class CsrUnit(implicit p: Parameters) extends SSModule {
   csrFile.io.commitCount  := io.commitCount
   csrFile.io.hartId       := io.hartId
   csrFile.io.interrupts    := io.interrupts
+  csrFile.io.time          := io.time
 
   io.privMode         := csrFile.io.privMode
   io.trapTarget       := csrFile.io.trapTarget

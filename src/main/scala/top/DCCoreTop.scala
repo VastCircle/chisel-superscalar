@@ -39,6 +39,8 @@ class DCCoreTop(implicit p: Parameters) extends SSModule {
   core.io.initPC := "h80000000".U(ssParams.vaddrBitsExtended.W)
   core.io.start := true.B
   core.io.interrupts := 0.U.asTypeOf(core.io.interrupts)
+  core.io.time.valid := false.B
+  core.io.time.bits := 0.U
 }
 
 object GenerateDCCoreTop extends App {

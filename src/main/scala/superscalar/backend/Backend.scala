@@ -57,6 +57,7 @@ class Backend(implicit p: Parameters) extends SSModule {
     val uncacheMem = new TLBundle(SSTileLink.uncacheBundleParams(1))
     val hartId = Input(UInt(ssParams.xlen.W))
     val interrupts = Input(new freechips.rocketchip.tile.TileInterrupts)
+    val time = Input(Valid(UInt(ssParams.xlen.W)))
     val mmuCsr = Output(new MmuCsrContext)
     val sfence = Output(Valid(new SfenceReq))
     val fencei = Output(Bool())
@@ -432,6 +433,7 @@ class Backend(implicit p: Parameters) extends SSModule {
   csrUnits.head.io.trapReturnMode := rob.io.trapReturnMode
   csrUnits.head.io.hartId := io.hartId
   csrUnits.head.io.interrupts := io.interrupts
+  csrUnits.head.io.time := io.time
 
   // ========== 9. 重排序缓冲 (ROB) ==========
 

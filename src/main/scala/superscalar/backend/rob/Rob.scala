@@ -35,6 +35,8 @@ class RobEntry(implicit p: Parameters) extends SSBundle {
 
   val executed = Bool()  // 指令执行完成
 
+  val interrupt_safe = Bool()
+
   val exception = Bool() // 异常信号
 
   val rfWen = Bool() // 写寄存器信号
@@ -282,6 +284,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
         robMem(idx.value).valid     := true.B
         robMem(idx.value).executed  := false.B // 刚分配，未执行
+        robMem(idx.value).interrupt_safe := !uop.uses_ldq && !uop.uses_stq && !uop.isAtomic
         robMem(idx.value).exception := uop.exception
         // robMem(idx).is_mispred := false.B
         robMem(idx.value).pc        := uop.pc
@@ -355,7 +358,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
       val headTrapReturn = headReady && !headEntry.exception && isTrapReturnInst(headEntry.instr)
       val headWfi = headReady && headEntry.instr === "h10500073".U
       val headFlushOnCommit = headReady && !headEntry.exception && !headTrapReturn && !headWfi && headEntry.flush_on_commit
-      val interruptTake = headReady && !headException && !headTrapReturn && !headFlushOnCommit && io.interrupt.valid
+      val interruptTake = headReady && headEntry.interrupt_safe && !headException && !headTrapReturn && !headFlushOnCommit && io.interrupt.valid
       val headFence = headFlushOnCommit && headEntry.instr === FENCE
       val headFenceI = headFlushOnCommit && headEntry.instr === FENCE_I
       val headSfence = headFlushOnCommit && headEntry.instr === SFENCE_VMA
