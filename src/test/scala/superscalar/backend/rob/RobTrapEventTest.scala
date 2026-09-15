@@ -18,6 +18,7 @@ class RobTrapEventTest extends AnyFlatSpec with ChiselScalatestTester {
     dut.io.trapReturnTarget.poke(0x1000L.U)
     dut.io.interrupt.valid.poke(false.B)
     dut.io.interrupt.bits.cause.poke(0.U)
+    dut.io.wfiWake.poke(false.B)
     for (i <- 0 until 32) {
       dut.io.archRegMap(i).poke(i.U)
       dut.io.archRegRead(i).data.poke(0.U)

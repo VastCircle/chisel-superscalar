@@ -244,6 +244,7 @@ class CSRFileTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.interrupts.mtip.poke(true.B)
       dut.io.interrupt.valid.expect(true.B)
       dut.io.interrupt.bits.cause.expect(7.U)
+      dut.io.wfiWake.expect(true.B)
       expectRead(dut, CSRAddr.mip, BigInt(1) << 7)
 
       dut.io.trap.valid.poke(true.B)
@@ -255,6 +256,18 @@ class CSRFileTest extends AnyFlatSpec with ChiselScalatestTester {
       expectRead(dut, CSRAddr.mcause, BigInt("8000000000000007", 16))
       expectRead(dut, CSRAddr.mepc, BigInt("80001234", 16))
       dut.io.privMode.expect(PrivMode.M)
+    }
+  }
+
+  it should "wake WFI for a locally enabled pending interrupt with global interrupts disabled" in {
+    test(new CSRFile) { dut =>
+      initInputs(dut)
+
+      writeCsr(dut, CSRAddr.mie, BigInt(1) << 7)
+      dut.io.interrupts.mtip.poke(true.B)
+
+      dut.io.interrupt.valid.expect(false.B)
+      dut.io.wfiWake.expect(true.B)
     }
   }
 

@@ -41,6 +41,7 @@ class CsrExuIO(implicit p: Parameters) extends baseExuIO {
   val trapTarget       = Output(UInt(ssParams.vaddrBitsExtended.W))
   val trapReturnTarget = Output(UInt(ssParams.vaddrBitsExtended.W))
   val interrupt        = Output(Valid(new CoreInterruptCause))
+  val wfiWake           = Output(Bool())
   val mmuCsr           = Output(new MmuCsrContext)
 }
 
@@ -104,6 +105,7 @@ class CsrUnit(implicit p: Parameters) extends SSModule {
   io.trapTarget       := csrFile.io.trapTarget
   io.trapReturnTarget := csrFile.io.trapReturnTarget
   io.interrupt        := csrFile.io.interrupt
+  io.wfiWake          := csrFile.io.wfiWake
   io.mmuCsr           := csrFile.io.mmu
 
   val privMode = csrFile.io.privMode

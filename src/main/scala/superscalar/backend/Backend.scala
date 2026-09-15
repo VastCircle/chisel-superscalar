@@ -451,6 +451,7 @@ class Backend(implicit p: Parameters) extends SSModule {
   rob.io.trapTarget := csrUnits.head.io.trapTarget
   rob.io.trapReturnTarget := csrUnits.head.io.trapReturnTarget
   rob.io.interrupt := csrUnits.head.io.interrupt
+  rob.io.wfiWake := csrUnits.head.io.wfiWake
   rob.io.fenceDone := fenceDone
 
   // TODO: 目前有快照就是选择快照，没快照就是选择deqptr

@@ -156,6 +156,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     val trapTarget = Input(UInt(ssParams.vaddrBitsExtended.W))
     val trapReturnTarget = Input(UInt(ssParams.vaddrBitsExtended.W))
     val interrupt = Input(Valid(new CoreInterruptCause))
+    val wfiWake = Input(Bool())
     val fenceReq = Output(Valid(new FenceReq))
     val fenceDone = Input(Bool())
 
@@ -359,6 +360,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
       val headWfi = headReady && headEntry.instr === "h10500073".U
       val headFlushOnCommit = headReady && !headEntry.exception && !headTrapReturn && !headWfi && headEntry.flush_on_commit
       val interruptTake = headReady && headEntry.interrupt_safe && !headException && !headTrapReturn && !headFlushOnCommit && io.interrupt.valid
+      val wfiResume = headWfi && !interruptTake && io.wfiWake
       val headFence = headFlushOnCommit && headEntry.instr === FENCE
       val headFenceI = headFlushOnCommit && headEntry.instr === FENCE_I
       val headSfence = headFlushOnCommit && headEntry.instr === SFENCE_VMA
@@ -366,7 +368,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
       val headSerialCommit = headFlushOnCommit && !headFenceReq
       val headFenceDone = headFenceReq && io.fenceDone
       val headNextPc = headEntry.pc + Mux(headEntry.isRVC, 2.U(ssParams.vaddrBitsExtended.W), 4.U(ssParams.vaddrBitsExtended.W))
-      val localRedirectValid = headException || interruptTake || headTrapReturn || headSerialCommit || headFenceDone
+      val localRedirectValid = headException || interruptTake || headTrapReturn || headSerialCommit || headFenceDone || wfiResume
 
       io.trap.valid := headException || interruptTake
       io.trap.bits.exception := headException
@@ -411,7 +413,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
         val entryException = robMem(idx.value).exception
         val entryTrapReturn = isTrapReturnInst(robMem(idx.value).instr)
         val entryFlushOnCommit = robMem(idx.value).flush_on_commit
-        val specialHeadCommit = i.U === 0.U && (headTrapReturn || headSerialCommit || headFenceDone)
+        val specialHeadCommit = i.U === 0.U && (headTrapReturn || headSerialCommit || headFenceDone || wfiResume)
         val redirect = io.redirect.valid || State === s_walk || (io.localRedirect.valid && !specialHeadCommit)
 
         dontTouch(entryExists)

@@ -191,6 +191,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
     val trapTarget = Output(UInt(ssParams.vaddrBitsExtended.W))
     val trapReturnTarget = Output(UInt(ssParams.vaddrBitsExtended.W))
     val interrupt = Output(Valid(new CoreInterruptCause))
+    val wfiWake = Output(Bool())
     val hartId = Input(UInt(ssParams.xlen.W))
 
     val difftest = Output(new DiffCSRState)
@@ -537,6 +538,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
 
   io.interrupt.valid := machineEligible || supervisorEligible
   io.interrupt.bits.cause := interruptCause
+  io.wfiWake := (mipValue & reg_mie).orR || io.interrupts.debug
 
   // ========== Trap handling ==========
   val trapCause = io.trap.bits.cause
