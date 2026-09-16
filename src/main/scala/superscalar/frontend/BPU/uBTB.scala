@@ -120,12 +120,13 @@ case class uBTBParams(
   }
 
   // meta 在后续后用来训练分支预测器
-  val s2_meta = RegEnable(s1_req_rmeta.asTypeOf(io.meta), s1_fire)
-  io.meta := s2_meta
+  io.meta := s1_req_rmeta.asTypeOf(io.meta)
 
   io.doing_reset := doing_reset
 
   val s1_update = RegNext(io.update)
+  val update_idx = io.update.bits.pc >> (log2Ceil(ssParams.fetchWidth) + 1)
+  val update_meta_read = VecInit(meta.read(update_idx, io.update.valid).map(_.asTypeOf(new uBTBMeta)))
 
   val max_offset_value = (~(0.U)((offsetSz-1).W)).asSInt
   val min_offset_value = Cat(1.B, (0.U)((offsetSz-1).W)).asSInt
@@ -138,7 +139,10 @@ case class uBTBParams(
 
   val s1_update_wbtb_meta     = Wire(Vec(bankWidth, new uBTBMeta))
 
-  val s1_update_meta = s1_update.bits.meta.asTypeOf(new uBTBPredictMeta)
+  val s1_update_meta = Wire(new uBTBPredictMeta)
+  for (w <- 0 until bankWidth) {
+    s1_update_meta.ctrs(w) := update_meta_read(w).ctr
+  }
 
   // 更新meta 数据 ，在update的时候进行更新
   // 更新 tag , br 和 ctr
@@ -153,7 +157,7 @@ case class uBTBParams(
       val was_taken =  (s1_update.bits.cfi_idx.valid && s1_update.bits.cfi_idx.bits === w.U &&
       (
         (s1_update.bits.cfi_is_br && s1_update.bits.cfi_taken) ||
-        s1_update.bits.cfi_is_jal
+        s1_update.bits.cfi_is_jal || s1_update.bits.cfi_is_jalr
       )
       )
       // meta 也是传递过去的

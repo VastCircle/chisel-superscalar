@@ -6,6 +6,7 @@ import superscalar._
 import org.chipsalliance.cde.config.Parameters
 import utility._
 import superscalar.common._
+import superscalar.backend.BackendBundles.CommitSignal
 import freechips.rocketchip.regmapper.RegField.w
 import superscalar.frontend.BPU.{PredictorResponse, PredictorRequest, SelectedBranchPrediction}
 import superscalar.RedirectBundle.selectOldestRedirect
@@ -29,6 +30,7 @@ import superscalar.RedirectBundle.selectOldestRedirect
 class ftq_pc_entry(implicit p: Parameters) extends SSBundle {
 
   val startPC       = UInt(ssParams.vaddrBitsExtended.W)  // 取指块起始PC
+  val cfi_idx        = Valid(UInt(log2Ceil(ssParams.fetchWidth).W))
 
   def toIfuBundle = {
     val ifuBundle = Wire(new IFURequestBundle)
@@ -41,8 +43,7 @@ class ftq_pc_entry(implicit p: Parameters) extends SSBundle {
     ifuBundle.startPC := this.startPC
     ifuBundle.fallThroughPC := bankAligned + ssParams.fetchBytes.U
     ifuBundle.fetchMask := fetchMask
-    ifuBundle.cfi_idx.bits := 0.U
-    ifuBundle.cfi_idx.valid := false.B
+    ifuBundle.cfi_idx := this.cfi_idx
     ifuBundle
   }
 
@@ -187,6 +188,11 @@ class UpdateBpuBundle(implicit p: Parameters) extends SSBundle {
   val ftqPtr = new FtqPtr
   val actualTaken = Bool()
   val actualTarget = UInt(ssParams.vaddrBitsExtended.W)
+  val cfi_idx = Valid(UInt(log2Ceil(ssParams.fetchWidth).W))
+  val cfi_mispredicted = Bool()
+  val cfi_is_br = Bool()
+  val cfi_is_jal = Bool()
+  val cfi_is_jalr = Bool()
   
   // 多级预测器更新支持
   val ghr = UInt(ssParams.bpuGHRWidth.W)  // 更新时使用的GHR值
@@ -454,7 +460,38 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   
   // 通过 io.toBpu.redirect 发送回 BPU
   io.toBpu.redirect := backend_redirect
-  io.toBpu.update := DontCare
+
+  val commitUpdate = Wire(new CommitSignal)
+  commitUpdate := 0.U.asTypeOf(new CommitSignal)
+  for (i <- (0 until ssParams.commitWidth).reverse) {
+    when (io.fromBackend.commit(i).valid && !io.fromBackend.commit(i).is_walk &&
+      io.fromBackend.commit(i).is_br && io.fromBackend.commit(i).resolved) {
+      commitUpdate := io.fromBackend.commit(i)
+    }
+  }
+
+  val bpuUpdate = Wire(Valid(new UpdateBpuBundle))
+  bpuUpdate.valid := commitUpdate.valid && commitUpdate.is_br && commitUpdate.resolved
+  bpuUpdate.bits.ftqPtr := commitUpdate.ftqPtr
+  bpuUpdate.bits.actualTaken := commitUpdate.actual_taken
+  bpuUpdate.bits.actualTarget := commitUpdate.actual_target
+  bpuUpdate.bits.cfi_idx.valid := true.B
+  bpuUpdate.bits.cfi_idx.bits := commitUpdate.cfi_idx
+  bpuUpdate.bits.cfi_mispredicted := false.B
+  bpuUpdate.bits.cfi_is_br := commitUpdate.cfi_type === CFI_BR
+  bpuUpdate.bits.cfi_is_jal := commitUpdate.cfi_type === CFI_JAL
+  bpuUpdate.bits.cfi_is_jalr := commitUpdate.cfi_type === CFI_JALR
+  bpuUpdate.bits.ghr := 0.U
+  bpuUpdate.bits.is_commit_update := bpuUpdate.valid
+  bpuUpdate.bits.br_mask := Mux(
+    commitUpdate.cfi_type === CFI_BR,
+    UIntToOH(commitUpdate.cfi_idx, ssParams.bankWidth),
+    0.U
+  )
+  bpuUpdate.bits.cfi_taken := commitUpdate.actual_taken
+  bpuUpdate.bits.pc := commitUpdate.pc & (~((ssParams.fetchBytes - 1).U(ssParams.vaddrBitsExtended.W)))
+  bpuUpdate.bits.meta := 0.U
+  io.toBpu.update := bpuUpdate
   
   // 调试信号
   dontTouch(bpuRedirect)
@@ -476,6 +513,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   val frombpu_pc_entry = WireInit(0.U.asTypeOf(new ftq_pc_entry))
 
   frombpu_pc_entry.startPC := select_bpu_resp.bits.pc
+  frombpu_pc_entry.cfi_idx := select_bpu_resp.bits.cfi_idx
 
 
 
@@ -592,7 +630,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   // 如果上个周期bpu 刚传输过来当前cycle需要使用的数据 ， 直接bypass 过来
 
   val toifu_data = Mux(bpu_bypass_fire,bpu_last_cycle_data.toIfuBundle,
-                   Mux(redirect_valid && redirect_ftq_ptr.value === ifuPtr.value, redirect_target.asTypeOf(new ftq_pc_entry).toIfuBundle,
+                   Mux(redirect_valid && redirect_ftq_ptr.value === ifuPtr.value, backend_redirect_pc_entry.toIfuBundle,
                    ifu_req_entry.toIfuBundle))
   
   

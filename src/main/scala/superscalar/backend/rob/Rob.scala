@@ -72,6 +72,10 @@ class RobEntry(implicit p: Parameters) extends SSBundle {
   val cfi_idx = UInt(log2Ceil(ssParams.fetchWidth).W)  // 控制流指令在取指块中的索引
 
   val is_br = Bool() // 是否是分支指令
+  val cfi_type = UInt(CFI_SZ.W)
+  val actual_taken = Bool()
+  val actual_target = UInt(ssParams.vaddrBitsExtended.W)
+  val resolved = Bool()
 
   // val ftq_ptr = new FTQPtr()  // 通过ftq表项和 offset 就可以直接寻址pc
   // val ftq_offset = UInt(ssParams.fetchWidth.W)
@@ -303,6 +307,10 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
         robMem(idx.value).trapValue := 0.U
         robMem(idx.value).ftq_ptr := uop.ftqPtr
         robMem(idx.value).cfi_idx := uop.cfi_idx
+        robMem(idx.value).cfi_type := CFI_X
+        robMem(idx.value).actual_taken := false.B
+        robMem(idx.value).actual_target := uop.pc
+        robMem(idx.value).resolved := false.B
 
         robMem(idx.value).ldq_ptr := uop.ldq_ptr
         robMem(idx.value).stq_ptr := uop.stq_ptr
@@ -314,7 +322,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
         robMem(idx.value).sfence.valid := false.B
         robMem(idx.value).sfence.bits := 0.U.asTypeOf(new SfenceReq)
 
-        robMem(idx.value).is_br := uop.allocate_snapshot  // 简单判断是否是分支指令，后续可以根据具体的 br_type 进行更细粒度的分类
+        robMem(idx.value).is_br := uop.br_type =/= B_N
 
 
       }
@@ -344,6 +352,13 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
           robMem(idx).sfence := wb.bits.sfence
         }
         robMem(idx).isMMIO := wb.bits.isMMIO
+        when (wb.bits.uop.br_type =/= B_N) {
+          robMem(idx).resolved := true.B
+          robMem(idx).actual_taken := wb.bits.redirect.bits.taken
+          robMem(idx).actual_target := wb.bits.redirect.bits.target
+          robMem(idx).cfi_type := wb.bits.redirect.bits.cfi_type
+          robMem(idx).cfi_idx := wb.bits.redirect.bits.cfi_idx
+        }
           // 如果是分支指令且预测失败 (假设 ExuOutput 有 redirect 标志)
           // robMem(idx).is_mispred := wb.bits.redirect 
         }
@@ -489,6 +504,11 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     io.commit(i).uses_stq := robMem(idx.value).uses_stq
 
     io.commit(i).is_br := robMem(idx.value).is_br
+    io.commit(i).cfi_type := robMem(idx.value).cfi_type
+    io.commit(i).actual_taken := robMem(idx.value).actual_taken
+    io.commit(i).actual_target := robMem(idx.value).actual_target
+    io.commit(i).cfi_idx := robMem(idx.value).cfi_idx
+    io.commit(i).resolved := robMem(idx.value).resolved
 
     io.commit(i).is_walk := State === s_walk
     

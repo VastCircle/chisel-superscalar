@@ -125,7 +125,10 @@ class BruUnit(implicit p: Parameters) extends SSModule
   // RISC-V 要求指令地址 4 字节对齐
   val target_misaligned = target_pc(1, 0) =/= 0.U
 
-  val cfi_idx = uop.pc(ssParams.fetchWidth - 1, 1)
+  val cfi_idx = uop.pc(
+    log2Ceil(ssParams.fetchWidth) + log2Ceil(ssParams.coreInstBytes) - 1,
+    log2Ceil(ssParams.coreInstBytes)
+  )
 
   
   
@@ -162,6 +165,7 @@ class BruUnit(implicit p: Parameters) extends SSModule
   // io.writeBack.bits.redirect := mispredicted
   // io.writeBack.bits.redirect_pc := target_pc // 先pc吧
   io.writeBack.bits.debug_pc := uop.pc
+
   
 
   

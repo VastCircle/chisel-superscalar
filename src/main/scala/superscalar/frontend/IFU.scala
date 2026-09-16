@@ -25,6 +25,7 @@ class toIBufferBundle(implicit p: Parameters) extends SSBundle {
   val validMask = UInt(ssParams.fetchWidth.W)
   val predTaken = Bool()
   val predTarget = UInt(ssParams.xlen.W)
+  val predIdx = Valid(UInt(log2Ceil(ssParams.fetchWidth).W))
   val exception = Vec(ssParams.fetchWidth, Bool())
   val exceptionCause = Vec(ssParams.fetchWidth, UInt(16.W))
   val mmio = Vec(ssParams.fetchWidth, Bool())
@@ -246,6 +247,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   io.toIBuffer.bits.validMask := f3_final_valid_mask.asUInt
   io.toIBuffer.bits.predTaken := f3_pred_taken
   io.toIBuffer.bits.predTarget := f3_pred_target
+  io.toIBuffer.bits.predIdx := f3_ftq_req.cfi_idx
   io.toIBuffer.bits.exception := f3_instException
   io.toIBuffer.bits.exceptionCause := f3_instExceptionCause
   io.toIBuffer.bits.mmio := f3_instMMIO

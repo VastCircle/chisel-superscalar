@@ -144,8 +144,19 @@ class BPU(implicit p: Parameters) extends SSModule {
   val reset_pc = io.initPC
 
   // ========== PC管理 ==========
-  val currentPC = WireInit(reset_pc)
-  
+  val s0PcReg = RegInit(0.U(ssParams.vaddrBitsExtended.W))
+  val startInitialized = RegInit(false.B)
+  val startRequest = io.start && !startInitialized
+
+  val s0_fire,s1_fire,s2_fire,s3_fire = WireInit(false.B)
+  val s0_pc = Wire(UInt(ssParams.vaddrBitsExtended.W))
+
+  when (!io.start) {
+    startInitialized := false.B
+  }.elsewhen(startRequest && s0_fire) {
+    startInitialized := true.B
+  }
+
   // ========== 维护发送给 FTQ 的 bundle（包含所有 stage 的结果）==========
   val toFtqBundle = WireInit(0.U.asTypeOf(new BPUtoFTQBundle()))
   
@@ -153,11 +164,7 @@ class BPU(implicit p: Parameters) extends SSModule {
   dontTouch(toFtqBundle)
 
   val redirect_req = io.fromFtq.redirect
-  val redirect_req_reg = RegNext(redirect_req)
-
   val s1_ready,s2_ready,s3_ready = WireInit(false.B)
-  
-  val s0_fire,s1_fire,s2_fire,s3_fire = WireInit(false.B)
   val s1_flush,s2_flush,s3_flush = WireInit(false.B)
   
   // Stage valid 寄存器
@@ -165,10 +172,10 @@ class BPU(implicit p: Parameters) extends SSModule {
 
   val s2_redirect = WireInit(false.B)
   
-  // Flush 信号：来自 redirect
+  // Flush all in-flight prediction requests on a backend redirect.
   s3_flush := io.fromFtq.redirect.valid
-  s2_flush := s3_flush
-  s1_flush := s2_flush || s2_redirect
+  s2_flush := io.fromFtq.redirect.valid
+  s1_flush := io.fromFtq.redirect.valid
 
   dontTouch(s1_ready)
   dontTouch(s2_ready)
@@ -186,9 +193,6 @@ class BPU(implicit p: Parameters) extends SSModule {
   // 使用 valid_reg 作为 s*_valid
   val s0_valid = s0_fire
 
-  // ========== 预测请求 PC ==========
-  val s0_pc = currentPC
-  
   // ========== 向所有预测器发送请求 ==========
   val s0_mask = fetchMask(s0_pc)
   predictorStages.foreach { stage =>
@@ -238,8 +242,8 @@ class BPU(implicit p: Parameters) extends SSModule {
   
   // Ready 信号：下一级 ready 且所有对应预测器 ready，或者当前级没有有效数据或者被 flush
   // 不加入flush 是因为 假设 s2_flush , 然后s2_ready 了, 但是此时 s2_valid 在下周期是拉不高的
-  s1_ready := s1_fire || !s1_valid 
-  s2_ready := s2_fire || !s2_valid  
+  s1_ready := s1_fire || !s1_valid
+  s2_ready := s2_fire || !s2_valid
   // s3_ready := s3_fire || !s3_valid 
 
 
@@ -249,8 +253,8 @@ class BPU(implicit p: Parameters) extends SSModule {
     case Some(reset) => reset
   }.foldLeft(false.B)(_ || _)
 
-  s0_fire := s1_ready && !anyPredictorResetting && s1_pred_ready
-  s1_fire := s1_valid && s2_ready && s2_pred_ready && io.toFtq.ready
+  s0_fire := s1_ready && !anyPredictorResetting && s1_pred_ready && !io.fromFtq.redirect.valid
+  s1_fire := s1_valid && io.toFtq.ready && !io.fromFtq.redirect.valid
   s2_fire := s2_valid 
   // s3_fire := s3_valid 
   dontTouch(anyPredictorResetting)
@@ -403,6 +407,12 @@ class BPU(implicit p: Parameters) extends SSModule {
     redirect = false.B
   )
 
+  // The register update takes effect after the current cycle. Bypass the
+  // just-consumed S1 prediction so a simultaneous S0 request sees the next PC.
+  s0_pc := Mux(startRequest, io.initPC,
+    Mux(redirect_req.valid, redirect_req.bits.target,
+      Mux(s1_fire, s1_selectedPred.predicted_pc, s0PcReg)))
+
   // S2 预测结果
   val s2_selectedPred = buildSelectedPrediction(
     pc = s2_pc,
@@ -427,12 +437,12 @@ class BPU(implicit p: Parameters) extends SSModule {
   toFtqBundle.meta := composedMeta
     
   // S2 结果 ready 时更新并发送（延迟 2 周期，使用 fire 信号）
-  toFtqBundle.stage2Pred.valid := mergedStage2Resp.valid
+  toFtqBundle.stage2Pred.valid := false.B
   toFtqBundle.stage2Pred.bits := s2_selectedPred
 
   
   // 注意：s1_fire 已经包含了 io.toFtq.ready 的检查，所以这里不需要再检查
-  val shouldSend = s2_fire && mergedStage2Resp.valid && s2_redirect || s1_fire && mergedStage1Resp.valid 
+  val shouldSend = s1_fire && mergedStage1Resp.valid
 
   
   io.toFtq.valid := shouldSend
@@ -441,17 +451,12 @@ class BPU(implicit p: Parameters) extends SSModule {
   val ghr_restore = WireInit(0.U.asTypeOf(Valid(UInt(ssParams.bpuGHRWidth.W))))
   
   // ========== PC更新 ==========
-  when(redirect_req_reg.valid) {
-    // 来自 FTQ 的统一重定向（包括后端重定向和 BPU 覆盖重定向）
-    currentPC := redirect_req_reg.bits.target
-    // 恢复GHR
-    ghr_restore.valid := true.B
-    ghr_restore.bits := io.fromFtq.update.bits.ghr
-  }.elsewhen(s2_fire && s2_redirect) {
-    // 正常预测流程：使用 S2 预测结果更新PC
-    currentPC := s2_selectedPred.predicted_pc
-  }.elsewhen(s1_fire) {
-    currentPC := s1_selectedPred.predicted_pc
+  when (startRequest) {
+    s0PcReg := io.initPC
+  }.elsewhen (redirect_req.valid) {
+    s0PcReg := redirect_req.bits.target
+  }.elsewhen (s1_fire) {
+    s0PcReg := s1_selectedPred.predicted_pc
   }
 
   ghr.io.restore := ghr_restore
@@ -465,22 +470,25 @@ class BPU(implicit p: Parameters) extends SSModule {
     // 为每个预测器构造更新Bundle，使用拆分后的meta
     for (i <- predictorStages.indices) {
       val predictorUpdate = Wire(Valid(new PredictorUpdate))
-      predictorUpdate.valid := true.B
       predictorUpdate.bits.pc := update.bits.pc
       predictorUpdate.bits.target := update.bits.actualTarget
       predictorUpdate.bits.br_mask := update.bits.br_mask
-      predictorUpdate.bits.cfi_idx.valid := update.bits.actualTaken
-      predictorUpdate.bits.cfi_idx.bits := 0.U  // TODO: 从FTQ获取
+      predictorUpdate.bits.cfi_idx := update.bits.cfi_idx
       predictorUpdate.bits.cfi_taken := update.bits.cfi_taken
-      predictorUpdate.bits.cfi_mispredicted := false.B  // TODO: 从FTQ获取
-      predictorUpdate.bits.cfi_is_br := true.B  // TODO: 从FTQ获取
-      predictorUpdate.bits.cfi_is_jal := false.B  // TODO: 从FTQ获取
-      predictorUpdate.bits.cfi_is_jalr := false.B  // TODO: 从FTQ获取
+      predictorUpdate.bits.cfi_mispredicted := update.bits.cfi_mispredicted
+      predictorUpdate.bits.cfi_is_br := update.bits.cfi_is_br
+      predictorUpdate.bits.cfi_is_jal := update.bits.cfi_is_jal
+      predictorUpdate.bits.cfi_is_jalr := update.bits.cfi_is_jalr
       predictorUpdate.bits.ghr := update.bits.ghr
       predictorUpdate.bits.is_commit_update := true.B
       // 使用Composer拆分后的meta（每个预测器只收到自己的meta）
       predictorUpdate.bits.meta := composer.io.splitMetas(i)
 
+      if (predictorStages(i).stageNum == 1) {
+        predictorUpdate.valid := update.valid && update.bits.is_commit_update
+      } else {
+        predictorUpdate.valid := false.B
+      }
       predictorStages(i).io.update := predictorUpdate
     }
     

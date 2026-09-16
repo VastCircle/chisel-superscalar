@@ -142,9 +142,8 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
         ibuffer(write_idx.value).exceptionCause := io.in.bits.exceptionCause(i)
         ibuffer(write_idx.value).mmio := io.in.bits.mmio(i)
 
-        // 预测信息：只有最后一条有效指令才可能有跳转预测
-        val is_last_valid = (i.U === (in_valid_count - 1.U))
-        ibuffer(write_idx.value).predTaken := io.in.bits.predTaken && is_last_valid
+        val is_predicted_cfi = io.in.bits.predIdx.valid && io.in.bits.predIdx.bits === i.U
+        ibuffer(write_idx.value).predTaken := io.in.bits.predTaken && is_predicted_cfi
         ibuffer(write_idx.value).predTarget := io.in.bits.predTarget
       }
     }
