@@ -6,6 +6,7 @@ import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.backend.BackendParams
 import superscalar.backend.BackendBundles.ExuOutBundle
+import superscalar.BranchPredictionPerfEvents
 import superscalar.RedirectBundle
 
 /**
@@ -76,6 +77,10 @@ class ExuIO(implicit p: Parameters) extends baseExuIO {
   // 输出：写回请求
   val writeBack = Valid(new ExuOutBundle)
   
+}
+
+class BruExuIO(implicit p: Parameters) extends ExuIO {
+  val branchPredictionPerf = Output(new BranchPredictionPerfEvents)
 }
 
 class MguExuIO(implicit p: Parameters) extends baseExuIO {

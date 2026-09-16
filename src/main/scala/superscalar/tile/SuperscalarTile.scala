@@ -129,6 +129,11 @@ class SuperscalarTileModuleImp(outer: SuperscalarTile) extends BaseTileModuleImp
   BoringUtils.addSink(clintTime, "clint_mtime", disableDedup = true)
   core.io.time.valid := true.B
   core.io.time.bits := clintTime
+  BoringUtils.addSource(
+    core.io.branchPredictionPerf,
+    "superscalar_branch_prediction_perf",
+    disableDedup = true
+  )
 
   require(core.io.hartId.getWidth >= outer.hartIdSinkNode.bundle.getWidth,
     s"core hartId wire (${core.io.hartId.getWidth}b) truncates external hartId wire (${outer.hartIdSinkNode.bundle.getWidth}b)")

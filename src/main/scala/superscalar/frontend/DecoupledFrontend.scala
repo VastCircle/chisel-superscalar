@@ -42,6 +42,7 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
     // 初始化接口
     val initPC = Input(UInt(ssParams.vaddrBitsExtended.W))
     val start = Input(Bool())
+    val branchPredictionPerf = Output(new BranchPredictionPerfEvents)
     
   })
   
@@ -58,6 +59,7 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
   bpu.io.initPC := io.initPC
   bpu.io.start := io.start
   bpu.io.fromFtq <> ftq.io.toBpu
+  io.branchPredictionPerf := bpu.io.branchPredictionPerf
 
   // 目前就先直接传输了
   

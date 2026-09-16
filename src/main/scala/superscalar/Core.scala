@@ -45,6 +45,7 @@ class Core(implicit p: Parameters) extends SSModule {
     val start = Input(Bool())
     val interrupts = Input(new TileInterrupts)
     val time = Input(Valid(UInt(ssParams.xlen.W)))
+    val branchPredictionPerf = Output(new BranchPredictionPerfEvents)
    
   })
 
@@ -83,6 +84,20 @@ class Core(implicit p: Parameters) extends SSModule {
   mmu.io.csr := backend.io.mmuCsr
   mmu.io.sfence <> backend.io.sfence
   backend.io.tlbWakeup := mmu.io.wakeup
+
+  val branchPredictionPerf = WireInit(BranchPredictionPerfEvents.zero)
+  branchPredictionPerf.predictionRequests := frontend.io.branchPredictionPerf.predictionRequests
+  branchPredictionPerf.s1TakenPredictions := frontend.io.branchPredictionPerf.s1TakenPredictions
+  branchPredictionPerf.s2Overrides := frontend.io.branchPredictionPerf.s2Overrides
+  branchPredictionPerf.cfiResolved := backend.io.branchPredictionPerf.cfiResolved
+  branchPredictionPerf.conditionalResolved := backend.io.branchPredictionPerf.conditionalResolved
+  branchPredictionPerf.directionMispredicts := backend.io.branchPredictionPerf.directionMispredicts
+  branchPredictionPerf.targetMispredicts := backend.io.branchPredictionPerf.targetMispredicts
+  branchPredictionPerf.totalMispredicts := backend.io.branchPredictionPerf.totalMispredicts
+  branchPredictionPerf.correctPredictions := backend.io.branchPredictionPerf.correctPredictions
+  branchPredictionPerf.conditionalDirectionCorrect :=
+    backend.io.branchPredictionPerf.conditionalDirectionCorrect
+  io.branchPredictionPerf := branchPredictionPerf
 
 }
 

@@ -5,6 +5,7 @@ import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import difftest._
+import difftest.common.{DifftestPerf, LogPerfControl}
 import chisel3.stage.ChiselGeneratorAnnotation
 import superscalar._
 import bus.tilelink._
@@ -74,6 +75,80 @@ class SuperscalarSim(implicit p: Parameters) extends SSModule with HasDiffTestIn
   core.io.ptwMem <> fabric.io.ptwMem
   simPrint.valid := fabric.io.simPrint.valid
   simPrint.ch := fabric.io.simPrint.ch
+
+  val branchPredictionPerf = core.io.branchPredictionPerf
+  DifftestPerf("bpu_prediction_requests", branchPredictionPerf.predictionRequests)
+  DifftestPerf("bpu_s1_taken_predictions", branchPredictionPerf.s1TakenPredictions)
+  DifftestPerf("bpu_s2_overrides", branchPredictionPerf.s2Overrides)
+  DifftestPerf("bpu_cfi_resolved", branchPredictionPerf.cfiResolved)
+  DifftestPerf("bpu_conditional_resolved", branchPredictionPerf.conditionalResolved)
+  DifftestPerf("bpu_direction_mispredicts", branchPredictionPerf.directionMispredicts)
+  DifftestPerf("bpu_target_mispredicts", branchPredictionPerf.targetMispredicts)
+  DifftestPerf("bpu_total_mispredicts", branchPredictionPerf.totalMispredicts)
+  DifftestPerf("bpu_correct_predictions", branchPredictionPerf.correctPredictions)
+  DifftestPerf("bpu_conditional_direction_correct", branchPredictionPerf.conditionalDirectionCorrect)
+
+  val perfControl = LogPerfControl()
+  val cfiResolvedCounter = RegInit(0.U(64.W))
+  val conditionalResolvedCounter = RegInit(0.U(64.W))
+  val correctPredictionCounter = RegInit(0.U(64.W))
+  val conditionalDirectionCorrectCounter = RegInit(0.U(64.W))
+  val nextCfiResolvedCounter = cfiResolvedCounter + branchPredictionPerf.cfiResolved
+  val nextConditionalResolvedCounter = conditionalResolvedCounter + branchPredictionPerf.conditionalResolved
+  val nextCorrectPredictionCounter = correctPredictionCounter + branchPredictionPerf.correctPredictions
+  val nextConditionalDirectionCorrectCounter =
+    conditionalDirectionCorrectCounter + branchPredictionPerf.conditionalDirectionCorrect
+
+  cfiResolvedCounter := Mux(perfControl.clean, 0.U, nextCfiResolvedCounter)
+  conditionalResolvedCounter := Mux(perfControl.clean, 0.U, nextConditionalResolvedCounter)
+  correctPredictionCounter := Mux(perfControl.clean, 0.U, nextCorrectPredictionCounter)
+  conditionalDirectionCorrectCounter :=
+    Mux(perfControl.clean, 0.U, nextConditionalDirectionCorrectCounter)
+
+  when (perfControl.dump) {
+    val overallAccuracy = Mux(
+      nextCfiResolvedCounter === 0.U,
+      0.U,
+      nextCorrectPredictionCounter * 10000.U / nextCfiResolvedCounter
+    )
+    val conditionalDirectionAccuracy = Mux(
+      nextConditionalResolvedCounter === 0.U,
+      0.U,
+      nextConditionalDirectionCorrectCounter * 10000.U / nextConditionalResolvedCounter
+    )
+    def decimalChar(value: UInt): UInt = "h30".U(8.W) + value
+    def percentageChars(value: UInt): (UInt, UInt, UInt, UInt, UInt) = {
+      val space = "h20".U(8.W)
+      val hundreds = Mux(value >= 10000.U, decimalChar((value / 10000.U) % 10.U), space)
+      val tens = Mux(value >= 1000.U, decimalChar((value / 1000.U) % 10.U), space)
+      val ones = decimalChar((value / 100.U) % 10.U)
+      val tenths = decimalChar((value / 10.U) % 10.U)
+      val hundredths = decimalChar(value % 10.U)
+      (hundreds, tens, ones, tenths, hundredths)
+    }
+    val (overallHundreds, overallTens, overallOnes, overallTenths, overallHundredths) =
+      percentageChars(overallAccuracy)
+    val (conditionalHundreds, conditionalTens, conditionalOnes, conditionalTenths, conditionalHundredths) =
+      percentageChars(conditionalDirectionAccuracy)
+    printf(Printable.pack(
+      "[BPU_PERF][time=%d] cfi_accuracy=%c%c%c.%c%c%% " +
+        "conditional_direction_accuracy=%c%c%c.%c%c%% " +
+        "cfi_accuracy_x100=%d conditional_direction_accuracy_x100=%d\n",
+      perfControl.timer,
+      overallHundreds,
+      overallTens,
+      overallOnes,
+      overallTenths,
+      overallHundredths,
+      conditionalHundreds,
+      conditionalTens,
+      conditionalOnes,
+      conditionalTenths,
+      conditionalHundredths,
+      overallAccuracy,
+      conditionalDirectionAccuracy
+    ))
+  }
 
   // TODO: Connect UART when implemented
   // uart.tx := true.B  // Default high

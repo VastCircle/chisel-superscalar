@@ -45,6 +45,11 @@ nemu/
 tmp/
 doc/
 workload/
+!workload/
+workload/*
+!workload/Makefile
+!workload/test_branch_perf.S
+!workload/README_branch_perf.md
 XiangShan-Design-Doc/
 
 EDA-DOCKER-USER-GUIDE/

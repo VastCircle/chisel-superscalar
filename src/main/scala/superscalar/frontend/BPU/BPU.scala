@@ -35,6 +35,7 @@ class BPU(implicit p: Parameters) extends SSModule {
     // 初始 PC
     val initPC = Input(UInt(ssParams.vaddrBitsExtended.W))
     val start = Input(Bool())
+    val branchPredictionPerf = Output(new BranchPredictionPerfEvents)
   })
 
   // ========== 辅助函数 ==========
@@ -358,6 +359,12 @@ class BPU(implicit p: Parameters) extends SSModule {
 
   s2_redirect := Mux(s2_valid && s2_has_taken =/= last_s1_has_taken, true.B,
                     Mux(s2_valid && (s2_has_taken && (s2_taken_idx =/= last_s1_taken_idx || last_s1_predicted_pc =/= s2_predicted_pc)), true.B,false.B))   
+
+  val branchPredictionPerf = WireInit(BranchPredictionPerfEvents.zero)
+  branchPredictionPerf.predictionRequests := s0_fire.asUInt
+  branchPredictionPerf.s1TakenPredictions := (mergedStage1Resp.valid && s1_has_taken).asUInt
+  branchPredictionPerf.s2Overrides := (s2_redirect && !s2_flush).asUInt
+  io.branchPredictionPerf := branchPredictionPerf
 
 
   dontTouch(s2_has_taken)

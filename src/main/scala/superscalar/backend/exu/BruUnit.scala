@@ -4,6 +4,7 @@ import chisel3._
 import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
+import superscalar.BranchPredictionPerfEvents
 import superscalar.backend.BackendParams
 import superscalar.backend.decode.ImmGen
 import freechips.rocketchip.rocket.ALU._
@@ -19,7 +20,7 @@ import freechips.rocketchip.rocket.ALU._
 class BruUnit(implicit p: Parameters) extends SSModule
   with freechips.rocketchip.rocket.constants.ScalarOpConstants
 {
-  val io = IO(new ExuIO)
+  val io = IO(new BruExuIO)
 
   def Sext (x: UInt, length: Int): UInt = {
     if (x.getWidth == length) return x
@@ -102,8 +103,22 @@ class BruUnit(implicit p: Parameters) extends SSModule
   // JAL/JALR 返回地址计算（PC + 4）
   
   // 实现预测结果与实际结果比较
-  val mispredicted = (branch_taken =/= uop.pred_taken) || 
-                     (branch_taken.asBool && (target_pc =/= uop.pred_target))
+  val isConditionalBranch = uop.br_type =/= B_N && uop.br_type =/= B_J && uop.br_type =/= B_JR
+  val isControlFlow = uop.br_type =/= B_N
+  val directionMispredicted = branch_taken =/= uop.pred_taken
+  val targetMispredicted = branch_taken && uop.pred_taken && (target_pc =/= uop.pred_target)
+  val mispredicted = directionMispredicted || (branch_taken && (target_pc =/= uop.pred_target))
+
+  val branchPredictionPerf = WireInit(BranchPredictionPerfEvents.zero)
+  branchPredictionPerf.cfiResolved := (valid && isControlFlow).asUInt
+  branchPredictionPerf.conditionalResolved := (valid && isConditionalBranch).asUInt
+  branchPredictionPerf.directionMispredicts := (valid && isControlFlow && directionMispredicted).asUInt
+  branchPredictionPerf.targetMispredicts := (valid && isControlFlow && targetMispredicted).asUInt
+  branchPredictionPerf.totalMispredicts := (valid && isControlFlow && mispredicted).asUInt
+  branchPredictionPerf.correctPredictions := (valid && isControlFlow && !mispredicted).asUInt
+  branchPredictionPerf.conditionalDirectionCorrect :=
+    (valid && isConditionalBranch && !directionMispredicted).asUInt
+  io.branchPredictionPerf := branchPredictionPerf
   
   
   // 跳转目标对齐检查 

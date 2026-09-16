@@ -18,7 +18,7 @@ import superscalar.backend.exu._
 import superscalar.backend.rob._
 import superscalar.backend.csr._
 import superscalar.lsu._
-import superscalar.{FTQtoBackendIO, BackendtoFrontendIO}
+import superscalar.{BranchPredictionPerfEvents, FTQtoBackendIO, BackendtoFrontendIO}
 import superscalar.backend
 import superscalar.RedirectBundle
 import superscalar.FenceReq
@@ -62,6 +62,7 @@ class Backend(implicit p: Parameters) extends SSModule {
     val sfence = Output(Valid(new SfenceReq))
     val fencei = Output(Bool())
     val tlbWakeup = Input(Valid(new TLBWakeup))
+    val branchPredictionPerf = Output(new BranchPredictionPerfEvents)
   })
 
 
@@ -84,6 +85,17 @@ class Backend(implicit p: Parameters) extends SSModule {
   val aguUnits = Seq.fill(backendParams.numLsuExu)(Module(new AguUnit))  // 使用 numLsuExu
   val csrUnits = Seq.fill(backendParams.numCsrExu)(Module(new CsrUnit))
   val mguUnits = Seq.fill(backendParams.numMguExu)(Module(new MguUnit))
+
+  val branchPredictionPerf = WireInit(BranchPredictionPerfEvents.zero)
+  branchPredictionPerf.cfiResolved := PopCount(bruUnits.map(_.io.branchPredictionPerf.cfiResolved =/= 0.U))
+  branchPredictionPerf.conditionalResolved := PopCount(bruUnits.map(_.io.branchPredictionPerf.conditionalResolved =/= 0.U))
+  branchPredictionPerf.directionMispredicts := PopCount(bruUnits.map(_.io.branchPredictionPerf.directionMispredicts =/= 0.U))
+  branchPredictionPerf.targetMispredicts := PopCount(bruUnits.map(_.io.branchPredictionPerf.targetMispredicts =/= 0.U))
+  branchPredictionPerf.totalMispredicts := PopCount(bruUnits.map(_.io.branchPredictionPerf.totalMispredicts =/= 0.U))
+  branchPredictionPerf.correctPredictions := PopCount(bruUnits.map(_.io.branchPredictionPerf.correctPredictions =/= 0.U))
+  branchPredictionPerf.conditionalDirectionCorrect :=
+    PopCount(bruUnits.map(_.io.branchPredictionPerf.conditionalDirectionCorrect =/= 0.U))
+  io.branchPredictionPerf := branchPredictionPerf
 
   require(backendParams.numCsrExu == 1, "CSRFile is now embedded in CsrUnit and currently requires exactly one CSR execution unit")
 
