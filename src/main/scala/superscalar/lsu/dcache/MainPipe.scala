@@ -72,6 +72,7 @@ class MainPipeIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extend
     })
 
     val atomic_resp = Valid(new DCacheAtomicResp(params))
+    val lrscHold = Input(Bool())
     
     // Tag 数组读写接口
     val tagArray_read = new Bundle {
@@ -408,7 +409,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val lrscAddr = Reg(UInt((PAddrBits - offsetBits).W))
   val lrscCount = RegInit(0.U(log2Ceil(81).W))
 
-  when (lrscValid) {
+  when (lrscValid && !io.lrscHold) {
     when (lrscCount === 0.U) {
       lrscValid := false.B
     } .otherwise {

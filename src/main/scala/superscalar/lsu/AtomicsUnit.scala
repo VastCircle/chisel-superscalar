@@ -30,6 +30,7 @@ class AtomicsUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(i
     val flushSbReq = Output(Bool())
     val atomicBusy = Output(Bool())
     val atomicInFlight = Output(Bool())
+    val lrscHold = Output(Bool())
   })
 
   val sIdle :: sWaitDrain :: sTlbReq :: sTlbResp :: sTlbMiss :: sDcacheReq :: sDcacheResp :: sWaitMiss :: sWb :: Nil = Enum(9)
@@ -51,6 +52,8 @@ class AtomicsUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(i
 
   io.atomicBusy := state =/= sIdle
   io.atomicInFlight := dcacheIssued
+  io.lrscHold := state =/= sIdle && state =/= sWb &&
+    reqReg.uop.mem_cmd === M_XSC && !dcacheIssued
 
   private def isMisaligned(addr: UInt, size: UInt): Bool = MuxLookup(size, false.B)(Seq(
     0.U -> false.B,

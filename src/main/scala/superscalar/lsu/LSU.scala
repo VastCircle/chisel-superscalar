@@ -56,6 +56,7 @@ class LSU(implicit p: Parameters) extends SSModule {
   atomicsUnit.io.tlbWakeup := io.tlbWakeup
   atomicsUnit.io.mshrReady := io.fromMissQueue.mshr_ready
   atomicsUnit.io.storeDrainEmpty := io.storeDrainEmpty
+  dcache.io.lrscHold := atomicsUnit.io.lrscHold
 
   dcache.io.flush := io.redirect.valid && !atomicsUnit.io.atomicInFlight
   

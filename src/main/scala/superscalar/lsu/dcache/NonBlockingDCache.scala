@@ -24,6 +24,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     val store = Flipped(Decoupled(new DCacheStoreReq))
     val atomicReq = Flipped(Decoupled(new DCacheAtomicReq))
     val atomicResp = Output(Valid(new DCacheAtomicResp(params)))
+    val lrscHold = Input(Bool())
     val storeResp = Output(Valid(new Bundle {
       val id = UInt(log2Ceil(backendParams.sbufferSize).W)
       val hit = Bool()
@@ -218,6 +219,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   
   io.store.ready := mainPipe.io.store_req.ready
   mainPipe.io.atomic_req <> io.atomicReq
+  mainPipe.io.lrscHold := io.lrscHold
   io.atomicResp <> mainPipe.io.atomic_resp
   
   // Store 响应：向上层返回命中/未命中以及对应 SBuffer id
