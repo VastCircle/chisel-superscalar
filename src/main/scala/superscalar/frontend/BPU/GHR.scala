@@ -25,6 +25,9 @@ class GHR(implicit p: Parameters) extends SSModule {
     
     // 当前GHR值
     val currentGHR = Output(UInt(ssParams.bpuGHRWidth.W))
+
+    // 当前预测请求应使用的推测历史。
+    val predictionGHR = Output(UInt(ssParams.bpuGHRWidth.W))
     
     // 用于比较的历史值（用于覆盖预测逻辑）
     val compareGHR = Output(UInt(ssParams.bpuGHRWidth.W))
@@ -38,37 +41,39 @@ class GHR(implicit p: Parameters) extends SSModule {
   
   // 更新GHR的函数：根据分支指令数量和方向更新
   def updateGHR(oldGHR: UInt, update: GHRUpdate): UInt = {
-    val newGHR = Wire(UInt(ssParams.bpuGHRWidth.W))
-    // 左移，移入新的分支历史位
-    // update.brNum表示分支指令数量，update.takenBits表示每个分支的跳转方向
-    val shiftAmount = update.brNum
-    val takenBits = update.takenBits
-    
-    // 将takenBits左移到正确位置，然后与左移后的GHR合并
-    newGHR := (oldGHR << shiftAmount) | takenBits
-    newGHR
+    var nextGHR = oldGHR
+    for (i <- 0 until ssParams.bankWidth) {
+      val shifted = Cat(nextGHR(ssParams.bpuGHRWidth - 2, 0), update.takenBits(i))
+      nextGHR = Mux(update.branchMask(i), shifted, nextGHR)
+    }
+    nextGHR
   }
+
+  val speculativeNext = Wire(UInt(ssParams.bpuGHRWidth.W))
+  speculativeNext := Mux(
+    io.specUpdate.valid,
+    updateGHR(specGHR, io.specUpdate.bits),
+    specGHR
+  )
 
   
   // 推测更新（预测时）
   when(io.specUpdate.valid) {
-    specGHR := updateGHR(ghr, io.specUpdate.bits)
+    specGHR := speculativeNext
   }
   
   // 非推测更新（指令提交后）
   when(io.commitUpdate.valid) {
     ghr := updateGHR(ghr, io.commitUpdate.bits)
-    // 提交后，推测GHR也应该更新
-    specGHR := ghr
   }
   
-  // 恢复（重定向时）
+  // 恢复（重定向时）。这里只恢复推测历史，提交态历史由 commitUpdate 维护。
   when(io.restore.valid) {
-    ghr := io.restore.bits
     specGHR := io.restore.bits
   }
   
   io.currentGHR := ghr
+  io.predictionGHR := Mux(io.restore.valid, io.restore.bits, speculativeNext)
   io.compareGHR := specGHR
 }
 
@@ -77,5 +82,6 @@ class GHR(implicit p: Parameters) extends SSModule {
  */
 class GHRUpdate(implicit p: Parameters) extends SSBundle {
   val brNum = UInt(log2Ceil(ssParams.bankWidth + 1).W)  // 分支指令数量（0到bankWidth）
+  val branchMask = UInt(ssParams.bankWidth.W)           // 每个槽位是否包含条件分支
   val takenBits = UInt(ssParams.bankWidth.W)            // 每个分支的跳转方向（1=taken, 0=not taken）
 }

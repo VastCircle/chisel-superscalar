@@ -196,12 +196,14 @@ class BPU(implicit p: Parameters) extends SSModule {
   val s0_valid = s0_fire
 
   // ========== 向所有预测器发送请求 ==========
+  // 新请求使用推测历史，而不是提交态 GHR。GHR 模块会对本拍 S1 更新做旁路。
+  val s0_ghr = ghr.io.predictionGHR
   val s0_mask = fetchMask(s0_pc)
   predictorStages.foreach { stage =>
     val req = Wire(Valid(new PredictorRequest))
     req.valid := s0_valid
     req.bits.pc := s0_pc
-    req.bits.ghr := ghr.io.currentGHR
+    req.bits.ghr := s0_ghr
     req.bits.fetchMask := s0_mask  // 传递fetchMask
     stage.io.req := req
   }
@@ -267,7 +269,7 @@ class BPU(implicit p: Parameters) extends SSModule {
   // Stage 0 -> Stage 1 (1周期延迟，uBTB响应)
   val s1_pc = RegEnable(s0_pc,reset_pc, s0_fire)
   val s1_mask = RegEnable(fetchMask(s0_pc),0.U.asTypeOf(s0_mask), s0_fire)
-  val s1_ghr = RegEnable(ghr.io.currentGHR, s0_fire)
+  val s1_ghr = RegEnable(s0_ghr, s0_fire)
   val s1_ftqPtr = RegEnable(io.fromFtq.ftqPtr, s0_fire)
   
   // Stage 1 -> Stage 2 (2周期延迟，GShare响应)
@@ -312,6 +314,7 @@ class BPU(implicit p: Parameters) extends SSModule {
   // val mergedStage3Resp = Wire(Valid(new PredictorResponse))
   
   mergedStage1Resp.bits := stage1Resp
+  mergedStage1Resp.bits.ghr := s1_ghr
   mergedStage1Resp.valid := s1_fire && !s1_flush
   
 
@@ -342,7 +345,7 @@ class BPU(implicit p: Parameters) extends SSModule {
 
 
   mergedStage2Resp.bits.preds := preds
-  mergedStage2Resp.bits.ghr := stage2DirResp.ghr
+  mergedStage2Resp.bits.ghr := s2_ghr
                              
   // meta：优先使用方向预测器（GShare）的 meta（目前为 0），其次 L1BTB，再次 Stage1
   mergedStage2Resp.bits.stage := 2.U
@@ -389,19 +392,42 @@ class BPU(implicit p: Parameters) extends SSModule {
   
   
   // ========== GHR推测更新 ==========
-  // 根据 S1 预测结果推测更新GHR（多槽位）
-  // 注意：现在覆盖决策在 FTQ 中，这里只用 S1 的结果做推测更新
+  // 只把当前 fetch block 中、第一条预测 taken CFI 之前的条件分支写入历史。
+  // 这样既保留前面的 not-taken 分支，也不会把 taken 分支之后的指令带入历史。
+  def historyBranchMask(fetchMask: UInt, preds: Vec[BranchPrediction]): UInt = {
+    var stopped = false.B
+    val mask = (0 until ssParams.bankWidth).map { i =>
+      val isConditional = fetchMask(i) && preds(i).valid && preds(i).is_br
+      val include = isConditional && !stopped
+      stopped = stopped || (include && preds(i).taken)
+      include
+    }
+    VecInit(mask).asUInt
+  }
+
+  def historyAfterPrediction(
+    base: UInt,
+    branchMask: UInt,
+    takenBits: UInt
+  ): UInt = {
+    var next = base
+    for (i <- 0 until ssParams.bankWidth) {
+      val shifted = Cat(next(ssParams.bpuGHRWidth - 2, 0), takenBits(i))
+      next = Mux(branchMask(i), shifted, next)
+    }
+    next
+  }
+
+  val s1_history_mask = historyBranchMask(s1_mask, mergedStage1Resp.bits.preds)
+  val s1_taken_bits = VecInit((0 until ssParams.bankWidth).map { i =>
+    mergedStage1Resp.bits.preds(i).taken && s1_history_mask(i)
+  }).asUInt
+
   val spec_ghr_update = Wire(Valid(new GHRUpdate))
-  val br_mask = VecInit((0 until ssParams.bankWidth).map { i =>
-    s1_mask(i) && mergedStage1Resp.bits.preds(i).is_br
-  }).asUInt
-  val taken_bits = VecInit((0 until ssParams.bankWidth).map { i =>
-    mergedStage1Resp.bits.preds(i).taken && br_mask(i)
-  }).asUInt
-  
-  spec_ghr_update.valid := s1_fire && (br_mask =/= 0.U)
-  spec_ghr_update.bits.brNum := PopCount(br_mask)
-  spec_ghr_update.bits.takenBits := taken_bits
+  spec_ghr_update.valid := s1_fire && (s1_history_mask =/= 0.U)
+  spec_ghr_update.bits.brNum := PopCount(s1_history_mask)
+  spec_ghr_update.bits.branchMask := s1_history_mask
+  spec_ghr_update.bits.takenBits := s1_taken_bits
   ghr.io.specUpdate := spec_ghr_update
   
   // ========== 输出到FTQ ==========
@@ -505,7 +531,37 @@ class BPU(implicit p: Parameters) extends SSModule {
   io.toFtq.valid := shouldSend
   io.toFtq.bits := toFtqBundle
 
+  val s2_history_mask = historyBranchMask(s2_mask, mergedStage2Resp.bits.preds)
+  val s2_taken_bits = VecInit((0 until ssParams.bankWidth).map { i =>
+    mergedStage2Resp.bits.preds(i).taken && s2_history_mask(i)
+  }).asUInt
+  val s2_history_after_prediction = historyAfterPrediction(
+    s2_ghr,
+    s2_history_mask,
+    s2_taken_bits
+  )
+
+  val redirect_history_mask = Mux(
+    redirect_req.bits.cfi_type === CFI_BR,
+    UIntToOH(redirect_req.bits.cfi_idx, ssParams.bankWidth),
+    0.U(ssParams.bankWidth.W)
+  )
+  val redirect_taken_bits = redirect_history_mask & Fill(ssParams.bankWidth, redirect_req.bits.taken)
+  val redirect_history = historyAfterPrediction(
+    ghr.io.currentGHR,
+    redirect_history_mask,
+    redirect_taken_bits
+  )
+
+  // 启动时清空历史；后端 redirect 时从提交态历史恢复，并纳入实际条件分支结果。
+  // S2 override 则使用该 fetch block 的 prediction-time history 重放最终预测。
   val ghr_restore = WireInit(0.U.asTypeOf(Valid(UInt(ssParams.bpuGHRWidth.W))))
+  ghr_restore.valid := startRequest || redirect_req.valid || (s2_redirect && s2_has_prediction)
+  ghr_restore.bits := Mux(
+    startRequest,
+    0.U,
+    Mux(redirect_req.valid, redirect_history, s2_history_after_prediction)
+  )
   
   // ========== PC更新 ==========
   when (startRequest) {
@@ -551,6 +607,7 @@ class BPU(implicit p: Parameters) extends SSModule {
     val ghr_update = Wire(Valid(new GHRUpdate))
     ghr_update.valid := true.B
     ghr_update.bits.brNum := PopCount(update.bits.br_mask)
+    ghr_update.bits.branchMask := update.bits.br_mask
     ghr_update.bits.takenBits := update.bits.br_mask & Fill(ssParams.bankWidth, update.bits.cfi_taken)
     ghr.io.commitUpdate := ghr_update
   }.otherwise {
