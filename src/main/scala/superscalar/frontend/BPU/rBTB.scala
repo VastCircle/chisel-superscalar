@@ -59,7 +59,7 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   val offsetSz      = params.offsetSz
   val nWrBypassEntries = 2
 
-  val btbMetaSz = tagSz + 1
+  val btbMetaSz = tagSz + 2
   val btbEntrySz = offsetSz 
 
  
@@ -81,6 +81,7 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   }
 
   class L1BTBMeta extends Bundle {
+    val is_cfi = Bool()   // 是否是控制流指令
     val is_br = Bool()   // 是否是分支指令
     val tag = UInt(tagSz.W)
   }
@@ -143,9 +144,9 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   // 命中时输出预测结果
   for (i <- 0 until bankWidth) {
       // tag 保存的都是一致的
-      io.bpuResp(i).valid := Mux(s2_hit && !doing_reset, true.B, false.B)
-      io.bpuResp(i).is_br := s2_hit_meta(i).is_br   // 是否是分支
-      io.bpuResp(i).is_jal := !s2_hit_meta(i).is_br // 是否是jal
+      io.bpuResp(i).valid := s2_hit && s2_hit_meta(i).is_cfi && s2_hit_meta(i).is_br && !doing_reset
+      io.bpuResp(i).is_br := s2_hit_meta(i).is_cfi && s2_hit_meta(i).is_br
+      io.bpuResp(i).is_jal := false.B
       io.bpuResp(i).predicted_pc := (s2_pc.asSInt + (i << 1).S + s2_hit_btb(i).offset).asUInt
       io.bpuResp(i).stage := 2.U
       io.bpuResp(i).ghr := 0.U // TODO: 先返回0
@@ -180,6 +181,10 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
 
       // 所有的tag都是一样的
       s1_update_wbtb_meta(w).tag := s1_update.bits.pc >> (log2Ceil(nSets) + log2Ceil(ssParams.fetchWidth) + 1)
+      s1_update_wbtb_meta(w).is_cfi := s1_update.bits.br_mask(w) ||
+        (s1_update.bits.cfi_idx.valid &&
+          (s1_update.bits.cfi_is_jal || s1_update.bits.cfi_is_jalr) &&
+          s1_update.bits.cfi_idx.bits === w.U)
       s1_update_wbtb_meta(w).is_br := s1_update.bits.br_mask(w)
 
   }
@@ -193,14 +198,23 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
     Fill(bankWidth, s1_update.bits.cfi_idx.valid && s1_update.valid && s1_update.bits.cfi_taken && s1_update.bits.is_commit_update))
 
   // 写meta的情况
-  val s1_update_wmeta_mask = ((s1_update_wbtb_mask | s1_update.bits.br_mask) &
-    Fill(bankWidth, s1_update.valid && s1_update.bits.is_commit_update))
+  val s1_update_cfi_mask = s1_update.bits.br_mask |
+    (UIntToOH(s1_update.bits.cfi_idx.bits) &
+      Fill(bankWidth, s1_update.bits.cfi_idx.valid &&
+        (s1_update.bits.cfi_is_jal || s1_update.bits.cfi_is_jalr)))
+
+  // Rebuild the whole metadata row on every committed CFI update so an
+  // entry replacement cannot retain a stale CFI in another bank.
+  val s1_update_wmeta_mask = Fill(
+    bankWidth,
+    s1_update.valid && s1_update.bits.is_commit_update
+  )
 
   val s1_update_way_mask = UIntToOH(s1_update_meta.way) 
 
   // 处理复位的情况
   btb.zipWithIndex.foreach{case (w, index) => 
-    when (index.U === s1_update_way) {
+    when (doing_reset || index.U === s1_update_way) {
       w.write(
       Mux(doing_reset,
         reset_idx,
@@ -215,7 +229,7 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
 
 
   meta.zipWithIndex.foreach{case (w, index) => 
-    when (index.U === s1_update_way) {
+    when (doing_reset || index.U === s1_update_way) {
         w.write(
       Mux(doing_reset,
         reset_idx,

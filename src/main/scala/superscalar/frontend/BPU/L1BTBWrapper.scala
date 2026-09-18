@@ -20,7 +20,7 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
   val metaSize = ssParams.bankWidth * 2
   val l1Params = L1BTBParams()
   val mems = Seq(
-    ("L1BTB_meta", l1Params.nSets, ssParams.bankWidth * (ssParams.vaddrBitsExtended - log2Ceil(l1Params.nSets) - log2Ceil(ssParams.fetchWidth) - 1 + 2 + 1)),
+    ("L1BTB_meta", l1Params.nSets, ssParams.bankWidth * (ssParams.vaddrBitsExtended - log2Ceil(l1Params.nSets) - log2Ceil(ssParams.fetchWidth) - 1 + 2 + 2)),
     ("L1BTB_btb",  l1Params.nSets, ssParams.bankWidth * l1Params.offsetSz)
   )
 

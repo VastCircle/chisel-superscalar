@@ -10,7 +10,7 @@ import superscalar.frontend.BPU.{BranchPredictionUpdate, BranchPrediction}
 
 case class uBTBParams(
   nSets: Int = 256,
-  offsetSz: Int = 13
+  offsetSz: Int = 40
 )
 
 // uBTB 
@@ -47,7 +47,7 @@ case class uBTBParams(
   val offsetSz      = params.offsetSz
   val nWrBypassEntries = 2
 
-  val btbMetaSz = tagSz + 2 + 1
+  val btbMetaSz = tagSz + 2 + 2
   val btbEntrySz = offsetSz 
 
   class uBTBPredictMeta extends Bundle {
@@ -71,6 +71,7 @@ case class uBTBParams(
   }
 
   class uBTBMeta extends Bundle {
+    val is_cfi = Bool()   // 是否是控制流指令
     val is_br = Bool()   // 是否是分支指令
     val ctr = UInt(2.W)  // 2位饱和计数器
     val tag = UInt(tagSz.W)
@@ -110,10 +111,11 @@ case class uBTBParams(
 
   for (i <- 0 until bankWidth) {
       // tag 保存的都是一致的
-      io.bpuResp(i).valid := Mux(s1_req_rmeta(i).tag === s1_req_tag && !doing_reset, true.B, false.B)
-      io.bpuResp(i).taken := (s1_req_rmeta(i).ctr(1) || !s1_req_rmeta(i).is_br)   // 是否跳转
-      io.bpuResp(i).is_br := s1_req_rmeta(i).is_br   // 是否是分支
-      io.bpuResp(i).is_jal := !s1_req_rmeta(i).is_br // 是否是jal
+      io.bpuResp(i).valid := s1_req_rmeta(i).is_cfi && s1_req_rmeta(i).is_br &&
+        (s1_req_rmeta(i).tag === s1_req_tag) && !doing_reset
+      io.bpuResp(i).taken := s1_req_rmeta(i).ctr(1)
+      io.bpuResp(i).is_br := s1_req_rmeta(i).is_cfi && s1_req_rmeta(i).is_br
+      io.bpuResp(i).is_jal := false.B
       io.bpuResp(i).predicted_pc := (s1_pc.asSInt + (i << 1).S + s1_req_rbtb(i).offset).asUInt
       io.bpuResp(i).stage := 1.U
       io.bpuResp(i).ghr := 0.U // TODO: 先返回0
@@ -150,6 +152,10 @@ case class uBTBParams(
 
       // 所有的tag都是一样的
       s1_update_wbtb_meta(w).tag := s1_update.bits.pc >> (log2Ceil(nSets) + log2Ceil(ssParams.fetchWidth) + 1)
+      s1_update_wbtb_meta(w).is_cfi := s1_update.bits.br_mask(w) ||
+        (s1_update.bits.cfi_idx.valid &&
+          (s1_update.bits.cfi_is_jal || s1_update.bits.cfi_is_jalr) &&
+          s1_update.bits.cfi_idx.bits === w.U)
       s1_update_wbtb_meta(w).is_br := s1_update.bits.br_mask(w)
 
       // 跳转
@@ -176,8 +182,10 @@ case class uBTBParams(
     Fill(bankWidth, s1_update.bits.cfi_idx.valid && s1_update.valid && s1_update.bits.cfi_taken && s1_update.bits.is_commit_update))
 
   // 写meta的情况
-  val s1_update_wmeta_mask = ((s1_update_wbtb_mask | s1_update.bits.br_mask) &
-    Fill(bankWidth, s1_update.valid && s1_update.bits.is_commit_update))
+  val s1_update_wmeta_mask = Fill(
+    bankWidth,
+    s1_update.valid && s1_update.bits.is_commit_update
+  )
 
   // 处理复位的情况
   btb.write(

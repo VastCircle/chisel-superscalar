@@ -17,7 +17,7 @@ class uBTBWrapper(implicit p: Parameters) extends BasePredictor {
   val metaSize = ssParams.bankWidth * 2
   val ubtbParams = uBTBParams()
   val mems = Seq(
-    ("uBTB_meta", ubtbParams.nSets, ssParams.bankWidth * (ssParams.vaddrBitsExtended - log2Ceil(ubtbParams.nSets) - log2Ceil(ssParams.fetchWidth) - 1 + 2 + 1)),
+    ("uBTB_meta", ubtbParams.nSets, ssParams.bankWidth * (ssParams.vaddrBitsExtended - log2Ceil(ubtbParams.nSets) - log2Ceil(ssParams.fetchWidth) - 1 + 2 + 2)),
     ("uBTB_btb", ubtbParams.nSets, ssParams.bankWidth * ubtbParams.offsetSz)
   )
 
