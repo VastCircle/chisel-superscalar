@@ -98,6 +98,8 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
     currentEpoch := currentEpoch + 1.U
   }
 
+  val f1_req = Reg(new ICacheFetchReq)
+
   /**
    * ******************************************************************************
    * IFU Stage 0 (F0): FTQ request accept + ICache request launch
@@ -106,63 +108,88 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   val f0_ftq_req = io.fromFtq.req.bits
   val f0_ptr = io.fromFtq.ftqPtr
   f0_valid := io.fromFtq.req.valid
-  f0_flush := redirectFlush
+  val f0_flush_from_bpu = io.fromFtq.flushFromBpu.shouldFlushByStage2(f0_ptr) ||
+    io.fromFtq.flushFromBpu.shouldFlushByStage3(f0_ptr)
 
-  f1_ready := !f1_valid || f1_fire
-  f0_ready := io.toIcache.ready && f1_ready && !f0_flush && !io.holdFetch
-  f0_fire := f0_valid && f0_ready
+  val f1_flush_from_bpu = f1_valid && (
+    io.fromFtq.flushFromBpu.shouldFlushByStage2(f1_req.ftqPtr) ||
+      io.fromFtq.flushFromBpu.shouldFlushByStage3(f1_req.ftqPtr)
+  )
+  f1_flush := redirectFlush || f1_flush_from_bpu
 
+  // A flushed F1 request and all younger F0 requests belong to the killed
+  // path. Keep the F0 acceptance condition explicit so pipe control can
+  // distinguish a real replacement from a request that must be discarded.
+  f0_flush := redirectFlush || f0_flush_from_bpu || f1_flush
+  f1_fire := f1_valid && !f1_flush && io.toIcache.ready
+  f1_ready := !f1_valid || f1_fire || f1_flush
 
+  // F1 owns an accepted FTQ request until the ICache accepts it. Like
+  // XiangShan, FTQ advances only when F1 can advance and the ICache can launch.
+  f0_ready := f1_ready && io.toIcache.ready && !io.holdFetch && !f0_flush
   io.fromFtq.req.ready := f0_ready
-  io.toIcache.valid := f0_valid && !f0_flush && !io.holdFetch
-  io.toIcache.bits.ftqPtr := f0_ptr
-  io.toIcache.bits.epoch := currentEpoch
-  io.toIcache.bits.startPC := f0_ftq_req.startPC
-  io.toIcache.bits.fallThroughPC := f0_ftq_req.fallThroughPC
-  io.toIcache.bits.fetchMask := f0_ftq_req.fetchMask
-  io.toIcache.bits.cfi_idx := f0_ftq_req.cfi_idx
+  f0_fire := io.fromFtq.req.fire
+  val f0_accept = f0_fire && !f0_flush
 
-  /**
-   * ******************************************************************************
-   * IFU Stage 1 (F1): request bookkeeping
-   * ******************************************************************************
-   */
-  f1_flush := redirectFlush
+  val f0_req = Wire(new ICacheFetchReq)
+  f0_req.ftqPtr := f0_ptr
+  f0_req.epoch := currentEpoch
+  f0_req.startPC := f0_ftq_req.startPC
+  f0_req.fallThroughPC := f0_ftq_req.fallThroughPC
+  f0_req.fetchMask := f0_ftq_req.fetchMask
+  f0_req.cfi_idx := f0_ftq_req.cfi_idx
+  f0_req.predTarget := f0_ftq_req.predTarget
+
+  io.toIcache.valid := f1_valid && !f1_flush
+  io.toIcache.bits := f1_req
+  assert(f1_fire === io.toIcache.fire)
+
+  // F1 follows XiangShan's IFU priority: kill the resident first, then accept
+  // a non-flushed F0 request, then clear an un-replaced request on fire.
+  // `f0_flush` includes `f1_flush`, so a killed F1 cannot be replaced by its
+  // younger F0 request in this cycle.
   f1_valid := generatePipeControl(f0_fire, f1_fire, f1_flush, f0_flush)
-  f1_fire := f1_valid && !f1_flush
-
-  val f1_ftq_req = RegEnable(f0_ftq_req, 0.U.asTypeOf(f0_ftq_req), f0_fire)
-  val f1_ptr = RegEnable(f0_ptr, 0.U.asTypeOf(f0_ptr), f0_fire)
-  val f1_epoch = RegEnable(currentEpoch, 0.U(currentEpoch.getWidth.W), f0_fire)
-  dontTouch(f1_ftq_req)
-  dontTouch(f1_ptr)
-  dontTouch(f1_epoch)
+  when (f0_accept) {
+    f1_req := f0_req
+  }
 
   /**
    * ******************************************************************************
-   * IFU Stage 2 (F2): wait for ICache response
+   * IFU response stage (F2): ICache response buffer
    * ******************************************************************************
    */
-  val f2_validReg = RegInit(false.B)
   val f2_resp = Reg(new ICacheFetchResp(ICacheConfig()))
-  f2_valid := f2_validReg
-  f2_flush := redirectFlush
+  val f2_flush_from_bpu = f2_valid && (
+    io.fromFtq.flushFromBpu.shouldFlushByStage2(f2_resp.ftqPtr) ||
+      io.fromFtq.flushFromBpu.shouldFlushByStage3(f2_resp.ftqPtr)
+  )
+  f2_flush := redirectFlush || f2_flush_from_bpu
+
+  val f3_ptr = Reg(new FtqPtr)
+  val f3_flush_from_bpu = f3_valid && (
+    io.fromFtq.flushFromBpu.shouldFlushByStage2(f3_ptr) ||
+      io.fromFtq.flushFromBpu.shouldFlushByStage3(f3_ptr)
+  )
+  f3_flush := redirectFlush || f3_flush_from_bpu
+  f3_ready := !f3_valid || f3_fire || f3_flush
+  f3_fire := f3_valid && io.toIBuffer.ready && !f3_flush
+
+  f2_fire := f2_valid && f3_ready && !f2_flush
+  f2_ready := !f2_valid || f2_fire || f2_flush
 
   val respCurrent = io.fromIcache.bits.epoch === currentEpoch
-  val takeResp = !f2_validReg && io.fromIcache.valid && respCurrent && !f2_flush
-  io.fromIcache.ready := (!f2_validReg && respCurrent && !f2_flush) || !respCurrent || f2_flush
+  val incomingRespFlushFromBpu =
+    io.fromFtq.flushFromBpu.shouldFlushByStage2(io.fromIcache.bits.ftqPtr) ||
+      io.fromFtq.flushFromBpu.shouldFlushByStage3(io.fromIcache.bits.ftqPtr)
+  val dropIncomingResp = !respCurrent || redirectFlush || incomingRespFlushFromBpu
+  io.fromIcache.ready := dropIncomingResp || f2_ready
+  val takeResp = io.fromIcache.fire && !dropIncomingResp
 
-  when (f2_flush) {
-    f2_validReg := false.B
-  }
-
-  when (f2_fire) {
-    f2_validReg := false.B
-  }
-
+  // Accept a replacement response in the same cycle as retiring or flushing
+  // the current one. Killed and stale responses are consumed but not stored.
+  f2_valid := generatePipeControl(takeResp, f2_fire, f2_flush)
   when (takeResp) {
     f2_resp := io.fromIcache.bits
-    f2_validReg := true.B
   }
 
   val icacheRespData = f2_resp.data
@@ -183,26 +210,22 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
     if (i == ssParams.fetchWidth - 1) 0.U(32.W) else icacheRespData((i + 2) * 16 - 1, i * 16)
   }
 
-  f3_ready := !f3_valid || f3_fire
-  f2_ready := !f2_validReg
-  f2_fire := f2_validReg && f3_ready && !f2_flush
-
   val f2_reqBundle = Wire(new IFURequestBundle)
   f2_reqBundle.startPC := f2_resp.startPC
   f2_reqBundle.fallThroughPC := f2_resp.fallThroughPC
   f2_reqBundle.fetchMask := f2_resp.fetchMask
   f2_reqBundle.cfi_idx := f2_resp.cfi_idx
+  f2_reqBundle.predTarget := f2_resp.predTarget
 
   /**
    * ******************************************************************************
    * IFU Stage 3 (F3): predecode and output
    * ******************************************************************************
    */
-  f3_flush := redirectFlush
-  f3_valid := generatePipeControl(f2_fire, f3_fire, f3_flush, f2_flush)
-
   val f3_ftq_req = RegEnable(f2_reqBundle, 0.U.asTypeOf(f2_reqBundle), f2_fire)
-  val f3_ptr = RegEnable(f2_resp.ftqPtr, 0.U.asTypeOf(f2_resp.ftqPtr), f2_fire)
+  when (f2_fire) {
+    f3_ptr := f2_resp.ftqPtr
+  }
   val f3_inst = RegEnable(f2_inst, 0.U.asTypeOf(f2_inst), f2_fire)
   val f3_inst_mask = RegEnable(f2_inst_mask, 0.U.asTypeOf(f2_inst_mask), f2_fire)
   val f3_pcs = RegEnable(f2_pcs, 0.U.asTypeOf(f2_pcs), f2_fire)
@@ -235,12 +258,10 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   })
 
   val f3_pred_taken = f3_ftq_req.cfi_idx.valid
-  val f3_pred_target = Mux(f3_pred_taken, f3_brsigs(f3_ftq_req.cfi_idx.bits).target, 0.U)
+  val f3_pred_target = Mux(f3_pred_taken, f3_ftq_req.predTarget, 0.U)
   val f3_instMMIO = VecInit((0 until ssParams.fetchWidth).map(_ => false.B))
 
-  f3_fire := f3_valid && io.toIBuffer.ready && !f3_flush
-
-  io.toIBuffer.valid := f3_fire
+  io.toIBuffer.valid := f3_valid && !f3_flush
   io.toIBuffer.bits.ftqPtr := f3_ptr
   io.toIBuffer.bits.pc := f3_pcs
   io.toIBuffer.bits.insts := f3_inst
@@ -252,7 +273,11 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   io.toIBuffer.bits.exceptionCause := f3_instExceptionCause
   io.toIBuffer.bits.mmio := f3_instMMIO
   io.toIBuffer.bits.crossPageIPFFix := false.B
-  io.toIBuffer.bits.flush := f3_flush
+  // BPU S2/S3 corrections are FTQ-indexed and are handled by IBuffer's
+  // indexed truncation. Only backend/fence flushes clear the whole buffer.
+  io.toIBuffer.bits.flush := redirectFlush
+
+  f3_valid := generatePipeControl(f2_fire, f3_fire, f3_flush)
 
   /**
    * ******************************************************************************

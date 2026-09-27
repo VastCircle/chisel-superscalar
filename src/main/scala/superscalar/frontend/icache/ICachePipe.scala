@@ -116,6 +116,7 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   io.tlb.req.valid := s0_tlb_req_valid || (s1_wait_itlb && s1_tlbMiss)
   io.tlb.req.bits.vaddr := Mux(s1_wait_itlb && s1_tlbMiss, s1_req.startPC, s0_req.startPC)
   s0_fire := s0_valid && s0_can_go
+  assert(io.req.fire === s0_fire)
 
   io.readReq.valid := s0_fire
   io.readReq.setIdx := ICacheUtils.setIndex(cacheConfig, s0_req.startPC)
@@ -259,6 +260,7 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   io.resp.bits.fallThroughPC := s2.req.fallThroughPC
   io.resp.bits.fetchMask := s2.req.fetchMask
   io.resp.bits.cfi_idx := s2.req.cfi_idx
+  io.resp.bits.predTarget := s2.req.predTarget
   io.resp.bits.data := s2.respData
   io.resp.bits.ae := s2.ae
   io.resp.bits.pf := s2.pf

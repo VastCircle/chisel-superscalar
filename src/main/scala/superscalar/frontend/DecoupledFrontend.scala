@@ -91,6 +91,7 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
   ifu.io.holdFetch := io.fromBackend.holdFetch
   ifu.io.fencei := io.fromBackend.fencei
   ifuBuffer.io.flush := io.fromBackend.redirect.valid || io.fromBackend.fencei
+  ifuBuffer.io.flushFromBpu := ftq.io.toIfu.flushFromBpu
   io.toBackend.frontendIdle := ifu.io.idle && ifuBuffer.io.empty && icache.io.idle
 
   // IFU 到 IFU Buffer

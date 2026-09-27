@@ -59,6 +59,7 @@ class IBufferIO(implicit p: Parameters) extends SSBundle {
   val empty = Output(Bool())
   val count = Output(UInt(log2Ceil(ssParams.ftqSize * ssParams.fetchWidth + 1).W))
   val flush = Input(Bool())
+  val flushFromBpu = Input(new FtqBpuFlushInfo)
 }
 
 /**
@@ -92,7 +93,22 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
   // head_ptr 输出
   val head_ptr, tail_ptr = RegInit(IbufPtr(false.B,0.U))
 
-  val validEntries = distanceBetween(tail_ptr, head_ptr)
+  val rawValidEntries = distanceBetween(tail_ptr, head_ptr)
+
+  // BPU overrides preserve entries older than the corrected FTQ entry. The
+  // FIFO is represented by [head_ptr, tail_ptr), so discard the killed suffix
+  // by moving its logical tail to the first killed resident entry.
+  val residentKilled = VecInit((0 until ssParams.IbufferSize).map { i =>
+    val readPtr = head_ptr + i.U
+    val killedByBpu =
+      io.flushFromBpu.shouldFlushByStage2(ibuffer(readPtr.value).ftqPtr) ||
+        io.flushFromBpu.shouldFlushByStage3(ibuffer(readPtr.value).ftqPtr)
+    i.U < rawValidEntries && killedByBpu
+  })
+  val hasIndexedFlush = residentKilled.asUInt.orR
+  val firstKilledOffset = PriorityEncoder(residentKilled.asUInt)
+  val effectiveTail = Mux(hasIndexedFlush, head_ptr + firstKilledOffset, tail_ptr)
+  val validEntries = distanceBetween(effectiveTail, head_ptr)
 
   // val maybe_full = RegInit(false.B)                     // 满标志
 
@@ -107,13 +123,18 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
   //             Mux(tail_ptr >= head_ptr, tail_ptr - head_ptr,
   //               ssParams.IbufferSize.U + tail_ptr - head_ptr))
   val flush = io.flush || io.in.bits.flush
+  val inputKilledByBpu = io.in.valid && (
+    io.flushFromBpu.shouldFlushByStage2(io.in.bits.ftqPtr) ||
+      io.flushFromBpu.shouldFlushByStage3(io.in.bits.ftqPtr)
+  )
 
   // ========== 入队逻辑 ==========
   // 计算本次可以入队的指令数量
   val in_valid_count = PopCount(io.in.bits.validMask)
   val available_space = ssParams.IbufferSize.U - validEntries
   // TODO: 目前希望保证数据能一次性全部塞进来
-  val can_enq = io.in.valid && !full && !flush && in_valid_count <= available_space
+  val can_enq = io.in.valid && !full && !flush && !inputKilledByBpu &&
+    in_valid_count <= available_space
   val actual_enq_num = Mux(can_enq,
     Mux(in_valid_count > available_space, available_space, in_valid_count),
     0.U)
@@ -132,7 +153,7 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
       val should_write = io.in.bits.validMask(i) && (enq_counts(i) < actual_enq_num)
 
       when(should_write) {
-        val write_idx = tail_ptr + enq_counts(i)
+        val write_idx = effectiveTail + enq_counts(i)
 
         ibuffer(write_idx.value).valid := true.B 
         ibuffer(write_idx.value).inst := io.in.bits.insts(i)
@@ -150,7 +171,8 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
   }
 
   // 入队握手
-  io.in.ready := !full && !flush && in_valid_count <= available_space
+  io.in.ready := !full && !flush && !inputKilledByBpu &&
+    in_valid_count <= available_space
 
   // ========== 出队逻辑 ==========
   // 准备输出的指令
@@ -197,6 +219,11 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
     head_ptr := tail_ptr
 
     // maybe_full := false.B
+  }.elsewhen(hasIndexedFlush) {
+    // Use the truncated tail even when no enqueue/dequeue happens this cycle.
+    // This makes killed entries unreachable on the next cycle.
+    head_ptr := head_ptr + actual_deq_num
+    tail_ptr := effectiveTail + actual_enq_num
   }.elsewhen(do_enq && do_deq) {
     // 同时入队和出队
     // tail_ptr := (tail_ptr + actual_enq_num) % numEntries.U

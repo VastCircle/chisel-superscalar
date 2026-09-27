@@ -44,6 +44,7 @@ class ICacheFetchReq(implicit p: Parameters) extends SSBundle {
   val fallThroughPC = UInt(ssParams.vaddrBitsExtended.W)
   val fetchMask = UInt(ssParams.fetchWidth.W)
   val cfi_idx = Valid(UInt(log2Ceil(ssParams.fetchWidth).W))
+  val predTarget = UInt(ssParams.vaddrBitsExtended.W)
 }
 
 class ICacheFetchResp(cacheConfig: ICacheConfig)(implicit p: Parameters) extends SSBundle {
@@ -53,6 +54,7 @@ class ICacheFetchResp(cacheConfig: ICacheConfig)(implicit p: Parameters) extends
   val fallThroughPC = UInt(ssParams.vaddrBitsExtended.W)
   val fetchMask = UInt(ssParams.fetchWidth.W)
   val cfi_idx = Valid(UInt(log2Ceil(ssParams.fetchWidth).W))
+  val predTarget = UInt(ssParams.vaddrBitsExtended.W)
   val data = UInt(cacheConfig.wordBits.W)
   val ae = Bool()
   val pf = Bool()

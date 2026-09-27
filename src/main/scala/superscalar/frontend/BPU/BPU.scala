@@ -172,12 +172,13 @@ class BPU(implicit p: Parameters) extends SSModule {
 
   val s2_redirect = WireInit(false.B)
   
-  // A stage2 override is consumed by FTQ in the current cycle and flushes
-  // younger requests starting in the following cycle.
+  // A stage2 override is consumed by FTQ in the current cycle. The S1
+  // response is younger than the S2 response, so it must be killed in this
+  // same cycle; the delayed flush clears any state that is still behind S2.
   val internalFlush = RegNext(s2_redirect, init = false.B)
   s3_flush := io.fromFtq.redirect.valid || internalFlush
   s2_flush := io.fromFtq.redirect.valid || internalFlush
-  s1_flush := io.fromFtq.redirect.valid || internalFlush
+  s1_flush := io.fromFtq.redirect.valid || internalFlush || s2_redirect
 
   dontTouch(s1_ready)
   dontTouch(s2_ready)
