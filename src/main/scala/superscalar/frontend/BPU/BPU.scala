@@ -5,7 +5,7 @@ import chisel3.util._
 import superscalar._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
-import superscalar.frontend.{FtqToBpuIO, BPUtoFTQBundle, FtqPtr}
+import superscalar.frontend.{FtqToBpuIO, BPUtoFTQBundle, BPUtoFTQIO, FtqPtr}
 
 /**
  * BPU - Branch Prediction Unit
@@ -30,7 +30,7 @@ import superscalar.frontend.{FtqToBpuIO, BPUtoFTQBundle, FtqPtr}
 class BPU(implicit p: Parameters) extends SSModule {
   val io = IO(new Bundle {
     val fromFtq = Flipped(new FtqToBpuIO)
-    val toFtq = Decoupled(new BPUtoFTQBundle())
+    val toFtq = new BPUtoFTQIO
 
     // 初始 PC
     val initPC = Input(UInt(ssParams.vaddrBitsExtended.W))
@@ -262,10 +262,16 @@ class BPU(implicit p: Parameters) extends SSModule {
     case Some(reset) => reset
   }.foldLeft(false.B)(_ || _)
 
+  // These are the actual transfer offers to FTQ. Keep the internally visible
+  // stage fire tied to the same offer so flush and backpressure cannot drift.
+  val s1OutValid = s1_valid && s2_ready &&
+    !io.fromFtq.redirect.valid && !s1_flush
+  val s2OutValid = s2_valid && !io.fromFtq.redirect.valid && !s2_flush
+
   s0_fire := s1_ready && !anyPredictorResetting && s1_pred_ready &&
     !io.fromFtq.redirect.valid && !internalFlush && !s2_redirect
-  s1_fire := s1_valid && io.toFtq.ready && !io.fromFtq.redirect.valid && !s1_flush
-  s2_fire := s2_valid && io.toFtq.ready && !io.fromFtq.redirect.valid && !s2_flush
+  s1_fire := s1OutValid && io.toFtq.s1.ready
+  s2_fire := s2OutValid && io.toFtq.s2.ready
   // s3_fire := s3_valid 
   dontTouch(anyPredictorResetting)
 
@@ -509,12 +515,13 @@ class BPU(implicit p: Parameters) extends SSModule {
   dontTouch(s2_selectedPred)
 
 
-  // S1 结果 ready 时更新并发送（使用 fire 信号）
-  toFtqBundle.stage1Pred.valid := mergedStage1Resp.valid
+  // Each bundle carries a stable snapshot while its own Decoupled channel is
+  // stalled. S1 allocates a new entry; S2 updates the older tagged entry.
+  toFtqBundle.stage1Pred.valid := s1_valid && !s1_flush
   toFtqBundle.stage1Pred.bits := s1_selectedPred
   toFtqBundle.stage1Meta := stage1MetaNow
   toFtqBundle.stage2Meta := stage2MetaNow
-  toFtqBundle.stage2Stage1Pred.valid := mergedStage2Resp.valid
+  toFtqBundle.stage2Stage1Pred.valid := s2_valid && !s2_flush
   toFtqBundle.stage2Stage1Pred.bits := stage2Stage1Pred
   toFtqBundle.stage2Stage1Meta := stage2Stage1Meta
   toFtqBundle.meta := Mux(
@@ -523,18 +530,15 @@ class BPU(implicit p: Parameters) extends SSModule {
     stage1MetaNow
   )
     
-  // S2 结果 ready 时更新并发送（延迟 2 周期，使用 fire 信号）
-  toFtqBundle.stage2Pred.valid := mergedStage2Resp.valid
+  toFtqBundle.stage2Pred.valid := s2_valid && !s2_flush
   toFtqBundle.stage2Pred.bits := s2_selectedPred
 
-  
-  // 注意：s1_fire 已经包含了 io.toFtq.ready 的检查，所以这里不需要再检查
-  val shouldSend = (s1_fire && mergedStage1Resp.valid) ||
-    (s2_fire && mergedStage2Resp.valid)
-
-  
-  io.toFtq.valid := shouldSend
-  io.toFtq.bits := toFtqBundle
+  // An S1 transfer must also have room to advance into S2. An S2 update
+  // consumes no FTQ capacity and therefore has its own ready path.
+  io.toFtq.s1.valid := s1OutValid
+  io.toFtq.s1.bits := toFtqBundle
+  io.toFtq.s2.valid := s2OutValid
+  io.toFtq.s2.bits := toFtqBundle
 
   val s2_history_mask = historyBranchMask(s2_mask, mergedStage2Resp.bits.preds)
   val s2_taken_bits = VecInit((0 until ssParams.bankWidth).map { i =>
