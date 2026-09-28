@@ -300,11 +300,11 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
         
         // Difftest fields
         robMem(idx.value).instr     := uop.inst
-        robMem(idx.value).isRVC     := uop.inst(1,0) =/= 3.U  // RVC instructions have bits [1:0] != 2'b11
+        robMem(idx.value).isRVC     := uop.isRVC
         robMem(idx.value).isMMIO    := false.B
         robMem(idx.value).exceptionVec := uop.exceptionVec
         robMem(idx.value).exceptionPC  := sextVAddrTo64(uop.pc)
-        robMem(idx.value).trapValue := 0.U
+        robMem(idx.value).trapValue := sextVAddrTo64(uop.trapValue)
         robMem(idx.value).ftq_ptr := uop.ftqPtr
         robMem(idx.value).cfi_idx := uop.cfi_idx
         robMem(idx.value).cfi_type := CFI_X
@@ -344,8 +344,15 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
         // 如果发生异常，记录下来
         when (wb.bits.exception) {
           robMem(idx).exception := true.B
-          robMem(idx).exceptionVec := wb.bits.exceptionVec
-          robMem(idx).trapValue := sextVAddrTo64(wb.bits.memAddr)
+          // A fetch exception is allocated into the ROB before its CSR unit
+          // observes it.  That CSR writeback has no memory address, so it
+          // must not replace the faulting fetch vaddr saved at dispatch.
+          // Conversely, an entry without a prior exception is reporting a
+          // new execution-side fault and takes its address from memAddr.
+          when (!robMem(idx).exception) {
+            robMem(idx).exceptionVec := wb.bits.exceptionVec
+            robMem(idx).trapValue := sextVAddrTo64(wb.bits.memAddr)
+          }
           // exceptionPC is already set during dispatch
         }
         when (wb.bits.sfence.valid) {

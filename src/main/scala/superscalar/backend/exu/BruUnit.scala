@@ -38,6 +38,7 @@ class BruUnit(implicit p: Parameters) extends SSModule
   val uop = io.req.bits.uop
   val rs1_data = io.req.bits.prs1_data
   val rs2_data = io.req.bits.prs2_data
+  val instLen = Mux(uop.isRVC, 2.U(ssParams.xlen.W), 4.U(ssParams.xlen.W))
   
   // ========== 立即数解码 ==========
   val imm = ImmGen(uop.imm_packed, uop.imm_sel)
@@ -58,7 +59,7 @@ class BruUnit(implicit p: Parameters) extends SSModule
   val op2_data = MuxLookup(uop.op2_sel, 0.U)(Seq(
     OP2_RS2  -> rs2_data,
     OP2_IMM  -> Sext(imm, ssParams.xlen),
-    OP2_NEXT -> 4.U, // 对于jalr 和 jal 来说
+    OP2_NEXT -> instLen, // JAL/JALR link address follows the original instruction length.
     OP2_ZERO -> 0.U
   ))
 
@@ -96,8 +97,8 @@ class BruUnit(implicit p: Parameters) extends SSModule
     // JAL or taken branch: PC + imm
     target_pc := (uop.pc.asSInt + imm.asSInt).asUInt
   } .otherwise {
-    // Not taken: PC + 4
-    target_pc := uop.pc + 4.U
+    // Not taken: PC + instruction length
+    target_pc := uop.pc + instLen
   }
   
   // JAL/JALR 返回地址计算（PC + 4）
@@ -122,8 +123,8 @@ class BruUnit(implicit p: Parameters) extends SSModule
   
   
   // 跳转目标对齐检查 
-  // RISC-V 要求指令地址 4 字节对齐
-  val target_misaligned = target_pc(1, 0) =/= 0.U
+  // With C enabled, instruction addresses are two-byte aligned.
+  val target_misaligned = target_pc(0)
 
   val cfi_idx = uop.pc(
     log2Ceil(ssParams.fetchWidth) + log2Ceil(ssParams.coreInstBytes) - 1,

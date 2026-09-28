@@ -555,7 +555,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
   when (!io.trap.bits.interrupt) {
     trapValue := MuxLookup(trapCause, 0.U(xlen.W))(Seq(
       Causes.misaligned_fetch.U(xlen.W)    -> trapPC64,
-      Causes.fetch_access.U(xlen.W)        -> trapPC64,
+      Causes.fetch_access.U(xlen.W)        -> io.trap.bits.trapValue,
       // Align with the current NutShell-style NEMU config where CONFIG_TVAL_EX_II is disabled.
       Causes.illegal_instruction.U(xlen.W) -> 0.U,
       Causes.breakpoint.U(xlen.W)          -> trapPC64,
@@ -563,7 +563,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
       Causes.load_access.U(xlen.W)         -> io.trap.bits.trapValue,
       Causes.misaligned_store.U(xlen.W)    -> io.trap.bits.trapValue,
       Causes.store_access.U(xlen.W)        -> io.trap.bits.trapValue,
-      Causes.fetch_page_fault.U(xlen.W)    -> trapPC64,
+      Causes.fetch_page_fault.U(xlen.W)    -> io.trap.bits.trapValue,
       Causes.load_page_fault.U(xlen.W)     -> io.trap.bits.trapValue,
       Causes.store_page_fault.U(xlen.W)    -> io.trap.bits.trapValue
     ))

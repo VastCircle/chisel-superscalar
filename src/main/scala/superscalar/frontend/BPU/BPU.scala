@@ -51,7 +51,11 @@ class BPU(implicit p: Parameters) extends SSModule {
       log2Ceil(ssParams.bankWidth) + log2Ceil(ssParams.coreInstBytes) - 1,
       log2Ceil(ssParams.coreInstBytes)
     )
-    ((1 << ssParams.fetchWidth)-1).U << idx
+    val rawMask = ((1 << ssParams.fetchWidth) - 1).U << idx
+    // A 32-bit instruction may begin at the final parcel and require the
+    // sequential next fetch for its upper half. Like BOOM's saved-half path,
+    // do not let that position redirect to a target before it is assembled.
+    rawMask & ~(1.U << (ssParams.fetchWidth - 1))
   }
 
   /**

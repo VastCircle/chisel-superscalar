@@ -10,24 +10,29 @@ import superscalar.frontend.icache._
 
 class ftqRespBundle(implicit p: Parameters) extends SSBundle {
   val pcs = Vec(ssParams.fetchWidth, UInt(ssParams.vaddrBitsExtended.W))
-  val ftqPtr = new FtqPtr
+  val ftqPtr = Vec(ssParams.fetchWidth, new FtqPtr)
+  val ftqOffset = Vec(ssParams.fetchWidth, UInt(log2Ceil(ssParams.fetchWidth).W))
   val brInfo = Vec(ssParams.fetchWidth, new BranchDecodeSignals())
-  val cfi_idx = Valid(UInt(log2Ceil(ssParams.fetchWidth).W))
+  val predTaken = Vec(ssParams.fetchWidth, Bool())
   val target = UInt(ssParams.vaddrBitsExtended.W)
   val jalTarget = UInt(ssParams.vaddrBitsExtended.W)
   val inst_mask = Vec(ssParams.fetchWidth, Bool())
 }
 
 class toIBufferBundle(implicit p: Parameters) extends SSBundle {
-  val ftqPtr = new FtqPtr
+  val ftqPtr = Vec(ssParams.fetchWidth, new FtqPtr)
   val pc = Vec(ssParams.fetchWidth, UInt(ssParams.xlen.W))
   val insts = Vec(ssParams.fetchWidth, UInt(32.W))
+  // Instruction positions remain fetch-block halfword offsets even though
+  // IBuffer compacts sparse valid slots into a FIFO.
+  val isRVC = Vec(ssParams.fetchWidth, Bool())
+  val ftqOffset = Vec(ssParams.fetchWidth, UInt(log2Ceil(ssParams.fetchWidth).W))
   val validMask = UInt(ssParams.fetchWidth.W)
-  val predTaken = Bool()
-  val predTarget = UInt(ssParams.xlen.W)
-  val predIdx = Valid(UInt(log2Ceil(ssParams.fetchWidth).W))
+  val predTaken = Vec(ssParams.fetchWidth, Bool())
+  val predTarget = Vec(ssParams.fetchWidth, UInt(ssParams.xlen.W))
   val exception = Vec(ssParams.fetchWidth, Bool())
   val exceptionCause = Vec(ssParams.fetchWidth, UInt(16.W))
+  val exceptionVaddr = Vec(ssParams.fetchWidth, UInt(ssParams.vaddrBitsExtended.W))
   val mmio = Vec(ssParams.fetchWidth, Bool())
   val crossPageIPFFix = Bool()
   val flush = Bool()
@@ -142,7 +147,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
 
   io.toIcache.valid := f1_valid && !f1_flush
   io.toIcache.bits := f1_req
-  assert(f1_fire === io.toIcache.fire)
+  assert(io.toIcache.fire === f1_fire)
 
   // F1 follows XiangShan's IFU priority: kill the resident first, then accept
   // a non-flushed F0 request, then clear an un-replaced request on fire.
@@ -159,18 +164,115 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
    * ******************************************************************************
    */
   val f2_resp = Reg(new ICacheFetchResp(ICacheConfig()))
-  val f2_flush_from_bpu = f2_valid && (
-    io.fromFtq.flushFromBpu.shouldFlushByStage2(f2_resp.ftqPtr) ||
-      io.fromFtq.flushFromBpu.shouldFlushByStage3(f2_resp.ftqPtr)
-  )
-  f2_flush := redirectFlush || f2_flush_from_bpu
+  val pendingHalfValid = RegInit(false.B)
+  val pendingHalf = Reg(UInt(16.W))
+  val pendingPC = Reg(UInt(ssParams.vaddrBitsExtended.W))
+  val pendingFtqPtr = Reg(new FtqPtr)
+  val pendingFtqOffset = Reg(UInt(log2Ceil(ssParams.fetchWidth).W))
+  val pendingPredTaken = RegInit(false.B)
+  val pendingPredTarget = Reg(UInt(ssParams.vaddrBitsExtended.W))
 
-  val f3_ptr = Reg(new FtqPtr)
-  val f3_flush_from_bpu = f3_valid && (
-    io.fromFtq.flushFromBpu.shouldFlushByStage2(f3_ptr) ||
-      io.fromFtq.flushFromBpu.shouldFlushByStage3(f3_ptr)
+  def flushedByBpu(ptr: FtqPtr): Bool =
+    io.fromFtq.flushFromBpu.shouldFlushByStage2(ptr) ||
+      io.fromFtq.flushFromBpu.shouldFlushByStage3(ptr)
+
+  val f2_current_flushed = flushedByBpu(f2_resp.ftqPtr)
+  val pendingHalfFlushed = pendingHalfValid && flushedByBpu(pendingFtqPtr)
+  val icacheRespData = f2_resp.data
+  val f2_base_exception = f2_resp.ae || f2_resp.pf
+  val f2_parcels = Wire(Vec(ssParams.fetchWidth, UInt(16.W)))
+  for (i <- 0 until ssParams.fetchWidth) {
+    f2_parcels(i) := icacheRespData((i + 1) * 16 - 1, i * 16)
+  }
+
+  val f2_predecode = Module(new RVCPreDecode)
+  f2_predecode.io.basePC := fetchAlign(f2_resp.startPC)
+  f2_predecode.io.fetchMask := f2_resp.fetchMask
+  f2_predecode.io.cfiIdx := f2_resp.cfi_idx
+  f2_predecode.io.parcels := f2_parcels
+  f2_predecode.io.hasPrevHalf := pendingHalfValid
+  f2_predecode.io.prevHalf := pendingHalf
+  f2_predecode.io.prevPC := pendingPC
+
+  val f2_first_current_valid = PriorityEncoder(f2_predecode.io.out.instMask.asUInt)
+  val f2_base_exception_mask = VecInit((0 until ssParams.fetchWidth).map { i =>
+    if (i == 0) {
+      Mux(pendingHalfValid, true.B,
+        f2_predecode.io.out.instMask(i) && f2_first_current_valid === i.U)
+    } else {
+      !pendingHalfValid && f2_predecode.io.out.instMask(i) && f2_first_current_valid === i.U
+    }
+  })
+  val f2_save_trailing_half = f2_valid && !f2_base_exception &&
+    !f2_current_flushed && f2_predecode.io.out.trailingRVI
+  val f2_inst_mask = VecInit((0 until ssParams.fetchWidth).map { i =>
+    val decoded = Mux(f2_base_exception, f2_base_exception_mask(i), f2_predecode.io.out.instMask(i))
+    if (i == ssParams.fetchWidth - 1) decoded && !f2_save_trailing_half else decoded
+  })
+  val f2_inst_exception = VecInit((0 until ssParams.fetchWidth).map(i =>
+    f2_base_exception && f2_base_exception_mask(i)
+  ))
+  val f2_exception_cause = Mux(
+    f2_resp.pf,
+    Causes.fetch_page_fault.U(16.W),
+    Causes.fetch_access.U(16.W)
   )
-  f3_flush := redirectFlush || f3_flush_from_bpu
+  val f2_inst_exception_cause = VecInit((0 until ssParams.fetchWidth).map(i =>
+    Mux(f2_inst_exception(i), f2_exception_cause, 0.U(16.W))
+  ))
+  val f2_pcs = f2_predecode.io.out.pc
+  val f2_inst = f2_predecode.io.out.rawInst
+  val f2_isRVC = f2_predecode.io.out.isRVC
+  val f2_ftq_ptrs = VecInit((0 until ssParams.fetchWidth).map { i =>
+    if (i == 0) Mux(pendingHalfValid, pendingFtqPtr, f2_resp.ftqPtr)
+    else f2_resp.ftqPtr
+  })
+  val f2_ftq_offsets = VecInit((0 until ssParams.fetchWidth).map { i =>
+    if (i == 0) Mux(pendingHalfValid, pendingFtqOffset, 0.U)
+    else i.U(log2Ceil(ssParams.fetchWidth).W)
+  })
+  val f2_pred_taken = VecInit((0 until ssParams.fetchWidth).map { i =>
+    if (i == 0) Mux(pendingHalfValid, pendingPredTaken,
+      f2_resp.cfi_idx.valid && f2_resp.cfi_idx.bits === 0.U)
+    else f2_resp.cfi_idx.valid && f2_resp.cfi_idx.bits === i.U
+  })
+  val f2_pred_target = VecInit((0 until ssParams.fetchWidth).map { i =>
+    if (i == 0) Mux(pendingHalfValid, pendingPredTarget, f2_resp.predTarget)
+    else f2_resp.predTarget
+  })
+  val f2_slot_flushed = VecInit((0 until ssParams.fetchWidth).map(i =>
+    flushedByBpu(f2_ftq_ptrs(i))
+  ))
+  val f2_surviving_mask = VecInit((0 until ssParams.fetchWidth).map(i =>
+    f2_inst_mask(i) && !f2_slot_flushed(i)
+  ))
+  val f2_has_surviving_slot = f2_surviving_mask.asUInt.orR
+  // Saving a final low parcel is a state transition, not an empty packet to
+  // discard. Let it fire once so the pending record is committed; F3 sees the
+  // masked-off bubble and drops it without reaching IBuffer.
+  f2_flush := redirectFlush ||
+    (f2_valid && !f2_has_surviving_slot && !f2_save_trailing_half)
+
+  val f3_ftq_ptrs = Reg(Vec(ssParams.fetchWidth, new FtqPtr))
+  val f3_ftq_offsets = Reg(Vec(ssParams.fetchWidth, UInt(log2Ceil(ssParams.fetchWidth).W)))
+  val f3_pred_taken = Reg(Vec(ssParams.fetchWidth, Bool()))
+  val f3_pred_target = Reg(Vec(ssParams.fetchWidth, UInt(ssParams.vaddrBitsExtended.W)))
+  val f3_inst_mask = Reg(Vec(ssParams.fetchWidth, Bool()))
+  val f3_pcs = Reg(Vec(ssParams.fetchWidth, UInt(ssParams.vaddrBitsExtended.W)))
+  val f3_inst = Reg(Vec(ssParams.fetchWidth, UInt(32.W)))
+  val f3_isRVC = Reg(Vec(ssParams.fetchWidth, Bool()))
+  val f3_instException = Reg(Vec(ssParams.fetchWidth, Bool()))
+  val f3_instExceptionCause = Reg(Vec(ssParams.fetchWidth, UInt(16.W)))
+  val f3_exceptionVaddr = Reg(Vec(ssParams.fetchWidth, UInt(ssParams.vaddrBitsExtended.W)))
+
+  val f3_slot_flushed = VecInit((0 until ssParams.fetchWidth).map(i =>
+    flushedByBpu(f3_ftq_ptrs(i))
+  ))
+  val f3_final_valid_mask = VecInit((0 until ssParams.fetchWidth).map(i =>
+    f3_inst_mask(i) && !f3_slot_flushed(i)
+  ))
+  val f3_has_surviving_slot = f3_final_valid_mask.asUInt.orR
+  f3_flush := redirectFlush || (f3_valid && !f3_has_surviving_slot)
   f3_ready := !f3_valid || f3_fire || f3_flush
   f3_fire := f3_valid && io.toIBuffer.ready && !f3_flush
 
@@ -178,10 +280,12 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   f2_ready := !f2_valid || f2_fire || f2_flush
 
   val respCurrent = io.fromIcache.bits.epoch === currentEpoch
-  val incomingRespFlushFromBpu =
-    io.fromFtq.flushFromBpu.shouldFlushByStage2(io.fromIcache.bits.ftqPtr) ||
-      io.fromFtq.flushFromBpu.shouldFlushByStage3(io.fromIcache.bits.ftqPtr)
-  val dropIncomingResp = !respCurrent || redirectFlush || incomingRespFlushFromBpu
+  val incomingRespFlushed = flushedByBpu(io.fromIcache.bits.ftqPtr)
+  // The first parcel of a flushed successor still completes an older saved
+  // half. Keep that response when the saved instruction itself survives.
+  val incomingCompletesSurvivingHalf = pendingHalfValid && !pendingHalfFlushed
+  val dropIncomingResp = !respCurrent || redirectFlush ||
+    (incomingRespFlushed && !incomingCompletesSurvivingHalf)
   io.fromIcache.ready := dropIncomingResp || f2_ready
   val takeResp = io.fromIcache.fire && !dropIncomingResp
 
@@ -192,85 +296,82 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
     f2_resp := io.fromIcache.bits
   }
 
-  val icacheRespData = f2_resp.data
-  val icacheRespAe = f2_resp.ae
-  val icacheRespPf = f2_resp.pf
-
-  val f2_pcs = VecInit((0 until ssParams.fetchWidth).map(i => fetchAlign(f2_resp.startPC) + (i * instBytes).U))
-  val f2_base_inst_mask = VecInit.tabulate(ssParams.fetchWidth)(i => f2_resp.fetchMask(i) && (i % 2 == 0).B)
-  val f2_has_exception = icacheRespAe || icacheRespPf
-  val f2_exception_cause = Mux(icacheRespPf, Causes.fetch_page_fault.U(16.W), Causes.fetch_access.U(16.W))
-  val f2_first_valid_idx = PriorityEncoder(f2_base_inst_mask.asUInt)
-  val f2_exception_mask = VecInit((0 until ssParams.fetchWidth).map(i => f2_base_inst_mask(i) && f2_first_valid_idx === i.U))
-  val f2_inst_mask = VecInit((0 until ssParams.fetchWidth).map(i =>
-    Mux(f2_has_exception, f2_exception_mask(i), f2_base_inst_mask(i))
-  ))
-
-  val f2_inst = VecInit.tabulate(ssParams.fetchWidth) { i =>
-    if (i == ssParams.fetchWidth - 1) 0.U(32.W) else icacheRespData((i + 2) * 16 - 1, i * 16)
+  when (redirectFlush || pendingHalfFlushed) {
+    pendingHalfValid := false.B
+  }.elsewhen (f2_fire) {
+    pendingHalfValid := f2_save_trailing_half
+    when (f2_save_trailing_half) {
+      val last = ssParams.fetchWidth - 1
+      pendingHalf := f2_parcels(last)
+      pendingPC := f2_predecode.io.out.pc(last)
+      pendingFtqPtr := f2_resp.ftqPtr
+      pendingFtqOffset := last.U(log2Ceil(ssParams.fetchWidth).W)
+      // BOOM only saves a trailing half on the sequential path. A taken CFI
+      // here would make the following response start at its target instead.
+      pendingPredTaken := false.B
+      pendingPredTarget := 0.U
+    }
   }
-
-  val f2_reqBundle = Wire(new IFURequestBundle)
-  f2_reqBundle.startPC := f2_resp.startPC
-  f2_reqBundle.fallThroughPC := f2_resp.fallThroughPC
-  f2_reqBundle.fetchMask := f2_resp.fetchMask
-  f2_reqBundle.cfi_idx := f2_resp.cfi_idx
-  f2_reqBundle.predTarget := f2_resp.predTarget
 
   /**
    * ******************************************************************************
    * IFU Stage 3 (F3): predecode and output
    * ******************************************************************************
    */
-  val f3_ftq_req = RegEnable(f2_reqBundle, 0.U.asTypeOf(f2_reqBundle), f2_fire)
   when (f2_fire) {
-    f3_ptr := f2_resp.ftqPtr
+    f3_ftq_ptrs := f2_ftq_ptrs
+    f3_ftq_offsets := f2_ftq_offsets
+    f3_pred_taken := f2_pred_taken
+    f3_pred_target := f2_pred_target
+    f3_inst_mask := f2_inst_mask
+    f3_pcs := f2_pcs
+    f3_inst := f2_inst
+    f3_isRVC := f2_isRVC
+    f3_instException := f2_inst_exception
+    f3_instExceptionCause := f2_inst_exception_cause
+    f3_exceptionVaddr := VecInit((0 until ssParams.fetchWidth).map(i =>
+      Mux(f2_inst_exception(i), f2_resp.startPC, f2_pcs(i))
+    ))
   }
-  val f3_inst = RegEnable(f2_inst, 0.U.asTypeOf(f2_inst), f2_fire)
-  val f3_inst_mask = RegEnable(f2_inst_mask, 0.U.asTypeOf(f2_inst_mask), f2_fire)
-  val f3_pcs = RegEnable(f2_pcs, 0.U.asTypeOf(f2_pcs), f2_fire)
-  val f3_instException = RegEnable(
-    VecInit((0 until ssParams.fetchWidth).map(i => f2_has_exception && f2_inst_mask(i))),
-    0.U.asTypeOf(Vec(ssParams.fetchWidth, Bool())),
-    f2_fire
-  )
-  val f3_instExceptionCause = RegEnable(
-    VecInit((0 until ssParams.fetchWidth).map(i =>
-      Mux(f2_has_exception && f2_inst_mask(i), f2_exception_cause, 0.U(16.W))
-    )),
-    0.U.asTypeOf(Vec(ssParams.fetchWidth, UInt(16.W))),
-    f2_fire
-  )
+
+  val rvcExpanders = Seq.fill(ssParams.fetchWidth)(Module(new freechips.rocketchip.rocket.RVCExpander(useAddiForMv = true)))
+  rvcExpanders.zipWithIndex.foreach { case (expander, i) =>
+    expander.io.in := f3_inst(i)
+  }
+  val f3_expanded_inst = VecInit(rvcExpanders.zipWithIndex.map { case (expander, i) =>
+    Mux(f3_isRVC(i), expander.io.out.bits, f3_inst(i))
+  })
+  val f3_rvc_illegal = VecInit(rvcExpanders.zipWithIndex.map { case (expander, i) =>
+    f3_inst_mask(i) && !f3_instException(i) && f3_isRVC(i) && expander.io.ill
+  })
+  val f3_exception = VecInit((0 until ssParams.fetchWidth).map(i =>
+    f3_instException(i) || f3_rvc_illegal(i)
+  ))
+  val f3_exception_cause = VecInit((0 until ssParams.fetchWidth).map(i =>
+    Mux(f3_rvc_illegal(i), Causes.illegal_instruction.U(16.W), f3_instExceptionCause(i))
+  ))
 
   val f3_brsigs = VecInit((0 until ssParams.fetchWidth).map { i =>
     val bpd_decoder = Module(new BranchDecode)
-    bpd_decoder.io.inst := f3_inst(i)
+    bpd_decoder.io.inst := f3_expanded_inst(i)
     bpd_decoder.io.pc := f3_pcs(i)
     bpd_decoder.io.out
   })
 
-  val cfi_idx_mask = VecInit((0 until ssParams.fetchWidth).map { i =>
-    f3_ftq_req.cfi_idx.valid && f3_ftq_req.cfi_idx.bits === i.U
-  })
-  val before_taken_flags = cfi_idx_mask.scanLeft(false.B)(_ || _).init
-  val f3_final_valid_mask = VecInit(f3_inst_mask.zip(before_taken_flags).map {
-    case (inst_valid, has_taken_before) => inst_valid && !has_taken_before
-  })
-
-  val f3_pred_taken = f3_ftq_req.cfi_idx.valid
-  val f3_pred_target = Mux(f3_pred_taken, f3_ftq_req.predTarget, 0.U)
   val f3_instMMIO = VecInit((0 until ssParams.fetchWidth).map(_ => false.B))
 
   io.toIBuffer.valid := f3_valid && !f3_flush
-  io.toIBuffer.bits.ftqPtr := f3_ptr
+  io.toIBuffer.bits.ftqPtr := f3_ftq_ptrs
   io.toIBuffer.bits.pc := f3_pcs
-  io.toIBuffer.bits.insts := f3_inst
+  io.toIBuffer.bits.insts := f3_expanded_inst
+  io.toIBuffer.bits.isRVC := f3_isRVC
+  io.toIBuffer.bits.ftqOffset := f3_ftq_offsets
   io.toIBuffer.bits.validMask := f3_final_valid_mask.asUInt
   io.toIBuffer.bits.predTaken := f3_pred_taken
   io.toIBuffer.bits.predTarget := f3_pred_target
-  io.toIBuffer.bits.predIdx := f3_ftq_req.cfi_idx
-  io.toIBuffer.bits.exception := f3_instException
-  io.toIBuffer.bits.exceptionCause := f3_instExceptionCause
+  io.toIBuffer.bits.exception := f3_exception
+  io.toIBuffer.bits.exceptionCause := f3_exception_cause
+  io.toIBuffer.bits.exceptionVaddr := f3_exceptionVaddr
   io.toIBuffer.bits.mmio := f3_instMMIO
   io.toIBuffer.bits.crossPageIPFFix := false.B
   // BPU S2/S3 corrections are FTQ-indexed and are handled by IBuffer's
@@ -286,19 +387,19 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
    */
   val wb_enable = RegNext(f2_fire && !f2_flush, init = false.B) && !f3_flush
   val wb_valid = RegNext(wb_enable, init = false.B)
-  val wb_cfi_idx = RegEnable(f3_ftq_req.cfi_idx.bits, wb_enable)
-  val wb_cfi_taken = RegEnable(f3_ftq_req.cfi_idx.valid, wb_enable)
   val wb_inst_mask = RegEnable(f3_final_valid_mask.asUInt, wb_enable)
   val wb_pcs = RegEnable(f3_pcs, wb_enable)
   val wb_brInfo = RegEnable(f3_brsigs, wb_enable)
-  val wb_ptr = RegEnable(f3_ptr, 0.U.asTypeOf(f3_ptr), wb_enable)
+  val wb_ftq_ptrs = RegEnable(f3_ftq_ptrs, 0.U.asTypeOf(f3_ftq_ptrs), wb_enable)
+  val wb_ftq_offsets = RegEnable(f3_ftq_offsets, 0.U.asTypeOf(f3_ftq_offsets), wb_enable)
+  val wb_pred_taken = RegEnable(f3_pred_taken, 0.U.asTypeOf(f3_pred_taken), wb_enable)
 
   val ftqResp = Wire(new ftqRespBundle)
   ftqResp.pcs := wb_pcs
-  ftqResp.ftqPtr := wb_ptr
+  ftqResp.ftqPtr := wb_ftq_ptrs
+  ftqResp.ftqOffset := wb_ftq_offsets
   ftqResp.brInfo := wb_brInfo
-  ftqResp.cfi_idx.valid := wb_valid && wb_cfi_taken
-  ftqResp.cfi_idx.bits := wb_cfi_idx
+  ftqResp.predTaken := wb_pred_taken
   ftqResp.inst_mask := wb_inst_mask.asBools
   ftqResp.jalTarget := 0.U
   ftqResp.target := 0.U

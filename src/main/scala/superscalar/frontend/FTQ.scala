@@ -85,40 +85,55 @@ class FTQWbEntry(implicit p: Parameters) extends SSBundle {
   def hasCall = jmpInfo.valid && jmpInfo.bits(1)
   def hasRet = jmpInfo.valid && jmpInfo.bits(2)
   
-  // 从 IFU 写回数据中提取信息
-  def fromIfuWriteback(ifuResp: ftqRespBundle): Unit = {
+  // Rebuild one FTQ entry from the slots that own `owner`. A BOOM-style edge
+  // instruction may share an IFU packet with the following FTQ entry, so the
+  // packet's physical slot index is not necessarily this entry's offset.
+  def fromIfuWriteback(ifuResp: ftqRespBundle, owner: FtqPtr): Unit = {
     val brInfo = ifuResp.brInfo
-    
-    // 保存 PC 值
-    this.pcs := ifuResp.pcs
-    
-    // 提取分支指令掩码：只有条件分支指令才设置为 true
-    this.brMask := VecInit(brInfo.map(br => br.cfi_type === CFI_BR))
-    
+    val ownedSlot = VecInit((0 until ssParams.fetchWidth).map(i =>
+      ifuResp.inst_mask(i) && ifuResp.ftqPtr(i) === owner
+    ))
+    val ownedOffset = VecInit((0 until ssParams.fetchWidth).map { offset =>
+      VecInit((0 until ssParams.fetchWidth).map(i =>
+        ownedSlot(i) && ifuResp.ftqOffset(i) === offset.U
+      )).asUInt.orR
+    })
+
+    for (offset <- 0 until ssParams.fetchWidth) {
+      val atOffset = (0 until ssParams.fetchWidth).map(i =>
+        ownedSlot(i) && ifuResp.ftqOffset(i) === offset.U
+      )
+      this.pcs(offset) := Mux1H(atOffset.zip(ifuResp.pcs))
+      this.brMask(offset) := Mux1H(atOffset.zip(brInfo.map(_.cfi_type === CFI_BR)))
+    }
+
     // 提取跳转指令信息（JAL/JALR）
     val jmp_mask = VecInit(brInfo.zipWithIndex.map { case (br, i) =>
-      ifuResp.inst_mask(i) && (br.cfi_type === CFI_JAL || br.cfi_type === CFI_JALR)
+      ownedSlot(i) && (br.cfi_type === CFI_JAL || br.cfi_type === CFI_JALR)
     })
     
     this.jmpInfo.valid := jmp_mask.asUInt.orR
     
     // 使用 ParallelPriorityMux 找到第一个跳转指令的信息
-    this.jmpInfo.bits := ParallelPriorityMux(
-      jmp_mask,
-      brInfo.map(br => VecInit(br.cfi_type === CFI_JALR, br.is_call, br.is_ret))
-    )
+    this.jmpInfo.bits := Mux1H(jmp_mask.zip(brInfo.map(br =>
+      VecInit(br.cfi_type === CFI_JALR, br.is_call, br.is_ret)
+    )))
     
     // 找到第一个跳转指令的位置
-    this.jmpOffset := ParallelPriorityEncoder(jmp_mask)
+    this.jmpOffset := Mux1H(jmp_mask.zip(ifuResp.ftqOffset))
     
     // JAL 目标地址
     this.jalTarget := ifuResp.jalTarget
     
-    // 控制流指令位置
-    this.cfi_idx := ifuResp.cfi_idx
+    // 控制流指令位置保留 FTQ entry 内的 halfword offset。
+    val cfi_mask = VecInit((0 until ssParams.fetchWidth).map(i =>
+      ownedSlot(i) && ifuResp.predTaken(i)
+    ))
+    this.cfi_idx.valid := cfi_mask.asUInt.orR
+    this.cfi_idx.bits := Mux1H(cfi_mask.zip(ifuResp.ftqOffset))
     
     // 有效指令掩码
-    this.inst_mask := ifuResp.inst_mask.asTypeOf(this.inst_mask)
+    this.inst_mask := ownedOffset.asUInt
   }
   
   // 将写回信息转换为预译码信息（用于重定向时）
@@ -369,7 +384,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
     new FTQWbEntry, 
     ssParams.ftqSize, 
     numRead = 1,  // 写回读取
-    numWrite = 1, // 写回写入
+    numWrite = 2, // Normal packet uses one port; an edge packet uses two.
   ))
   
   // FTQ 预测信息存储：存储各 stage 的预测结果
@@ -630,13 +645,27 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   val fromifu_bits = fromIfu.bits
   val fromifu_valid = fromIfu.valid
 
-  // 创建写回数据并填充
-  val ifu_wb_data = Wire(new FTQWbEntry)
-  ifu_wb_data.fromIfuWriteback(fromifu_bits)
-  
-  ftq_wb_mem.io.wen(0)   := fromifu_valid
-  ftq_wb_mem.io.waddr(0) := fromifu_bits.ftqPtr.value
-  ftq_wb_mem.io.wdata(0) := ifu_wb_data
+  val fromifu_mask = fromifu_bits.inst_mask.asUInt
+  val fromifu_first_slot = PriorityEncoder(fromifu_mask)
+  val wb_owner0_valid = fromifu_valid && fromifu_mask.orR
+  val wb_owner0 = fromifu_bits.ftqPtr(fromifu_first_slot)
+  val wb_owner1_mask = VecInit((0 until ssParams.fetchWidth).map(i =>
+    fromifu_bits.inst_mask(i) && fromifu_bits.ftqPtr(i) =/= wb_owner0
+  ))
+  val wb_owner1_valid = wb_owner0_valid && wb_owner1_mask.asUInt.orR
+  val wb_owner1 = Mux1H(wb_owner1_mask.zip(fromifu_bits.ftqPtr))
+
+  val ifu_wb_data0 = Wire(new FTQWbEntry)
+  val ifu_wb_data1 = Wire(new FTQWbEntry)
+  ifu_wb_data0.fromIfuWriteback(fromifu_bits, wb_owner0)
+  ifu_wb_data1.fromIfuWriteback(fromifu_bits, wb_owner1)
+
+  ftq_wb_mem.io.wen(0) := wb_owner0_valid
+  ftq_wb_mem.io.waddr(0) := wb_owner0.value
+  ftq_wb_mem.io.wdata(0) := ifu_wb_data0
+  ftq_wb_mem.io.wen(1) := wb_owner1_valid
+  ftq_wb_mem.io.waddr(1) := wb_owner1.value
+  ftq_wb_mem.io.wdata(1) := ifu_wb_data1
 
   // BUG:为了通过编译先这么写
   ftq_wb_mem.io.raddr(0) := commitPtr.value
@@ -662,8 +691,15 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
       commitqueue(io.fromBackend.redirect.bits.ftqPtr.value) := commitqueue(io.fromBackend.redirect.bits.ftqPtr.value).zip(VecInit(mask.asBools)).map({case (a, b) => a | b})
     )
 
-  }.elsewhen(fromifu_valid) {
-    commitqueue(fromifu_bits.ftqPtr.value) := ifu_wb_data.inst_mask.asTypeOf(commitqueue(fromifu_bits.ftqPtr.value)).map(~_)
+  }.otherwise {
+    when (wb_owner0_valid) {
+      commitqueue(wb_owner0.value) :=
+        ifu_wb_data0.inst_mask.asTypeOf(commitqueue(wb_owner0.value)).map(~_)
+    }
+    when (wb_owner1_valid) {
+      commitqueue(wb_owner1.value) :=
+        ifu_wb_data1.inst_mask.asTypeOf(commitqueue(wb_owner1.value)).map(~_)
+    }
   }
 
 

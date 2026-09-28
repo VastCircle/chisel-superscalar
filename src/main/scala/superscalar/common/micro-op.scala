@@ -39,6 +39,7 @@ class MicroOp(implicit p: Parameters) extends SSBundle
   val valid = Bool()
   val pc = UInt(ssParams.vaddrBitsExtended.W)
   val inst = UInt(32.W)
+  val isRVC = Bool()
   
   // // ========== ROB 和 FTQ 信息 ==========
   // val robIdx = UInt(log2Ceil(ssParams.robEntries).W)
@@ -71,6 +72,7 @@ class MicroOp(implicit p: Parameters) extends SSBundle
   // ========== 异常信息 ==========
   val exception = Bool()
   val exceptionVec = UInt(16.W)
+  val trapValue = UInt(ssParams.vaddrBitsExtended.W)
   
   // // ========== LSU 相关 ==========
   // val isLoad = Bool()
@@ -234,10 +236,13 @@ class MicroOp(implicit p: Parameters) extends SSBundle
     this.valid := true.B
     this.pc := ibuf.pc
     this.inst := ibuf.inst
+    this.isRVC := ibuf.isRVC
     this.ftqPtr := ibuf.ftqPtr
+    this.ftq_offset := ibuf.ftqOffset
     this.pred_taken := ibuf.predTaken
     this.pred_target := ibuf.predTarget
     this.exception := ibuf.exception
     this.exceptionVec := Mux(ibuf.exception, ibuf.exceptionCause, 0.U(16.W))
+    this.trapValue := ibuf.exceptionVaddr
   }
 }

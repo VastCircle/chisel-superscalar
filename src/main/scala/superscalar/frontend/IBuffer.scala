@@ -34,10 +34,13 @@ object IbufPtr {
 class IBufEntry(implicit p: Parameters) extends SSBundle {
   val valid = Bool()
   val inst = UInt(32.W)                           // 指令码
+  val isRVC = Bool()                              // Original instruction occupied one parcel
   val pc = UInt(ssParams.vaddrBitsExtended.W)             // 指令PC
   val ftqPtr = new FtqPtr                  // 来自FTQ的指针
+  val ftqOffset = UInt(log2Ceil(ssParams.fetchWidth).W)
   val exception = Bool()                          // 是否有异常
   val exceptionCause = UInt(16.W)
+  val exceptionVaddr = UInt(ssParams.vaddrBitsExtended.W)
   val mmio = Bool()                               // 是否MMIO访问
   val predTaken = Bool()                          // 预测跳转
   val predTarget = UInt(ssParams.vaddrBitsExtended.W)     // 预测目标
@@ -123,17 +126,20 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
   //             Mux(tail_ptr >= head_ptr, tail_ptr - head_ptr,
   //               ssParams.IbufferSize.U + tail_ptr - head_ptr))
   val flush = io.flush || io.in.bits.flush
-  val inputKilledByBpu = io.in.valid && (
-    io.flushFromBpu.shouldFlushByStage2(io.in.bits.ftqPtr) ||
-      io.flushFromBpu.shouldFlushByStage3(io.in.bits.ftqPtr)
-  )
+  val inputKilledByBpu = VecInit((0 until ssParams.fetchWidth).map(i =>
+    io.flushFromBpu.shouldFlushByStage2(io.in.bits.ftqPtr(i)) ||
+      io.flushFromBpu.shouldFlushByStage3(io.in.bits.ftqPtr(i))
+  ))
+  val inputValidMask = VecInit((0 until ssParams.fetchWidth).map(i =>
+    io.in.bits.validMask(i) && !inputKilledByBpu(i)
+  ))
 
   // ========== 入队逻辑 ==========
   // 计算本次可以入队的指令数量
-  val in_valid_count = PopCount(io.in.bits.validMask)
+  val in_valid_count = PopCount(inputValidMask)
   val available_space = ssParams.IbufferSize.U - validEntries
   // TODO: 目前希望保证数据能一次性全部塞进来
-  val can_enq = io.in.valid && !full && !flush && !inputKilledByBpu &&
+  val can_enq = io.in.valid && !full && !flush &&
     in_valid_count <= available_space
   val actual_enq_num = Mux(can_enq,
     Mux(in_valid_count > available_space, available_space, in_valid_count),
@@ -144,34 +150,44 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
 
   // 理论上var 也是可以用的
   when(can_enq) {
-    // var enq_cnt =S 0.U
-    val enq_counts = (0 until ssParams.fetchWidth).scanLeft(0.U)((cnt, i) =>
-      Mux(io.in.bits.validMask(i) && cnt < actual_enq_num, cnt + 1.U, cnt)
+    // The prefix count must represent every slot in a fetch packet.  The
+    // former untyped 0.U seed inferred a one-bit accumulator, so a packet of
+    // four consecutive compressed instructions produced 0, 1, 0, 1 and let
+    // later slots overwrite the first two FIFO entries.
+    val enqCountWidth = log2Ceil(ssParams.fetchWidth + 1)
+    val enq_counts = (0 until ssParams.fetchWidth).scanLeft(0.U(enqCountWidth.W))((cnt, i) =>
+      Mux(
+        inputValidMask(i) && cnt < actual_enq_num,
+        cnt + 1.U(enqCountWidth.W),
+        cnt
+      )
     )
 
     for (i <- 0 until ssParams.fetchWidth) {
-      val should_write = io.in.bits.validMask(i) && (enq_counts(i) < actual_enq_num)
+      val should_write = inputValidMask(i) && (enq_counts(i) < actual_enq_num)
 
       when(should_write) {
         val write_idx = effectiveTail + enq_counts(i)
 
         ibuffer(write_idx.value).valid := true.B 
         ibuffer(write_idx.value).inst := io.in.bits.insts(i)
+        ibuffer(write_idx.value).isRVC := io.in.bits.isRVC(i)
         ibuffer(write_idx.value).pc := io.in.bits.pc(i)
-        ibuffer(write_idx.value).ftqPtr := io.in.bits.ftqPtr
+        ibuffer(write_idx.value).ftqPtr := io.in.bits.ftqPtr(i)
+        ibuffer(write_idx.value).ftqOffset := io.in.bits.ftqOffset(i)
         ibuffer(write_idx.value).exception := io.in.bits.exception(i)
         ibuffer(write_idx.value).exceptionCause := io.in.bits.exceptionCause(i)
+        ibuffer(write_idx.value).exceptionVaddr := io.in.bits.exceptionVaddr(i)
         ibuffer(write_idx.value).mmio := io.in.bits.mmio(i)
 
-        val is_predicted_cfi = io.in.bits.predIdx.valid && io.in.bits.predIdx.bits === i.U
-        ibuffer(write_idx.value).predTaken := io.in.bits.predTaken && is_predicted_cfi
-        ibuffer(write_idx.value).predTarget := io.in.bits.predTarget
+        ibuffer(write_idx.value).predTaken := io.in.bits.predTaken(i)
+        ibuffer(write_idx.value).predTarget := io.in.bits.predTarget(i)
       }
     }
   }
 
   // 入队握手
-  io.in.ready := !full && !flush && !inputKilledByBpu &&
+  io.in.ready := !full && !flush &&
     in_valid_count <= available_space
 
   // ========== 出队逻辑 ==========
