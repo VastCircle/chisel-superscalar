@@ -5,6 +5,7 @@ import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.backend.BackendParams
+import superscalar.backend.BackendBundles.ExuOutBundle
 import superscalar.backend.decode.ImmGen
 import freechips.rocketchip.rocket.ALU._
 import freechips.rocketchip.rocket.constants.ScalarOpConstants
@@ -64,12 +65,16 @@ class MguUnit(implicit p: Parameters) extends SSModule
   // ========== 2. 乘除法运算单元例化 ==========
   val mul = Module(new BoothMul3Stage(width = xLen))
   val div = Module(new SRT16Divider(width = xLen))
+  val wbArbiter = Module(new Arbiter(new ExuOutBundle, 3))
 
   val is_zero = (op2_data === 0.U) && isDiv
 
   val div_flush = io.redirect.valid && uop.rob_ptr.needFlush(io.redirect)  
 
-  val divInFire = io.req.valid && isDiv && !div_flush && !is_zero
+  // The divider input is a real Decoupled handshake.  In particular, do
+  // not treat `in.valid` (or a completed output) as input capacity: the
+  // divider cannot accept a new request while it is in sIter/sDone.
+  val divReqValid = io.req.valid && isDiv && !is_zero && !div_flush
 
   // ========== 3. 乘法器控制逻辑 (3级流水线追踪) ==========
   // 确定乘法符号
@@ -96,7 +101,10 @@ class MguUnit(implicit p: Parameters) extends SSModule
   mulReady1 := mulFire1 || !mulValid1
   mulReady2 := mulFire2 || !mulValid2
   mulReady3 := mulFire3 || !mulValid3
-  mulReady4 := true.B// TODO:现在writeback 没有做 仲裁，ready一直为1
+  // Input 0 of the local writeback arbiter is the multiply result.  Its
+  // ready signal is allowed to stall the final multiply stage when another
+  // result owns the single MGU writeback slot.
+  mulReady4 := wbArbiter.io.in(0).ready
 
 
   mulValid1 := generatePipeControl(mulFire0,mulFire1,mul1_flush)
@@ -116,9 +124,10 @@ class MguUnit(implicit p: Parameters) extends SSModule
   mul.io.fire(2)  := mulFire2
 
   // ========== 4. 除法器控制逻辑 (多周期状态机) ==========
+  val divInFire = divReqValid && div.io.in.ready
   val divUopReg = RegEnable(uop, divInFire) // 锁存除法指令
 
-  div.io.in.valid := divInFire
+  div.io.in.valid := divReqValid
   div.io.in.bits.dividend := op1_data
   div.io.in.bits.divisor  := op2_data
   div.io.in.bits.isSigned := MuxLookup(uop.fcn_op, false.B) (Seq(
@@ -128,10 +137,16 @@ class MguUnit(implicit p: Parameters) extends SSModule
     FN_REMU -> false.B
   ))
 
-  div.io.flush := io.redirect.valid && divUopReg.rob_ptr.needFlush(io.redirect)
+  val div_result_flush = io.redirect.valid && divUopReg.rob_ptr.needFlush(io.redirect)
+  div.io.flush := div_result_flush
 
-
-  io.req.ready := Mux(isDiv, is_zero || !div.io.in.valid || div.io.out.fire, true.B)
+  // The arbiter priority is multiply > completed divide > divide-by-zero.
+  // The zero-divide candidate is valid while the request is held, so its
+  // payload remains stable when an older result wins the slot.
+  val zeroReqReady = div_flush || wbArbiter.io.in(2).ready
+  val divReqReady = div_flush || div.io.in.ready
+  io.req.ready := Mux(isMul, mulReady1,
+    Mux(isDiv, Mux(is_zero, zeroReqReady, divReqReady), true.B))
 
   val mulLow = mul.io.p(xLen - 1, 0)
   val mulHigh = mul.io.p(2 * xLen - 1, xLen)
@@ -157,10 +172,6 @@ class MguUnit(implicit p: Parameters) extends SSModule
   val divFinalData = wordResult(divRawOut, divUopReg.fcn_dw === DW_32)
 
   // ========== 6. 写回仲裁机制 (Writeback Arbiter) ==========
-  val mulOutValid = mulFire3 
-  val divOutValid = div.io.out.valid || (is_zero && io.req.valid) 
-
-
   val divZeroRawData = MuxLookup(uop.fcn_op, 0.U)(Seq(
     FN_DIV  -> -1.S(xLen.W).asUInt, // 除数为零时，商定义为 -1
     FN_DIVU -> -1.S(xLen.W).asUInt,
@@ -172,34 +183,64 @@ class MguUnit(implicit p: Parameters) extends SSModule
 
 
 
-  // 【核心修复】结构冲突解决：如果乘除法同时完成，乘法器优先！
-  // 乘法器是流水线，不能停；除法器有握手协议，可以等。
-  val divCanWrite = divOutValid && !mulOutValid
-  div.io.out.ready := !mulOutValid // 当乘法器不写回时，除法器才能弹出结果
+  // Feed all three candidates through one Decoupled arbiter.  The divider
+  // result is therefore held automatically when multiply wins, and the
+  // zero-divide request is backpressured instead of being dropped.
+  div.io.out.ready := wbArbiter.io.in(1).ready && !div_result_flush
 
+  val mulWb = WireInit(0.U.asTypeOf(new ExuOutBundle))
+  mulWb.uop := mulUopStage3
+  mulWb.data := mulFinalData
+  mulWb.redirect.valid := false.B
+  mulWb.redirect.bits := 0.U.asTypeOf(mulWb.redirect.bits)
+  mulWb.robPtr := mulUopStage3.rob_ptr
+  mulWb.pdest := mulUopStage3.pdst
+  mulWb.exception := false.B
+  mulWb.rfWen := mulUopStage3.dst_rtype =/= RT_X
+  mulWb.exceptionVec := 0.U
+  mulWb.memAddr := 0.U
+  mulWb.isMMIO := false.B
+  mulWb.debug_pc := mulUopStage3.pc
+  mulWb.sfence := 0.U.asTypeOf(mulWb.sfence)
 
+  val divWb = WireInit(0.U.asTypeOf(new ExuOutBundle))
+  divWb.uop := divUopReg
+  divWb.data := divFinalData
+  divWb.redirect.valid := false.B
+  divWb.redirect.bits := 0.U.asTypeOf(divWb.redirect.bits)
+  divWb.robPtr := divUopReg.rob_ptr
+  divWb.pdest := divUopReg.pdst
+  divWb.exception := false.B
+  divWb.rfWen := divUopReg.dst_rtype =/= RT_X
+  divWb.exceptionVec := 0.U
+  divWb.memAddr := 0.U
+  divWb.isMMIO := false.B
+  divWb.debug_pc := divUopReg.pc
+  divWb.sfence := 0.U.asTypeOf(divWb.sfence)
 
-  val wbValid = mulOutValid || divOutValid
-  val wbUop   = Mux(mulOutValid, mulUopStage3, divUopReg)
-  val wbData  = Mux(mulOutValid, mulFinalData, divFinalData)
+  val zeroWb = WireInit(0.U.asTypeOf(new ExuOutBundle))
+  zeroWb.uop := io.req.bits.uop
+  zeroWb.data := divZeroData
+  zeroWb.redirect.valid := false.B
+  zeroWb.redirect.bits := 0.U.asTypeOf(zeroWb.redirect.bits)
+  zeroWb.robPtr := io.req.bits.uop.rob_ptr
+  zeroWb.pdest := io.req.bits.uop.pdst
+  zeroWb.exception := false.B
+  zeroWb.rfWen := io.req.bits.uop.dst_rtype =/= RT_X
+  zeroWb.exceptionVec := 0.U
+  zeroWb.memAddr := 0.U
+  zeroWb.isMMIO := false.B
+  zeroWb.debug_pc := io.req.bits.uop.pc
+  zeroWb.sfence := 0.U.asTypeOf(zeroWb.sfence)
 
-  val final_wb_uop = Mux(is_zero, io.req.bits.uop , wbUop )
+  wbArbiter.io.in(0).valid := mulValid3 && !mul3_flush
+  wbArbiter.io.in(0).bits := mulWb
+  wbArbiter.io.in(1).valid := div.io.out.valid && !div_result_flush
+  wbArbiter.io.in(1).bits := divWb
+  wbArbiter.io.in(2).valid := io.req.valid && is_zero && !div_flush
+  wbArbiter.io.in(2).bits := zeroWb
+  wbArbiter.io.out.ready := true.B
 
-  io.writeBack.valid := wbValid
-  io.writeBack.bits.uop := final_wb_uop
-  io.writeBack.bits.data := Mux(is_zero, divZeroData, wbData)
-
-
-  io.writeBack.bits.redirect.valid := false.B
-  io.writeBack.bits.redirect.bits := DontCare
-
-  io.writeBack.bits.robPtr := final_wb_uop.rob_ptr
-  io.writeBack.bits.pdest := final_wb_uop.pdst
-  io.writeBack.bits.exception := false.B
-  io.writeBack.bits.rfWen := final_wb_uop.dst_rtype =/= RT_X
-  io.writeBack.bits.exceptionVec := 0.U
-  io.writeBack.bits.memAddr := 0.U
-  io.writeBack.bits.isMMIO := false.B
-  io.writeBack.bits.debug_pc := final_wb_uop.pc
-  io.writeBack.bits.sfence := 0.U.asTypeOf(io.writeBack.bits.sfence)
+  io.writeBack.valid := wbArbiter.io.out.valid
+  io.writeBack.bits := wbArbiter.io.out.bits
 }
