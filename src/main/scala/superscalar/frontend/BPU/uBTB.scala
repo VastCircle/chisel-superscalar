@@ -47,7 +47,7 @@ case class uBTBParams(
   val offsetSz      = params.offsetSz
   val nWrBypassEntries = 2
 
-  val btbMetaSz = tagSz + 2 + 2
+  val btbMetaSz = tagSz + 2 + 2 + 1
   val btbEntrySz = offsetSz 
 
   class uBTBPredictMeta extends Bundle {
@@ -71,6 +71,7 @@ case class uBTBParams(
   }
 
   class uBTBMeta extends Bundle {
+    val valid = Bool()     // 表项是否已经被初始化/写入
     val is_cfi = Bool()   // 是否是控制流指令
     val is_br = Bool()   // 是否是分支指令
     val ctr = UInt(2.W)  // 2位饱和计数器
@@ -88,18 +89,38 @@ case class uBTBParams(
   val btb      = SyncReadMem(nSets, Vec(bankWidth, UInt(btbEntrySz.W)))
 
   val s0_idx   = io.bpuReq.s0_vpc >> (log2Ceil(ssParams.fetchWidth) + 1) // 其实就是移动了 fetchBytes , 按照取指块为粒度
-  val s0_valid = io.bpuReq.s0_valid // 握手成功
+  val s0_valid = io.bpuReq.s0_valid && !doing_reset // 握手成功
 
   // 来自 BPU 的 fire：控制 s0 -> s1 是否在本拍推进
   val s0_fire = io.stageFire(0)
   val s1_fire = io.stageFire(1)
-  val s1_idx   = RegEnable(s0_idx,   s0_fire)
+  val s1_idx   = RegEnable(s0_idx, 0.U(ssParams.vaddrBitsExtended.W), s0_fire)
+  val s1_valid = RegInit(false.B)
+  when (s0_fire) {
+    s1_valid := s0_valid
+  }.otherwise {
+    // A disabled SyncReadMem read has no defined output in VCS.
+    s1_valid := false.B
+  }
 
 
 
   // 读取的btb和meta, 在第二个周期获取成功（以 s0_* 为地址）
-  val s1_req_rbtb  = VecInit(btb.read(s0_idx , s0_valid).map(_.asTypeOf(new uBTBEntry)))
-  val s1_req_rmeta = VecInit(meta.read(s0_idx, s0_valid).map(_.asTypeOf(new uBTBMeta)))
+  val s1_req_rbtb_raw  = VecInit(btb.read(s0_idx , s0_valid).map(_.asTypeOf(new uBTBEntry)))
+  val s1_req_rmeta_raw = VecInit(meta.read(s0_idx, s0_valid).map(_.asTypeOf(new uBTBMeta)))
+  // SyncReadMem does not define its output when read enable is low. Keep the
+  // raw SRAM wires for inference, but never feed an invalid response window
+  // into tag comparisons or metadata consumers.
+  val s1_req_rbtb = Mux(
+    s1_valid,
+    s1_req_rbtb_raw,
+    0.U.asTypeOf(Vec(bankWidth, new uBTBEntry))
+  )
+  val s1_req_rmeta = Mux(
+    s1_valid,
+    s1_req_rmeta_raw,
+    0.U.asTypeOf(Vec(bankWidth, new uBTBMeta))
+  )
   val s1_req_tag   = s1_idx >> log2Ceil(nSets)
   val s1_pc        = RegEnable(io.bpuReq.s0_vpc, s0_fire)
 
@@ -110,19 +131,25 @@ case class uBTBParams(
 
 
   for (i <- 0 until bankWidth) {
-      // tag 保存的都是一致的
-      io.bpuResp(i).valid := s1_req_rmeta(i).is_cfi && s1_req_rmeta(i).is_br &&
+      val hit = s1_valid && s1_req_rmeta(i).valid && s1_req_rmeta(i).is_cfi && s1_req_rmeta(i).is_br &&
         (s1_req_rmeta(i).tag === s1_req_tag) && !doing_reset
-      io.bpuResp(i).taken := s1_req_rmeta(i).ctr(1)
-      io.bpuResp(i).is_br := s1_req_rmeta(i).is_cfi && s1_req_rmeta(i).is_br
-      io.bpuResp(i).is_jal := false.B
-      io.bpuResp(i).predicted_pc := (s1_pc.asSInt + (i << 1).S + s1_req_rbtb(i).offset).asUInt
+      io.bpuResp(i) := 0.U.asTypeOf(new BranchPrediction)
       io.bpuResp(i).stage := 1.U
-      io.bpuResp(i).ghr := 0.U // TODO: 先返回0
+      when (hit) {
+        io.bpuResp(i).valid := true.B
+        io.bpuResp(i).taken := s1_req_rmeta(i).ctr(1)
+        io.bpuResp(i).is_br := true.B
+        io.bpuResp(i).predicted_pc :=
+          (s1_pc.asSInt + (i << 1).S + s1_req_rbtb(i).offset).asUInt
+      }
   }
 
   // meta 在后续后用来训练分支预测器
-  io.meta := s1_req_rmeta.asTypeOf(io.meta)
+  io.meta := Mux(
+    s1_valid && !doing_reset,
+    s1_req_rmeta.asTypeOf(io.meta),
+    0.U(ssParams.bpuMaxMetaLength.W)
+  )
 
   io.doing_reset := doing_reset
 
@@ -157,6 +184,7 @@ case class uBTBParams(
           (s1_update.bits.cfi_is_jal || s1_update.bits.cfi_is_jalr) &&
           s1_update.bits.cfi_idx.bits === w.U)
       s1_update_wbtb_meta(w).is_br := s1_update.bits.br_mask(w)
+      s1_update_wbtb_meta(w).valid := s1_update_wbtb_meta(w).is_cfi
 
       // 跳转
       // 为什么 jal 要训练

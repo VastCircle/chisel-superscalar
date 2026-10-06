@@ -5,6 +5,7 @@ import chisel3.util._
 import superscalar._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
+import superscalar.frontend.FtqPtr
 
 /**
  * L1BTB Wrapper
@@ -20,7 +21,7 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
   val metaSize = ssParams.bankWidth * 2
   val l1Params = L1BTBParams()
   val mems = Seq(
-    ("L1BTB_meta", l1Params.nSets, ssParams.bankWidth * (ssParams.vaddrBitsExtended - log2Ceil(l1Params.nSets) - log2Ceil(ssParams.fetchWidth) - 1 + 2 + 2)),
+    ("L1BTB_meta", l1Params.nSets, ssParams.bankWidth * (ssParams.vaddrBitsExtended - log2Ceil(l1Params.nSets) - log2Ceil(ssParams.fetchWidth) - 1 + 2 + 2 + 1)),
     ("L1BTB_btb",  l1Params.nSets, ssParams.bankWidth * l1Params.offsetSz)
   )
 
@@ -29,13 +30,13 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
   // 实例化 L1BTB 核心
   val l1btb = Module(new L1BTB(l1Params))
 
-  io.doing_reset := false.B
+  io.doing_reset := l1btb.io.doing_reset
 
   // ===== 请求适配 =====
   //
   // L1BTB 内部只看 s0_valid/s0_vpc，由外层决定何时接收新请求。
   // 这里简单使用 req.valid 作为 s0_valid，BPU 已保证 req.valid 只在 s0_fire 时拉高。
-  l1btb.io.bpuReq.s0_valid := io.req.valid
+  l1btb.io.bpuReq.s0_valid := io.req.valid && !l1btb.io.doing_reset
   l1btb.io.bpuReq.s0_vpc   := io.req.bits.pc
 
   // L1BTB 不感知 flush，由 Wrapper 在输出侧丢弃无效预测
@@ -58,8 +59,9 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
   val s2_resp = WireInit(0.U.asTypeOf(new PredictorResponse))
 
   // 是否有至少一个槽位命中
+  val responseValid = l1btb.io.bpuResp.map(_.valid).reduce(_ || _)
 
-    val resp = Wire(new PredictorResponse)
+    val resp = WireInit(0.U.asTypeOf(new PredictorResponse))
     val cur_pc  = io.req.bits.pc
     val cur_ghr = io.req.bits.ghr
 
@@ -71,13 +73,13 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
       pred.is_jal       := l1btb.io.bpuResp(i).is_jal
       pred.predicted_pc := l1btb.io.bpuResp(i).predicted_pc
       pred.stage        := 2.U
-      pred.ghr          := cur_ghr
-      pred.valid        := l1btb.io.bpuResp(i).valid
+      pred.ghr          := Mux(responseValid, cur_ghr, 0.U)
+      pred.valid        := l1btb.io.bpuResp(i).valid && responseValid
       pred
     })
-    resp.ghr   := cur_ghr
+    resp.ghr   := Mux(responseValid, cur_ghr, 0.U)
     resp.stage := 2.U
-    resp.ftqPtr := DontCare
+    resp.ftqPtr := 0.U.asTypeOf(new FtqPtr)
     resp.redirect := false.B
 
     s2_resp := resp
@@ -120,4 +122,3 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
   l1btb.io.update.valid := io.update.valid
   l1btb.io.update.bits  := update_bits
 }
-

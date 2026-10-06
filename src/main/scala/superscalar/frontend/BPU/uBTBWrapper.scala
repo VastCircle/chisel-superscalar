@@ -5,6 +5,7 @@ import chisel3.util._
 import superscalar._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
+import superscalar.frontend.FtqPtr
 import superscalar.frontend.BPU.{uBTB, uBTBParams, BranchPredictionUpdate}
 
 /**
@@ -17,7 +18,7 @@ class uBTBWrapper(implicit p: Parameters) extends BasePredictor {
   val metaSize = ssParams.bankWidth * 2
   val ubtbParams = uBTBParams()
   val mems = Seq(
-    ("uBTB_meta", ubtbParams.nSets, ssParams.bankWidth * (ssParams.vaddrBitsExtended - log2Ceil(ubtbParams.nSets) - log2Ceil(ssParams.fetchWidth) - 1 + 2 + 2)),
+    ("uBTB_meta", ubtbParams.nSets, ssParams.bankWidth * (ssParams.vaddrBitsExtended - log2Ceil(ubtbParams.nSets) - log2Ceil(ssParams.fetchWidth) - 1 + 2 + 2 + 1)),
     ("uBTB_btb", ubtbParams.nSets, ssParams.bankWidth * ubtbParams.offsetSz)
   )
 
@@ -31,7 +32,7 @@ class uBTBWrapper(implicit p: Parameters) extends BasePredictor {
   
   // 适配请求接口
   val s0_fire = io.stageFire(0)
-  ubtb.io.bpuReq.s0_valid := io.req.valid && s0_fire
+  ubtb.io.bpuReq.s0_valid := io.req.valid && s0_fire && !ubtb.io.doing_reset
   ubtb.io.bpuReq.s0_vpc := io.req.bits.pc
   // 将 BPU 的节拍控制/flush 下发给 uBTB 内部流水
   ubtb.io.stageFire(0) := s0_fire
@@ -55,7 +56,7 @@ class uBTBWrapper(implicit p: Parameters) extends BasePredictor {
 
   // 捕获 uBTB 的响应（至少有一个槽位 valid 即认为本次有响应）
 
-  val resp = Wire(new PredictorResponse)
+  val resp = WireInit(0.U.asTypeOf(new PredictorResponse))
   resp.preds := VecInit((0 until ssParams.bankWidth).map { i =>
     val pred = Wire(new BranchPrediction)
     pred.taken := s1_ubtb_resp(i).taken
@@ -68,7 +69,7 @@ class uBTBWrapper(implicit p: Parameters) extends BasePredictor {
     pred
   })
 
-  resp.ftqPtr := DontCare
+  resp.ftqPtr := 0.U.asTypeOf(new FtqPtr)
   resp.redirect := false.B
   resp.ghr := 0.U
   resp.stage := 1.U

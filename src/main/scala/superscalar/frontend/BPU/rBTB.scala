@@ -45,6 +45,7 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
     val bpuResp = Vec(ssParams.bankWidth, new BranchPrediction)
 
     val meta  = Output(UInt((ssParams.bankWidth * 2).W)) 
+    val doing_reset = Output(Bool())
 
     val stageFire = Input(Vec(3, Bool()))  // 只有 stageFire(0) 有效
 
@@ -59,7 +60,7 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   val offsetSz      = params.offsetSz
   val nWrBypassEntries = 2
 
-  val btbMetaSz = tagSz + 2
+  val btbMetaSz = tagSz + 2 + 1
   val btbEntrySz = offsetSz 
 
  
@@ -81,6 +82,7 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   }
 
   class L1BTBMeta extends Bundle {
+    val valid = Bool()     // 表项是否已经被初始化/写入
     val is_cfi = Bool()   // 是否是控制流指令
     val is_br = Bool()   // 是否是分支指令
     val tag = UInt(tagSz.W)
@@ -97,35 +99,65 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   reset_idx := reset_idx + doing_reset
   when (reset_idx === (nSets-1).U) { doing_reset := false.B }
 
+  io.doing_reset := doing_reset
+
   val meta = Seq.fill(nWays) { SyncReadMem(nSets, Vec(bankWidth, UInt(btbMetaSz.W))) }
   val btb = Seq.fill(nWays) { SyncReadMem(nSets, Vec(bankWidth, UInt(btbEntrySz.W))) }
 
 
   val s0_idx = io.bpuReq.s0_vpc >> (log2Ceil(ssParams.fetchWidth) + 1) // 其实就是移动了 fetchBytes , 按照取指块为粒度
-  val s0_valid = io.bpuReq.s0_valid // 握手成功
+  val s0_valid = io.bpuReq.s0_valid && !doing_reset // 握手成功
 
   val s0_fire = io.stageFire(0)
   val s1_fire = io.stageFire(1)
   val s2_fire = io.stageFire(2)
 
 
-  val s1_idx = RegEnable(s0_idx, s0_fire)
-  val s1_pc  = RegEnable(io.bpuReq.s0_vpc,s0_fire)
+  val s1_idx = RegEnable(s0_idx, 0.U(s0_idx.getWidth.W), s0_fire)
+  val s1_pc  = RegEnable(io.bpuReq.s0_vpc, 0.U(ssParams.vaddrBitsExtended.W), s0_fire)
+  val s1_valid = RegInit(false.B)
+  when (s0_fire) {
+    s1_valid := s0_valid
+  }.otherwise {
+    // A disabled SyncReadMem read has no defined output in VCS.
+    s1_valid := false.B
+  }
 
 
   // 读取的 btb 和 meta, 在第二个周期获取成功
-  val s1_req_rbtb  = VecInit(btb.map(_.read(s0_idx , s0_fire).asTypeOf(Vec(bankWidth, new L1BTBEntry))))
-  val s1_req_rmeta = VecInit(meta.map(_.read(s0_idx, s0_fire).asTypeOf(Vec(bankWidth, new L1BTBMeta))))
+  val s1_req_rbtb_raw  = VecInit(btb.map(_.read(s0_idx , s0_fire).asTypeOf(Vec(bankWidth, new L1BTBEntry))))
+  val s1_req_rmeta_raw = VecInit(meta.map(_.read(s0_idx, s0_fire).asTypeOf(Vec(bankWidth, new L1BTBMeta))))
+  // Mask the unspecified SyncReadMem output outside the valid response
+  // window. This preserves SRAM inference while making comparison and
+  // replacement logic deterministic in four-state simulation.
+  val s1_req_rbtb = Mux(
+    s1_valid,
+    s1_req_rbtb_raw,
+    0.U.asTypeOf(Vec(nWays, Vec(bankWidth, new L1BTBEntry)))
+  )
+  val s1_req_rmeta = Mux(
+    s1_valid,
+    s1_req_rmeta_raw,
+    0.U.asTypeOf(Vec(nWays, Vec(bankWidth, new L1BTBMeta)))
+  )
   val s1_req_tag   = s1_idx >> log2Ceil(nSets)
 
 
-  val s1_hit_way_masks = s1_req_rmeta.map (w => w.map (meta => meta.tag === s1_req_tag && !doing_reset).reduce (_ || _))
+  val s1_hit_way_masks = s1_req_rmeta.map (w => w.map (meta =>
+    meta.valid && meta.tag === s1_req_tag && s1_valid && !doing_reset
+  ).reduce (_ || _))
 
   val s1_hit = s1_hit_way_masks.reduce(_ || _)
   val s1_hit_meta = Mux1H(s1_hit_way_masks, s1_req_rmeta)
   val s1_hit_btb  = Mux1H(s1_hit_way_masks, s1_req_rbtb)
 
-  val s2_hit = RegEnable(s1_hit, s1_fire)
+  val s2_valid = RegInit(false.B)
+  val s2_hit = RegEnable(s1_hit && s1_valid, false.B, s1_fire)
+  when (s1_fire) {
+    s2_valid := s1_valid
+  }.otherwise {
+    s2_valid := false.B
+  }
   val s2_hit_meta = RegEnable(s1_hit_meta, s1_fire)
   val s2_hit_btb  = RegEnable(s1_hit_btb, s1_fire)
   val s2_pc       = RegEnable(s1_pc, s1_fire)
@@ -143,18 +175,24 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   // 按照取指块为粒度进行划分
   // 命中时输出预测结果
   for (i <- 0 until bankWidth) {
-      // tag 保存的都是一致的
-      io.bpuResp(i).valid := s2_hit && s2_hit_meta(i).is_cfi && s2_hit_meta(i).is_br && !doing_reset
-      io.bpuResp(i).is_br := s2_hit_meta(i).is_cfi && s2_hit_meta(i).is_br
-      io.bpuResp(i).is_jal := false.B
-      io.bpuResp(i).predicted_pc := (s2_pc.asSInt + (i << 1).S + s2_hit_btb(i).offset).asUInt
+      val hit = s2_valid && s2_hit && s2_hit_meta(i).valid &&
+        s2_hit_meta(i).is_cfi && s2_hit_meta(i).is_br && !doing_reset
+      io.bpuResp(i) := 0.U.asTypeOf(new BranchPrediction)
       io.bpuResp(i).stage := 2.U
-      io.bpuResp(i).ghr := 0.U // TODO: 先返回0
-      io.bpuResp(i).taken := false.B
+      when (hit) {
+        io.bpuResp(i).valid := true.B
+        io.bpuResp(i).is_br := true.B
+        io.bpuResp(i).predicted_pc :=
+          (s2_pc.asSInt + (i << 1).S + s2_hit_btb(i).offset).asUInt
+      }
   }
 
   // meta 在后续用来训练分支预测器
-  io.meta := s2_meta.asTypeOf(UInt(ssParams.bpuMaxMetaLength.W))
+  io.meta := Mux(
+    s2_valid && s2_hit,
+    s2_meta.asTypeOf(UInt(ssParams.bpuMaxMetaLength.W)),
+    0.U(ssParams.bpuMaxMetaLength.W)
+  )
 
 
   val s1_update = RegNext(io.update)
@@ -186,6 +224,7 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
           (s1_update.bits.cfi_is_jal || s1_update.bits.cfi_is_jalr) &&
           s1_update.bits.cfi_idx.bits === w.U)
       s1_update_wbtb_meta(w).is_br := s1_update.bits.br_mask(w)
+      s1_update_wbtb_meta(w).valid := s1_update_wbtb_meta(w).is_cfi
 
   }
 
@@ -211,10 +250,11 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   )
 
   val s1_update_way_mask = UIntToOH(s1_update_meta.way) 
-
   // 处理复位的情况
   btb.zipWithIndex.foreach{case (w, index) => 
-    when (doing_reset || index.U === s1_update_way) {
+    // Do not let the unspecified payload of an invalid update select a way.
+    // This keeps SRAM write enables deterministic under VCS random init.
+    when (doing_reset || (s1_update.valid && index.U === s1_update_way)) {
       w.write(
       Mux(doing_reset,
         reset_idx,
@@ -229,7 +269,7 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
 
 
   meta.zipWithIndex.foreach{case (w, index) => 
-    when (doing_reset || index.U === s1_update_way) {
+    when (doing_reset || (s1_update.valid && index.U === s1_update_way)) {
         w.write(
       Mux(doing_reset,
         reset_idx,

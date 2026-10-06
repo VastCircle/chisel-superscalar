@@ -26,12 +26,7 @@ class PredictorStage(
   def name: String = predictor.getClass.getSimpleName
   
   // 获取复位状态（如果预测器支持）
-  def doing_reset: Option[Bool] = {
-    predictor match {
-      case ubtb: uBTBWrapper => Some(ubtb.io.doing_reset)
-      case _ => None
-    }
-  }
+  def doing_reset: Bool = predictor.io.doing_reset
 }
 
 /**

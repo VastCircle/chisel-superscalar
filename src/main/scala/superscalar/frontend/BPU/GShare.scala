@@ -30,6 +30,9 @@ class GShare(implicit p: Parameters) extends SSModule {
     // GHR接口（用于获取当前GHR值）
     val ghr = Input(UInt(ssParams.bpuGHRWidth.W))
 
+    // PHT reset sweep status. BPU must not issue requests while this is high.
+    val doing_reset = Output(Bool())
+
     val meta = Output(UInt(ssParams.bpuMaxMetaLength.W))
 
     // 来自 BPU 的流水线节拍控制（仿照 XiangShan 的 stage fire 风格）：
@@ -50,6 +53,19 @@ class GShare(implicit p: Parameters) extends SSModule {
   // PHT表：2位饱和计数器，以槽位为粒度存储
   // 索引以取指块为粒度，但每个表项存储bankWidth个槽位的预测
   val pht = SyncReadMem(phtSize, Vec(ssParams.bankWidth, UInt(2.W)))
+
+  // SyncReadMem has no power-up contents in VCS. Initialize the PHT a row at
+  // a time, just like a foundry SRAM wrapper with a reset sweep.
+  val doing_reset = RegInit(true.B)
+  val reset_idx = RegInit(0.U(log2Ceil(phtSize).W))
+  when (doing_reset) {
+    when (reset_idx === (phtSize - 1).U) {
+      doing_reset := false.B
+    }.otherwise {
+      reset_idx := reset_idx + 1.U
+    }
+  }
+  io.doing_reset := doing_reset
 
   // 预测阶段需要对外暴露的本地 meta：
   // - 当前使用的 PHT index（以取指块为粒度）
@@ -87,33 +103,53 @@ class GShare(implicit p: Parameters) extends SSModule {
   
   // Stage 1: 读取PHT（一次读取一个取指块的所有槽位）
   // 按 s0_fire 节拍推进：只有当上一阶段 fire 时，才更新本阶段寄存器
-  val s1_index = RegEnable(s0_index, s0_fire)
+  val s0_req_valid = s0_valid && s0_fire && !doing_reset
+  val s1_index = RegEnable(s0_index, 0.U(indexWidth.W), s0_fire)
   val s1_valid = RegInit(false.B)
-  val s1_pc    = RegEnable(s0_pc,   s0_fire)
-  val s1_ghr   = RegEnable(s0_ghr,  s0_fire)
+  val s1_pc    = RegEnable(s0_pc, 0.U(ssParams.vaddrBitsExtended.W), s0_fire)
+  val s1_ghr   = RegEnable(s0_ghr, 0.U(ssParams.bpuGHRWidth.W), s0_fire)
 
- 
-  
-  val s1_pht_entry = pht.read(s0_index, s0_fire)  // Vec(bankWidth, UInt(2.W))
+  when (io.flush || doing_reset) {
+    s1_valid := false.B
+  }.elsewhen (s0_fire) {
+    s1_valid := s0_req_valid
+  }.otherwise {
+    // SyncReadMem output is unspecified when read enable is low.  A
+    // predictor response is only live for the cycle that carried a read.
+    s1_valid := false.B
+  }
+
+  val s1_pht_entry = pht.read(s0_index, s0_req_valid)  // Vec(bankWidth, UInt(2.W))
   
   // Stage 2: 输出预测结果（为每个槽位生成预测）
   // 按 s1_fire 节拍推进：只有当上一阶段 fire 时，才更新本阶段寄存器
-  val s2_pht_entry = RegEnable(s1_pht_entry, s1_fire)
+  val s1_pht_entry_safe = Mux(
+    s1_valid,
+    s1_pht_entry,
+    VecInit(Seq.fill(ssParams.bankWidth)(0.U(2.W)))
+  )
+  val s2_pht_entry = RegEnable(
+    s1_pht_entry_safe,
+    VecInit(Seq.fill(ssParams.bankWidth)(0.U(2.W))),
+    s1_fire
+  )
   val s2_valid     = RegInit(false.B)
-  val s2_pc        = RegEnable(s1_pc,  s1_fire)
-  val s2_ghr       = RegEnable(s1_ghr, s1_fire)
+  val s2_pc        = RegEnable(s1_pc, 0.U(ssParams.vaddrBitsExtended.W), s1_fire)
+  val s2_ghr       = RegEnable(s1_ghr, 0.U(ssParams.bpuGHRWidth.W), s1_fire)
+  val s2_index      = RegEnable(s1_index, 0.U(indexWidth.W), s1_fire)
 
   // 为提交阶段准备的本地 meta（旧计数器 + index）
   val s2_meta = Wire(new GShareMeta)
-  s2_meta.index := RegEnable(s1_index, s1_fire)
+  s2_meta.index := s2_index
   s2_meta.ctrs  := s2_pht_entry
 
 
-  when (io.flush) {
+  when (io.flush || doing_reset) {
     s2_valid := false.B
   }.elsewhen (s1_fire) {
-    s2_valid := true.B
-  }.elsewhen (s2_fire) {
+    s2_valid := s1_valid
+  }.otherwise {
+    // Do not keep a stale response alive while the BPU stage is stalled.
     s2_valid := false.B
   }
 
@@ -121,34 +157,42 @@ class GShare(implicit p: Parameters) extends SSModule {
   // 为每个槽位生成预测方向：2位饱和计数器的高位决定（>=2表示taken）
   io.resp.preds := VecInit((0 until ssParams.bankWidth).map { i =>
     val pred = Wire(new GShareSlotPrediction)
-    pred.taken := s2_pht_entry(i)(1)  // 2位饱和计数器的高位
+    pred.taken := Mux(s2_valid, s2_pht_entry(i)(1), false.B)  // 2位饱和计数器的高位
     pred
   })
 
-  io.resp.pc := s2_pc
-  io.resp.ghr := s2_ghr
+  io.resp.valid := s2_valid && !doing_reset
+  io.resp.pc := Mux(io.resp.valid, s2_pc, 0.U)
+  io.resp.ghr := Mux(io.resp.valid, s2_ghr, 0.U)
 
-  io.meta := s2_meta.asUInt  // 输出meta（index + ctrs）
+  io.meta := Mux(io.resp.valid, s2_meta.asUInt, 0.U(ssParams.bpuMaxMetaLength.W))  // 输出meta（index + ctrs）
   
   // 更新逻辑：使用meta中的旧计数器，避免重新读取PHT
   val update = io.update
-  when(update.valid) {
-    // 从meta中解析出index和旧计数器
-    val update_meta = update.bits.meta.asTypeOf(new GShareMeta)
-    val update_index = update_meta.index
-    val old_ctrs = update_meta.ctrs
-
-    // 更新对应槽位的计数器
-    val slot_idx = update.bits.slot_idx
-    val new_ctrs = Wire(Vec(ssParams.bankWidth, UInt(2.W)))
-    for (i <- 0 until ssParams.bankWidth) {
-      when(i.U === slot_idx) {
-        new_ctrs(i) := ctrUpdate(old_ctrs(i), update.bits.taken)
-      }.otherwise {
-        new_ctrs(i) := old_ctrs(i)
-      }
+  val update_meta = update.bits.meta.asTypeOf(new GShareMeta)
+  val update_index = update_meta.index
+  val old_ctrs = update_meta.ctrs
+  val slot_idx = update.bits.slot_idx
+  val new_ctrs = Wire(Vec(ssParams.bankWidth, UInt(2.W)))
+  for (i <- 0 until ssParams.bankWidth) {
+    when(i.U === slot_idx) {
+      new_ctrs(i) := ctrUpdate(old_ctrs(i), update.bits.taken)
+    }.otherwise {
+      new_ctrs(i) := old_ctrs(i)
     }
-    pht.write(update_index, new_ctrs)
+  }
+
+  // Reset and training share one physical write port.
+  val pht_write_en = doing_reset || update.valid
+  val pht_write_addr = Mux(doing_reset, reset_idx, update_index)
+  val pht_write_data = Wire(Vec(ssParams.bankWidth, UInt(2.W)))
+  when (doing_reset) {
+    pht_write_data := VecInit(Seq.fill(ssParams.bankWidth)(0.U(2.W)))
+  }.otherwise {
+    pht_write_data := new_ctrs
+  }
+  when (pht_write_en) {
+    pht.write(pht_write_addr, pht_write_data)
   }
 
 }
@@ -172,6 +216,7 @@ class GShareSlotPrediction(implicit p: Parameters) extends SSBundle {
  * GShare预测响应（多槽位）
  */
 class GShareResp(implicit p: Parameters) extends SSBundle {
+  val valid = Bool()
   val preds = Vec(ssParams.bankWidth, new GShareSlotPrediction)  // 每个槽位的预测
   val pc = UInt(ssParams.vaddrBitsExtended.W)
   val ghr = UInt(ssParams.bpuGHRWidth.W)

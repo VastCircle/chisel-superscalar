@@ -140,7 +140,14 @@ class BPU(implicit p: Parameters) extends SSModule {
   // ========== 创建Composer模块 ==========
   val composer = Module(new Composer(predictorStages))
 
-  composer.io.updateMeta <> DontCare
+  // Keep Composer's split metadata deterministic while no commit update is
+  // present. The predictor write enables are valid-gated, but leaving this
+  // input as DontCare still creates avoidable X activity in simulation.
+  composer.io.updateMeta := Mux(
+    io.fromFtq.update.valid && io.fromFtq.update.bits.is_commit_update,
+    io.fromFtq.update.bits.meta,
+    0.U(ssParams.bpuMaxMetaLength.W)
+  )
   
   // ========== GHR管理 ==========
   val ghr = Module(new GHR)
@@ -258,9 +265,7 @@ class BPU(implicit p: Parameters) extends SSModule {
 
   // Fire 信号：当前级 valid 且本级 ready
   // 检查是否有预测器正在复位（如uBTB）
-  val anyPredictorResetting = predictorStages.map(_.doing_reset).collect {
-    case Some(reset) => reset
-  }.foldLeft(false.B)(_ || _)
+  val anyPredictorResetting = predictorStages.map(_.doing_reset).reduce(_ || _)
 
   // These are the actual transfer offers to FTQ. Keep the internally visible
   // stage fire tied to the same offer so flush and backpressure cannot drift.
@@ -296,7 +301,12 @@ class BPU(implicit p: Parameters) extends SSModule {
   val s3_ftqPtr = RegEnable(s2_ftqPtr, s2_fire)
   
   // ========== 收集各阶段的预测结果 ==========
-  val stage1Resp = predictorStages.find(_.stageNum == 1).map(_.io.resp).getOrElse(Wire(new PredictorResponse))
+  // Disabled predictor slots must still present a legal, deterministic
+  // response. A bare Wire(new PredictorResponse) leaves every field
+  // uninitialized and can reintroduce X values into the merge logic.
+  val stage1Resp = predictorStages.find(_.stageNum == 1).map(_.io.resp).getOrElse(
+    WireInit(0.U.asTypeOf(new PredictorResponse))
+  )
 
   // Stage2 可能挂有多个预测器：L1BTB（地址预测）+ GShare（方向预测）
   val stage2Resps = predictorStages.filter(_.stageNum == 2).map(_.io.resp)
@@ -304,8 +314,12 @@ class BPU(implicit p: Parameters) extends SSModule {
   val stage2L1RespOpt = stage2Resps.headOption
   val stage2DirRespOpt = if (stage2Resps.length > 1) Some(stage2Resps(1)) else None
 
-  val stage2L1Resp = stage2L1RespOpt.getOrElse(Wire(new PredictorResponse))
-  val stage2DirResp = stage2DirRespOpt.getOrElse(Wire(new PredictorResponse))
+  val stage2L1Resp = stage2L1RespOpt.getOrElse(
+    WireInit(0.U.asTypeOf(new PredictorResponse))
+  )
+  val stage2DirResp = stage2DirRespOpt.getOrElse(
+    WireInit(0.U.asTypeOf(new PredictorResponse))
+  )
 
 
   // ========== 使用Composer组合各预测器的meta ==========
@@ -324,8 +338,11 @@ class BPU(implicit p: Parameters) extends SSModule {
   val mergedStage2Resp = Wire(Valid(new PredictorResponse))
   // val mergedStage3Resp = Wire(Valid(new PredictorResponse))
   
-  mergedStage1Resp.bits := stage1Resp
-  mergedStage1Resp.bits.ghr := s1_ghr
+  mergedStage1Resp.bits := 0.U.asTypeOf(new PredictorResponse)
+  when (s1_fire) {
+    mergedStage1Resp.bits := stage1Resp
+    mergedStage1Resp.bits.ghr := s1_ghr
+  }
   mergedStage1Resp.valid := s1_fire && !s1_flush
   
 
@@ -335,32 +352,36 @@ class BPU(implicit p: Parameters) extends SSModule {
 
     val pred = Wire(new BranchPrediction)
 
-    val dirTaken = stage2DirResp.preds(i).taken
+    val dirTaken = stage2DirResp.preds(i).valid && stage2DirResp.preds(i).taken
 
-    val isBrFrom = stage2L1Resp.preds(i).is_br
-    val isJalFrom = stage2L1Resp.preds(i).is_jal
-    val pcFrom = stage2L1Resp.preds(i).predicted_pc
+    val l1Valid = stage2L1Resp.preds(i).valid
+    val isBrFrom = l1Valid && stage2L1Resp.preds(i).is_br
+    val isJalFrom = l1Valid && stage2L1Resp.preds(i).is_jal
+    val pcFrom = Mux(l1Valid, stage2L1Resp.preds(i).predicted_pc, 0.U)
 
     pred.taken := isJalFrom || (isBrFrom && dirTaken)
     pred.is_br := isBrFrom
     pred.is_jal := isJalFrom
     pred.predicted_pc := pcFrom
     pred.stage := 2.U
-    pred.valid := stage2L1Resp.preds(i).valid
+    pred.valid := l1Valid
     // GHR/meta 优先来自方向预测器，其次 L1BTB / Stage1
-    val ghrFrom = stage2DirResp.ghr
+    val ghrFrom = Mux(stage2DirResp.preds(i).valid, stage2DirResp.ghr, 0.U)
 
     pred.ghr := ghrFrom
     pred
   })
 
 
-  mergedStage2Resp.bits.preds := preds
-  mergedStage2Resp.bits.ghr := s2_ghr
+  mergedStage2Resp.bits := 0.U.asTypeOf(new PredictorResponse)
+  when (s2_fire) {
+    mergedStage2Resp.bits.preds := preds
+    mergedStage2Resp.bits.ghr := s2_ghr
+  }
                              
   // meta：优先使用方向预测器（GShare）的 meta（目前为 0），其次 L1BTB，再次 Stage1
   mergedStage2Resp.bits.stage := 2.U
-  mergedStage2Resp.bits.ftqPtr := DontCare
+  mergedStage2Resp.bits.ftqPtr := 0.U.asTypeOf(new FtqPtr)
   mergedStage2Resp.bits.redirect := false.B
 
 
@@ -623,10 +644,10 @@ class BPU(implicit p: Parameters) extends SSModule {
     // 不更新时，所有预测器的update都无效
     predictorStages.foreach { stage =>
       stage.io.update.valid := false.B
-      stage.io.update.bits := DontCare
+      stage.io.update.bits := 0.U.asTypeOf(new PredictorUpdate)
     }
     ghr.io.commitUpdate.valid := false.B
-    ghr.io.commitUpdate.bits := DontCare
+    ghr.io.commitUpdate.bits := 0.U.asTypeOf(new GHRUpdate)
   }
 
 }

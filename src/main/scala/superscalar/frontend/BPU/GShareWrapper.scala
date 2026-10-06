@@ -5,6 +5,7 @@ import chisel3.util._
 import superscalar._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
+import superscalar.frontend.FtqPtr
 
 /**
  * GShare Wrapper
@@ -25,12 +26,12 @@ class GShareWrapper(implicit p: Parameters) extends BasePredictor {
   // 实例化原始GShare
   val gshare = Module(new GShare)
 
-  io.doing_reset := false.B
+  io.doing_reset := gshare.io.doing_reset
 
   
   // 适配请求接口
   val gshare_req = Wire(Valid(new GShareReq))
-  gshare_req.valid := io.req.valid
+  gshare_req.valid := io.req.valid && !gshare.io.doing_reset
   gshare_req.bits.pc := io.req.bits.pc
   gshare_req.bits.ghr := io.req.bits.ghr
   gshare.io.req := gshare_req
@@ -52,18 +53,22 @@ class GShareWrapper(implicit p: Parameters) extends BasePredictor {
     pred.is_jal := false.B
     pred.predicted_pc := 0.U
     pred.stage := 2.U
-    pred.ghr := gshare.io.resp.ghr
-    pred.valid := true.B 
+    pred.ghr := Mux(gshare.io.resp.valid, gshare.io.resp.ghr, 0.U)
+    pred.valid := gshare.io.resp.valid
     pred
   })
-  io.resp.ghr := gshare.io.resp.ghr
-  io.resp.ftqPtr := DontCare
+  io.resp.ghr := Mux(gshare.io.resp.valid, gshare.io.resp.ghr, 0.U)
+  io.resp.ftqPtr := 0.U.asTypeOf(new FtqPtr)
   io.resp.redirect := false.B
 
   // 生成meta：从GShare内部获取meta（需要访问GShare的内部信号）
   // 由于GShare模块没有直接暴露meta，这里我们需要重新构造
   // meta格式：index + ctrs
-  io.meta := gshare.io.meta
+  io.meta := Mux(
+    gshare.io.resp.valid,
+    gshare.io.meta,
+    0.U(ssParams.bpuMaxMetaLength.W)
+  )
   io.resp.stage := 2.U  // Stage 2
 
   // 对 BPU 的 ready 回报：

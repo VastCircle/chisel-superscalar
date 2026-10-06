@@ -173,6 +173,8 @@ class NullPredictor(implicit p: Parameters) extends BasePredictor {
   val io = IO(new BasePredictorIO()(p) {
   })
   
-  io.resp := DontCare 
+  io.doing_reset := false.B
+  io.resp := 0.U.asTypeOf(new PredictorResponse)
+  io.meta := 0.U
+  io.stageReady.foreach(_ := true.B)
 }
-
