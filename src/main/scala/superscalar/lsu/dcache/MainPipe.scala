@@ -8,8 +8,10 @@ import freechips.rocketchip.tilelink.TLPermissions
 import org.chipsalliance.cde.config.Parameters
 import bus.tilelink._
 import superscalar.backend.BackendParams
+import superscalar.backend.rob.RobPtr
 import superscalar.common._
 import superscalar.lsu._
+import superscalar.RedirectBundle
 import utility.DataHoldBypass
 
 /**
@@ -73,6 +75,7 @@ class MainPipeIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extend
 
     val atomic_resp = Valid(new DCacheAtomicResp(params))
     val lrscHold = Input(Bool())
+    val redirect = Input(Valid(new RedirectBundle))
     
     // Tag 数组读写接口
     val tagArray_read = new Bundle {
@@ -303,6 +306,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s1_atomic_cmd = RegEnable(io.atomic_req.bits.cmd, 0.U(M_SZ.W), s0_fire)
   val s1_atomic_size = RegEnable(io.atomic_req.bits.size, 0.U, s0_fire)
   val s1_atomic_data = RegEnable(io.atomic_req.bits.data, 0.U, s0_fire)
+  val s1_atomic_rob_ptr = RegEnable(io.atomic_req.bits.robPtr, 0.U.asTypeOf(new RobPtr), s0_fire)
   val s1_refill_mshr_id = RegEnable(io.refill_req.bits.mshr_id, 0.U, s0_fire)
   val s1_refill_is_store = RegEnable(io.refill_req.bits.is_store, false.B, s0_fire)
   val s1_refill_store_id = RegEnable(io.refill_req.bits.store_id, 0.U, s0_fire)
@@ -374,6 +378,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s2_atomic_cmd = RegEnable(s1_atomic_cmd, 0.U(M_SZ.W), s1_fire)
   val s2_atomic_size = RegEnable(s1_atomic_size, 0.U, s1_fire)
   val s2_atomic_data = RegEnable(s1_atomic_data, 0.U, s1_fire)
+  val s2_atomic_rob_ptr = RegEnable(s1_atomic_rob_ptr, 0.U.asTypeOf(new RobPtr), s1_fire)
   val s2_refill_mshr_id = RegEnable(s1_refill_mshr_id, 0.U, s1_fire)
   val s2_refill_is_store = RegEnable(s1_refill_is_store, false.B, s1_fire)
   val s2_refill_store_id = RegEnable(s1_refill_store_id, 0.U, s1_fire)
@@ -408,6 +413,9 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val lrscValid = RegInit(false.B)
   val lrscAddr = Reg(UInt((PAddrBits - offsetBits).W))
   val lrscCount = RegInit(0.U(log2Ceil(81).W))
+  // The reservation belongs to the LR instruction, not to the whole pipeline.
+  // A redirect only invalidates it when that LR is on the flushed (younger) side.
+  val lrscRobPtr = RegInit(0.U.asTypeOf(new RobPtr))
 
   when (lrscValid && !io.lrscHold) {
     when (lrscCount === 0.U) {
@@ -417,7 +425,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
     }
   }
 
-  when (io.flush) {
+  when (lrscValid && lrscRobPtr.needFlush(io.redirect)) {
     lrscValid := false.B
     lrscCount := 0.U
   }
@@ -513,6 +521,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s3_old_data = RegEnable(s2_old_data, 0.U.asTypeOf(s2_old_data), s2_fire)
   val s3_store_id = RegEnable(s2_store_id, 0.U, s2_fire)
   val s3_atomic_cmd = RegEnable(s2_atomic_cmd, 0.U(M_SZ.W), s2_fire)
+  val s3_atomic_rob_ptr = RegEnable(s2_atomic_rob_ptr, 0.U.asTypeOf(new RobPtr), s2_fire)
   val s3_atomic_ret_data = RegEnable(s2_atomic_loadgen.data, 0.U, s2_fire)
   val s3_atomic_sc_fail = RegEnable(s2_sc_fail, false.B, s2_fire)
   val s3_atomic_replay = RegEnable(s2_atomic_replay, false.B, s2_fire)
@@ -739,11 +748,14 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   io.atomic_resp.bits.mshrIdValid := s3_atomic_mshr_valid
   io.atomic_resp.bits.mshrId := s3_atomic_mshr_id
 
-  when (!io.flush && s3_fire && s3_req_type === REQ_ATOMIC) {
+  val s3_atomic_flush = s3_atomic_rob_ptr.needFlush(io.redirect)
+
+  when (s3_fire && s3_req_type === REQ_ATOMIC && !s3_atomic_flush) {
     when (s3_atomic_cmd === M_XLR && s3_hit && !s3_atomic_replay) {
       lrscValid := true.B
       lrscAddr := getBlockAddr(s3_paddr)
       lrscCount := 79.U
+      lrscRobPtr := s3_atomic_rob_ptr
     } .elsewhen (s3_atomic_cmd === M_XSC && !s3_atomic_replay) {
       lrscValid := false.B
       lrscCount := 0.U
@@ -754,7 +766,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
     lrscValid := false.B
     lrscCount := 0.U
   }
-  when (!io.flush && s3_fire && s3_req_type === REQ_ATOMIC && !s3_atomic_replay &&
+  when (s3_fire && s3_req_type === REQ_ATOMIC && !s3_atomic_flush && !s3_atomic_replay &&
     lrscValid && lrscAddr === getBlockAddr(s3_paddr) &&
     s3_atomic_cmd =/= M_XLR && s3_atomic_cmd =/= M_XSC) {
     lrscValid := false.B

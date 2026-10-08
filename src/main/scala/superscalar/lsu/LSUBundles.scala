@@ -329,6 +329,7 @@ class DCacheStoreReq(implicit p: Parameters) extends SSBundle {
 class DCacheAtomicReq(implicit p: Parameters) extends SSBundle {
   val vaddr = UInt(ssParams.vaddrBitsExtended.W)
   val paddr = UInt(PAddrBits.W)
+  val robPtr = new RobPtr
   val cmd = UInt(freechips.rocketchip.rocket.M_SZ.W)
   val size = UInt(2.W)
   val data = UInt(ssParams.xlen.W)

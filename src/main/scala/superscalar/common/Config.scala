@@ -16,6 +16,34 @@ import superscalar.backend.BackendParams
 // fetchWidth 是一个cycle最多取多少条指令, 按照2byte 指令进行划分的
 case object SSCoreParamsKey extends Field[SSCoreParams]
 
+/** Selects the implementation used by memory-shaped core arrays.
+  *
+  * `Reg` is the historical flop implementation. `Sram` uses synchronous
+  * memory primitives in simulation/synthesis; a later ASIC flow can replace
+  * those primitives with a foundry macro without changing the core interface.
+  */
+sealed trait StorageType {
+  def isSram: Boolean
+}
+
+object StorageType {
+  case object Reg extends StorageType {
+    override val isSram: Boolean = false
+  }
+
+  case object Sram extends StorageType {
+    override val isSram: Boolean = true
+  }
+
+  def parse(value: String): StorageType = value.toLowerCase match {
+    case "reg" | "regs" | "register" | "registers" => Reg
+    case "sram" | "mem" | "memory"                  => Sram
+    case other => throw new IllegalArgumentException(
+      s"Unsupported storage type '$other'; expected reg or sram"
+    )
+  }
+}
+
 case class SSCoreParams(
   id :Int = 0,
   xlen: Int = 64,              // 数据位宽
@@ -68,6 +96,7 @@ case class SSCoreParams(
   bpuUsePHT: Boolean = true,         // 是否使用PHT（Stage 3）
   EnableSnapShot : Boolean = false,   // 是否启用快照机制
   enableDifftest: Boolean = true,     // 是否实例化 Difftest endpoint
+  storageType: StorageType = StorageType.Reg,
   
 )
 

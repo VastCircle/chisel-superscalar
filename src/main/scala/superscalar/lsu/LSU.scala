@@ -57,6 +57,7 @@ class LSU(implicit p: Parameters) extends SSModule {
   atomicsUnit.io.mshrReady := io.fromMissQueue.mshr_ready
   atomicsUnit.io.storeDrainEmpty := io.storeDrainEmpty
   dcache.io.lrscHold := atomicsUnit.io.lrscHold
+  dcache.io.redirect := io.redirect
 
   dcache.io.flush := io.redirect.valid && !atomicsUnit.io.atomicInFlight
   

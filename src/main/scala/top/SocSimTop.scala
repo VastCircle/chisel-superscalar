@@ -3,6 +3,7 @@ package top
 import chisel3._
 import chisel3.util._
 import chisel3.util.experimental.BoringUtils
+import _root_.circt.stage.ChiselStage
 import difftest._
 import difftest.common.{DifftestPerf, LogPerfControl}
 import org.chipsalliance.cde.config.{Config, Parameters}
@@ -15,15 +16,17 @@ import freechips.rocketchip.util.AsyncResetReg
 
 import superscalar.system.{ExampleSuperscalarSystem, SuperscalarBringupConfig}
 import superscalar.BranchPredictionPerfEvents
+import superscalar.common.StorageType
 
-private class SuperscalarSocDifftestConfig extends Config(
+private class SuperscalarSocDifftestConfig(storageType: StorageType) extends Config(
   new Config((site, _, up) => {
     case DebugModuleKey => None
   }) ++
+  new superscalar.system.WithSuperscalarStorage(storageType) ++
   new SuperscalarBringupConfig
 )
 
-class SuperscalarSocSim(hardwareMemory: Boolean = false)(implicit p: Parameters)
+class SuperscalarSocSim(hardwareMemory: Boolean = false, dramSim3: Boolean = false)(implicit p: Parameters)
     extends Module with HasDiffTestInterfaces {
   override def cpuName: Option[String] = Some("SuperscalarSoC")
   val uartOut = IO(Output(Valid(UInt(8.W)))).suggestName("uart_out")
@@ -37,10 +40,14 @@ class SuperscalarSocSim(hardwareMemory: Boolean = false)(implicit p: Parameters)
 
   dut.dontTouchPorts()
   dut.tieOffInterrupts()
+  require(!hardwareMemory || !dramSim3, "hardware memory and DRAMSim3 cannot be enabled together")
   private val hardwareMemPort = if (hardwareMemory) {
     val port = IO(chiselTypeOf(ldut.mem_axi4.head)).suggestName("mem_axi4_0")
     port <> ldut.mem_axi4.head
     Some(port)
+  } else if (dramSim3) {
+    SimDramSim3AXIMem.connectMem(ldut)
+    None
   } else {
     SimDifftestAXIMem.connectMem(ldut)
     None
@@ -168,7 +175,7 @@ class SuperscalarSocSim(hardwareMemory: Boolean = false)(implicit p: Parameters)
   }
 }
 
-private class SuperscalarSocHardwareConfig extends Config(
+private class SuperscalarSocHardwareConfig(storageType: StorageType) extends Config(
   new WithCustomMemPort(
     base_addr = BigInt("80000000", 16),
     base_size = BigInt("400000000", 16),
@@ -176,11 +183,34 @@ private class SuperscalarSocHardwareConfig extends Config(
     id_bits = 4,
     maxXferBytes = 256
   ) ++
-  new SuperscalarSocDifftestConfig
+  new SuperscalarSocDifftestConfig(storageType)
 )
 
 object GenerateSocSimTop extends App {
   import java.nio.file.Paths
+
+  private def parseStorage(args: Array[String]): (StorageType, Array[String]) = {
+    val kept = scala.collection.mutable.ArrayBuffer.empty[String]
+    var storage: StorageType = StorageType.Reg
+    var i = 0
+    while (i < args.length) {
+      args(i) match {
+        case "--sram" =>
+          storage = StorageType.Sram
+          i += 1
+        case "--storage" if i + 1 < args.length =>
+          storage = StorageType.parse(args(i + 1))
+          i += 2
+        case value if value.startsWith("--storage=") =>
+          storage = StorageType.parse(value.substring("--storage=".length))
+          i += 1
+        case value =>
+          kept += value
+          i += 1
+      }
+    }
+    (storage, kept.toArray)
+  }
 
   private def parseTargetDir(args: Array[String]): String = {
     val flag = "--target-dir"
@@ -189,6 +219,19 @@ object GenerateSocSimTop extends App {
     }.orElse(args.collectFirst {
       case arg if arg.startsWith(s"$flag=") => arg.substring(flag.length + 1)
     }).getOrElse("build/soc")
+  }
+
+  private def removeTargetDirArgs(args: Array[String]): Array[String] = {
+    val kept = scala.collection.mutable.ArrayBuffer.empty[String]
+    var i = 0
+    while (i < args.length) {
+      args(i) match {
+        case "--target-dir" if i + 1 < args.length => i += 2
+        case value if value.startsWith("--target-dir=") => i += 1
+        case value => kept += value; i += 1
+      }
+    }
+    kept.toArray
   }
 
   private def emitUartSupportFiles(outputDir: String): Unit = {
@@ -202,30 +245,34 @@ object GenerateSocSimTop extends App {
     }
   }
 
-  val hardwareMemory = args.contains("--hardware-memory")
-  val generatorArgs = args.filterNot(_ == "--hardware-memory")
-  val (chiselArgs, firtoolOpts) = DifftestModule.parseArgs(generatorArgs)
-  implicit val p: Parameters = if (hardwareMemory) {
-    new SuperscalarSocHardwareConfig
-  } else {
-    new SuperscalarSocDifftestConfig
+  private def writeCollateralFileList(collateralDir: String): String = {
+    val dir = new java.io.File(collateralDir)
+    val verilogFiles = Option(dir.listFiles()).getOrElse(Array.empty[java.io.File])
+      .filter(file => file.isFile && (file.getName.endsWith(".sv") || file.getName.endsWith(".v")))
+      .sortBy(_.getName)
+    val fileList = new java.io.File(dir, "filelist.f")
+    val writer = new java.io.PrintWriter(fileList)
+    try {
+      verilogFiles.foreach(file => writer.println(file.getAbsolutePath))
+    } finally {
+      writer.close()
+    }
+    fileList.getAbsolutePath
   }
 
-  val startTime = System.currentTimeMillis()
-  val verilog = chisel3.emitVerilog(
-    DifftestModule.top(new SuperscalarSocSim(hardwareMemory)),
-    chiselArgs
+  val hardwareMemory = args.contains("--hardware-memory")
+  val dramSim3 = args.contains("--with-dramsim3")
+  val emitCollateral = args.contains("--emit-collateral")
+  val (storageType, storageArgs) = parseStorage(args)
+  val generatorArgs = storageArgs.filter(arg =>
+    arg != "--hardware-memory" && arg != "--with-dramsim3" && arg != "--emit-collateral"
   )
-  val endTime = System.currentTimeMillis()
-  val duration = (endTime - startTime) / 1000.0
-
-  val cleanedLines = verilog.split("\n").iterator.takeWhile { line =>
-    !line.contains("""FILE "firrtl_black_box_resource_files.f"""")
-  }.filterNot { line =>
-    val trimmed = line.trim
-    trimmed.contains("`include") && trimmed.contains("layers-") && trimmed.contains("Verification")
-  }.toSeq
-  val cleanedVerilog = cleanedLines.mkString("\n")
+  val (chiselArgs, firtoolOpts) = DifftestModule.parseArgs(generatorArgs)
+  implicit val p: Parameters = if (hardwareMemory) {
+    new SuperscalarSocHardwareConfig(storageType)
+  } else {
+    new SuperscalarSocDifftestConfig(storageType)
+  }
 
   val outputDir = parseTargetDir(args)
   val dir = new java.io.File(outputDir)
@@ -233,16 +280,76 @@ object GenerateSocSimTop extends App {
     dir.mkdirs()
   }
 
-  val outputFile = s"$outputDir/SimTop.sv"
-  val writer = new java.io.PrintWriter(outputFile)
-  writer.write(cleanedVerilog)
-  writer.close()
-  emitUartSupportFiles(outputDir)
+  val startTime = System.currentTimeMillis()
+  if (emitCollateral) {
+    val collateralDir = Paths.get(outputDir, "collateral").toString
+    val metadataDir = Paths.get(collateralDir, "metadata").toString
+    val memInventory = Paths.get(metadataDir, "seq_mems.json").toString
+    val memConfig = new java.io.File(collateralDir, "seq_mems.conf").getAbsolutePath
+    new java.io.File(collateralDir).mkdirs()
+    new java.io.File(metadataDir).mkdirs()
 
-  println("=" * 60)
-  println("  SoC SimTop Generation for Difftest")
-  println("=" * 60)
-  println(s"Output:   $outputFile")
-  println(s"Elapsed:  ${duration}s")
-  println("=" * 60)
+    val stageArgs = removeTargetDirArgs(chiselArgs) ++
+      Array("--target-dir", collateralDir, "--split-verilog", "--dump-fir")
+    val stageFirtoolOpts = firtoolOpts.map(_.option).toArray ++ Array(
+      "--repl-seq-mem",
+      s"--repl-seq-mem-file=$memConfig",
+      "--disable-all-randomization",
+      "--strip-debug-info",
+      "--lowering-options=disallowLocalVariables,noAlwaysComb"
+    )
+
+    ChiselStage.emitSystemVerilogFile(
+      DifftestModule.top(new SuperscalarSocSim(hardwareMemory, dramSim3)),
+      args = stageArgs,
+      firtoolOpts = stageFirtoolOpts
+    )
+    val fileList = writeCollateralFileList(collateralDir)
+
+    val endTime = System.currentTimeMillis()
+    val duration = (endTime - startTime) / 1000.0
+    println("=" * 60)
+    println("  SoC collateral generation completed")
+    println(s"Output:   $collateralDir")
+    println(s"Verilog file list: $fileList")
+    println(s"Memory inventory: $memInventory")
+    println(s"MacroCompiler config: $memConfig")
+    println(s"Elapsed:  ${duration}s")
+    println(s"Storage:  ${storageType match {
+      case StorageType.Reg => "reg"
+      case StorageType.Sram => "sram"
+    }}")
+    println("=" * 60)
+  } else {
+    val verilog = chisel3.emitVerilog(
+      DifftestModule.top(new SuperscalarSocSim(hardwareMemory, dramSim3)),
+      chiselArgs
+    )
+    val endTime = System.currentTimeMillis()
+    val duration = (endTime - startTime) / 1000.0
+
+    val cleanedLines = verilog.split("\n").iterator.takeWhile { line =>
+      !line.contains("""FILE "firrtl_black_box_resource_files.f"""")
+    }.filterNot { line =>
+      val trimmed = line.trim
+      trimmed.contains("`include") && trimmed.contains("layers-") && trimmed.contains("Verification")
+    }.toSeq
+    val cleanedVerilog = cleanedLines.mkString("\n")
+
+    val outputFile = s"$outputDir/SimTop.sv"
+    val writer = new java.io.PrintWriter(outputFile)
+    writer.write(cleanedVerilog)
+    writer.close()
+    emitUartSupportFiles(outputDir)
+
+    println("=" * 60)
+    println("  SoC SimTop Generation for Difftest")
+    println(s"Output:   $outputFile")
+    println(s"Elapsed:  ${duration}s")
+    println(s"Storage:  ${storageType match {
+      case StorageType.Reg => "reg"
+      case StorageType.Sram => "sram"
+    }}")
+    println("=" * 60)
+  }
 }

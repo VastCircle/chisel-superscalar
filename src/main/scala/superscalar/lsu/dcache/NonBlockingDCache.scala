@@ -9,6 +9,7 @@ import superscalar.lsu._
 import freechips.rocketchip.tilelink._
 import bus.tilelink._
 import utility.DataHoldBypass
+import superscalar.RedirectBundle
 
 /**
  * 
@@ -36,6 +37,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     
     // Flush 信号
     val flush = Input(Bool())
+    val redirect = Input(Valid(new RedirectBundle))
     
     // 性能计数器
     val perf = Output(new Bundle {
@@ -75,7 +77,33 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   val lastWriteValid = RegInit(false.B)
   
   // Meta 数组（coherence state）
-  val metaArray = RegInit(VecInit.fill(nSets)(VecInit.fill(nWays)(0.U(2.W))))
+  // It has one write port and the same one-cycle read contract as tagArray,
+  // so it can use a small SRAM row (one set contains all ways) when selected.
+  val useSramMeta = ssParams.storageType.isSram
+  val metaArrayReg = if (useSramMeta) None
+    else Some(RegInit(VecInit.fill(nSets)(VecInit.fill(nWays)(0.U(2.W)))))
+  val metaArraySram = if (useSramMeta) Some(
+    SyncReadMem(nSets, Vec(nWays, UInt(2.W)), SyncReadMem.WriteFirst)
+  ) else None
+  // SyncReadMem has no reset value. Clear every row after reset, like the
+  // reset sweep used by XiangShan's SRAM metadata arrays.
+  val metaResetCounter = if (useSramMeta) Some(
+    RegInit(0.U(log2Ceil(nSets + 1).W))
+  ) else None
+  val metaResetting = if (useSramMeta) {
+    metaResetCounter.get < nSets.U
+  } else false.B
+  // A request accepted in the last sweep cycle has its synchronous response
+  // one cycle later, after metaResetting has already deasserted. Keep that
+  // response invalid as well so no pre-sweep SRAM contents can be observed.
+  val metaResettingPrev = if (useSramMeta) {
+    Some(RegNext(metaResetting, init = true.B))
+  } else None
+  if (useSramMeta) {
+    when (metaResetting) {
+      metaResetCounter.get := metaResetCounter.get + 1.U
+    }
+  }
   // 2'b00 Nothing (invalid)
   // 2'b01 Branch (shared)
   // 2'b10 Trunk (exclusive)
@@ -87,6 +115,13 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   // ========== LoadPipe 实例化 ==========
   val loadPipes = Seq.fill(nLoadPipes)(Module(new LoadPipe(params)))
   val mainPipe = Module(new MainPipe(params))
+
+  def readMetaSram(addr: UInt, enable: Bool): Vec[UInt] = {
+    val rawData = metaArraySram.get.read(addr, enable && !metaResetting)
+    VecInit(rawData.map { data =>
+      Mux(metaResetting || metaResettingPrev.get, 0.U(2.W), data)
+    })
+  }
   
   // 连接 LoadPipe
   // 读取 meta ， data
@@ -142,12 +177,19 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     // loadPipes(i).io.dataArray_read.resp := Mux1H(UIntToOH(lp_bank_idx_reg),Mux(lp_bypass_valid,bypassDataArray  , lp_bank_rdata_all))
     loadPipes(i).io.dataArray_read.resp := Mux1H(UIntToOH(lp_bank_idx_reg),lp_bank_rdata_all)
 
-    // Meta 读：S0 req 锁存 set，S1 resp = metaArray(锁存 set)（与 tag SyncReadMem 延迟对齐）
-    val lp_meta_read_set = Reg(UInt(indexBits.W))
-    when (loadPipes(i).io.metaArray_read.req.valid) {
-      lp_meta_read_set := loadPipes(i).io.metaArray_read.req.bits
+    // Meta 读：两种实现都保持 S0 请求、S1 返回，和 tagArray 对齐。
+    if (useSramMeta) {
+      loadPipes(i).io.metaArray_read.resp := readMetaSram(
+        loadPipes(i).io.metaArray_read.req.bits,
+        loadPipes(i).io.metaArray_read.req.valid
+      )
+    } else {
+      val lp_meta_read_set = Reg(UInt(indexBits.W))
+      when (loadPipes(i).io.metaArray_read.req.valid) {
+        lp_meta_read_set := loadPipes(i).io.metaArray_read.req.bits
+      }
+      loadPipes(i).io.metaArray_read.resp := metaArrayReg.get(lp_meta_read_set)
     }
-    loadPipes(i).io.metaArray_read.resp := metaArray(lp_meta_read_set)
     
     // PLRU 更新接口
     when (loadPipes(i).io.plru_update.valid) {
@@ -227,6 +269,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   
   // Flush 信号
   mainPipe.io.flush := pipelineFlush
+  mainPipe.io.redirect := io.redirect
   
   // ========== WritebackQueue 实例化 ==========
   val writebackQueue = Module(new WritebackQueue(params))
@@ -324,16 +367,44 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   lastWriteValid := RegNext(mainPipe.io.dataArray_write.valid, init = false.B)
 
   
-  val mp_meta_read_set = Reg(UInt(indexBits.W))
-  when (mainPipe.io.metaArray_read.req.valid) {
-    mp_meta_read_set := mainPipe.io.metaArray_read.req.bits
+  if (useSramMeta) {
+    mainPipe.io.metaArray_read.resp := readMetaSram(
+      mainPipe.io.metaArray_read.req.bits,
+      mainPipe.io.metaArray_read.req.valid
+    )
+  } else {
+    val mp_meta_read_set = Reg(UInt(indexBits.W))
+    when (mainPipe.io.metaArray_read.req.valid) {
+      mp_meta_read_set := mainPipe.io.metaArray_read.req.bits
+    }
+    mainPipe.io.metaArray_read.resp := metaArrayReg.get(mp_meta_read_set)
   }
-  mainPipe.io.metaArray_read.resp := metaArray(mp_meta_read_set)
 
   // Meta 数组写接口
-  when (mainPipe.io.metaArray_write.valid) {
-    metaArray(mainPipe.io.metaArray_write.set)(mainPipe.io.metaArray_write.way) := 
-      mainPipe.io.metaArray_write.meta
+  if (useSramMeta) {
+    val metaWriteSet = Wire(UInt(indexBits.W))
+    val metaWriteData = Wire(Vec(nWays, UInt(2.W)))
+    val metaWriteMask = Wire(Vec(nWays, Bool()))
+    metaWriteSet := mainPipe.io.metaArray_write.set
+    metaWriteData := VecInit(Seq.fill(nWays)(mainPipe.io.metaArray_write.meta))
+    metaWriteMask := UIntToOH(mainPipe.io.metaArray_write.way, nWays).asBools
+    when (metaResetting) {
+      metaWriteSet := metaResetCounter.get(indexBits - 1, 0)
+      metaWriteData := VecInit(Seq.fill(nWays)(0.U(2.W)))
+      metaWriteMask := VecInit(Seq.fill(nWays)(true.B))
+    }
+    when (metaResetting || mainPipe.io.metaArray_write.valid) {
+      metaArraySram.get.write(
+        metaWriteSet,
+        metaWriteData,
+        metaWriteMask
+      )
+    }
+  } else {
+    when (mainPipe.io.metaArray_write.valid) {
+      metaArrayReg.get(mainPipe.io.metaArray_write.set)(mainPipe.io.metaArray_write.way) :=
+        mainPipe.io.metaArray_write.meta
+    }
   }
   
 

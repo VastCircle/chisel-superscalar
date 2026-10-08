@@ -7,6 +7,7 @@ import freechips.rocketchip.subsystem._
 import freechips.rocketchip.system.BaseConfig
 
 import superscalar.subsystem.{SuperscalarCrossingParams, SuperscalarTileAttachParams}
+import superscalar.common.StorageType
 import superscalar.tile.{SuperscalarCoreParams, SuperscalarTileParams}
 
 private object BootRomCompat {
@@ -89,6 +90,24 @@ class WithSuperscalarDifftest(
           tileParams = params.tileParams.copy(
             core = params.tileParams.core.copy(
               ss = params.tileParams.core.ss.copy(enableDifftest = enabled)
+            )
+          )
+        )
+      case other => other
+    }
+})
+
+class WithSuperscalarStorage(
+  storageType: StorageType,
+  location: HierarchicalLocation = InSubsystem
+) extends Config((site, here, up) => {
+  case TilesLocated(`location`) =>
+    up(TilesLocated(`location`)).map {
+      case params: SuperscalarTileAttachParams =>
+        params.copy(
+          tileParams = params.tileParams.copy(
+            core = params.tileParams.core.copy(
+              ss = params.tileParams.core.ss.copy(storageType = storageType)
             )
           )
         )

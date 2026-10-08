@@ -171,6 +171,29 @@ class SuperscalarSim(implicit p: Parameters) extends SSModule with HasDiffTestIn
  * Generate SimTop with Difftest integration
  */
 object GenerateSimTop extends App {
+  private def parseStorage(args: Array[String]): (StorageType, Array[String]) = {
+    val kept = scala.collection.mutable.ArrayBuffer.empty[String]
+    var storage: StorageType = StorageType.Reg
+    var i = 0
+    while (i < args.length) {
+      args(i) match {
+        case "--sram" =>
+          storage = StorageType.Sram
+          i += 1
+        case "--storage" if i + 1 < args.length =>
+          storage = StorageType.parse(args(i + 1))
+          i += 2
+        case value if value.startsWith("--storage=") =>
+          storage = StorageType.parse(value.substring("--storage=".length))
+          i += 1
+        case value =>
+          kept += value
+          i += 1
+      }
+    }
+    (storage, kept.toArray)
+  }
+
   private def parseTargetDir(args: Array[String]): String = {
     val flag = "--target-dir"
     args.sliding(2).collectFirst {
@@ -181,11 +204,12 @@ object GenerateSimTop extends App {
   }
 
   // Parse command-line arguments for Difftest configuration
-  val (chiselArgs, firtoolOpts) = DifftestModule.parseArgs(args)
+  val (storageType, filteredArgs) = parseStorage(args)
+  val (chiselArgs, firtoolOpts) = DifftestModule.parseArgs(filteredArgs)
   
   // Use default configuration
   implicit val p: Parameters = Parameters.empty.alterPartial({
-    case SSCoreParamsKey => SSCoreParams()
+    case SSCoreParamsKey => SSCoreParams(storageType = storageType)
     case TileKey => SuperscalarTileParams()
   })
   
@@ -204,6 +228,10 @@ object GenerateSimTop extends App {
   println(s"  - FTQ Size:      ${ssParams.ftqSize}")
   println(s"  - ROB Entries:   ${ssParams.robEntries}")
   println(s"  - Phys Regs:     ${ssParams.numPregs}")
+  println(s"  - Storage:       ${storageType match {
+    case StorageType.Reg => "reg"
+    case StorageType.Sram => "sram"
+  }}")
   println()
   
   // Generate SimTop using DifftestModule.top

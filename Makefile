@@ -3,16 +3,35 @@
 SBT = sbt
 CHISEL_FLAGS = 
 NOOP_HOME ?= $(CURDIR)
+STORAGE ?= reg
+VCS_HOME ?=
+VCS ?= $(if $(VCS_HOME),$(VCS_HOME)/bin/vcs,vcs)
+# Do not let CPATH-style host include paths mix the Chipyard conda sysroot
+# with the host glibc headers during VCS's generated C++ build.
+VCS_CLEAN_ENV = env -u CPATH -u C_INCLUDE_PATH -u CPLUS_INCLUDE_PATH -u OBJC_INCLUDE_PATH PATH="/usr/local/bin:/usr/bin:$(PATH)"
 EMU ?= $(CURDIR)/build/verilator-compile/emu
 SOC_EMU ?= $(CURDIR)/build/soc/build/verilator-compile/emu
+SOC_VCS ?= $(CURDIR)/build/soc/build/simv
 REF_SO ?= $(CURDIR)/riscv64-nemu-interpreter-so
 BOOTROM_DIR ?= $(CURDIR)/bootrom
 BOOTROM_IMG ?= $(BOOTROM_DIR)/bootrom.img
+SOC_COLLATERAL_DIR ?= $(CURDIR)/build/soc/collateral
+SOC_COLLATERAL_FILELIST ?= $(SOC_COLLATERAL_DIR)/filelist.f
+SOC_COLLATERAL_MEM_CONF ?= $(SOC_COLLATERAL_DIR)/seq_mems.conf
+SOC_COLLATERAL_MACRO_V ?= $(SOC_COLLATERAL_DIR)/soc.mems.v
+SOC_COLLATERAL_MACRO_FIR ?= $(SOC_COLLATERAL_DIR)/soc.mems.fir
+SOC_COLLATERAL_MACRO_MODE ?= synflops
+SOC_COLLATERAL_MACRO_ARGS ?=
+TAPEOUT_CLASSPATH ?= $(CURDIR)/generators/chipyard/.classpath_cache/tapeout.jar
+SOC_COLLATERAL_VERILATOR ?= verilator
+SOC_COLLATERAL_LINT_ARGS ?= -Wno-fatal
 DIFFTEST_MAX_CYCLES ?= 10000000
 DIFFTEST_WAVE_PATH ?= $(CURDIR)/build/latest.fst
 SOC_DIFFTEST_WAVE_PATH ?= $(CURDIR)/build/soc/build/latest.fst
 EMU_TRACE ?= fst
 DIFFTEST_EMU_ARGS ?=
+WITH_DRAMSIM3 ?= 0
+DRAMSIM3_HOME ?=
 SOC_DIFFTEST_CONFIG ?= B
 SOC_UART_SIM_ARGS ?= +uart_tx=0
 SOC_DTS_OUT_DIR ?= $(CURDIR)/build/soc/dts
@@ -23,7 +42,20 @@ SOC_DTB_FILE ?= $(SOC_DTS_OUT_DIR)/$(SOC_DTS_CONFIG).dtb
 RISCV_TEST_DIR ?= $(CURDIR)/workload/riscv-tests/isa
 RISCV_TEST_OUT_DIR ?= $(CURDIR)/build/riscv-tests
 SOC_RISCV_TEST_OUT_DIR ?= $(CURDIR)/build/soc/riscv-tests
+SOC_VCS_RISCV_TEST_OUT_DIR ?= $(CURDIR)/build/soc/riscv-tests-vcs
+SOC_EMU_CONFIG_STAMP ?= $(SOC_EMU).config
+SOC_DRAMSIM3_HOME_KEY := $(if $(DRAMSIM3_HOME),$(abspath $(DRAMSIM3_HOME)),)
+SOC_DRAMSIM3_GENERATOR_ARG := $(if $(filter 1,$(WITH_DRAMSIM3)),--with-dramsim3,)
+ifeq ($(WITH_DRAMSIM3),1)
+ifndef DRAMSIM3_HOME
+$(error WITH_DRAMSIM3=1 requires DRAMSIM3_HOME=/path/to/DRAMsim3)
+endif
+endif
 RISCV_TEST_MAX_CYCLES ?= 500000
+SOC_VCS_TEST_MAX_CYCLES ?= $(RISCV_TEST_MAX_CYCLES)
+SOC_VCS_DIFF ?= 0
+SOC_VCS_REF_SO ?= $(REF_SO)
+SOC_VCS_EXTRA_ARGS ?=
 RISCV_TEST_ERROR_GROUP ?= rv64
 LINUX_WORKDIR ?= $(CURDIR)/workload/linux-6.6.0-superscalar
 LINUX_CONFIG_FRAGMENT ?= $(CURDIR)/workload/linux_superscalar.fragment
@@ -45,9 +77,10 @@ RV64UM_TESTS := $(call find_riscv_tests,rv64um)
 
 .PHONY: all compile test verilog clean help sim sim-run sim-clean \
 			bootrom bootrom-clean \
-			emu emu-run emu-run-debug soc-sim-verilog soc-dts soc-emu soc-emu-p2e soc-emu-run soc-emu-run-debug \
+				 emu emu-run emu-run-debug vcs-emu vcs-clean soc-sim-verilog soc-sim-collateral-rtl soc-sim-collateral-macros soc-sim-collateral soc-sim-collateral-lint soc-sim-collateral-clean soc-dts soc-emu soc-vcs-emu soc-vcs-clean soc-emu-config-check soc-emu-p2e soc-emu-run soc-emu-run-debug \
 		riscv-test-rv64ui riscv-test-rv64um riscv-test-rv64 riscv-test-errors \
 		soc-riscv-test-rv64ui soc-riscv-test-rv64um soc-riscv-test-rv64 soc-riscv-test-errors \
+		soc-vcs-riscv-test-errors \
 		linux-image opensbi-payload linux-payload \
 		chipyard-sync FORCE \
 		chipyard-compile chipyard-verilog chipyard-sim chipyard-run \
@@ -109,6 +142,59 @@ define run_riscv_group
 	echo "全部通过，汇总: $$summary"
 endef
 
+# Run a riscv-test group with the native SoC VCS simulator.  VCS runs default
+# without a reference model because the available NEMU shared object may not
+# match the generated RTL; set SOC_VCS_DIFF=1 to enable +diff explicitly.
+define run_vcs_riscv_group
+	@mkdir -p "$(SOC_VCS_RISCV_TEST_OUT_DIR)/logs"
+	@[ -x "$(SOC_VCS)" ] || { echo "缺少 VCS 仿真器: $(SOC_VCS)"; echo "请先执行 make soc-vcs-emu"; exit 2; }
+	@[ -d "$(RISCV_TEST_DIR)" ] || { echo "缺少测试目录: $(RISCV_TEST_DIR)"; exit 2; }
+	@if [ "$(SOC_VCS_DIFF)" = "1" ] && [ ! -f "$(SOC_VCS_REF_SO)" ]; then \
+		echo "缺少参考模型: $(SOC_VCS_REF_SO)"; exit 2; \
+	fi
+	@set +e; \
+	group="$(1)"; \
+	tests='$(strip $(2))'; \
+	fail_list="$(SOC_VCS_RISCV_TEST_OUT_DIR)/$$group.fail"; \
+	summary="$(SOC_VCS_RISCV_TEST_OUT_DIR)/$$group.summary"; \
+	total=0; \
+	failed=0; \
+	if [ -z "$$tests" ]; then \
+		echo "在 $(RISCV_TEST_DIR) 下没有找到 $$group 测试"; exit 2; \
+	fi; \
+	: > "$$fail_list"; \
+	: > "$$summary"; \
+	for test in $$tests; do \
+		total=$$((total + 1)); \
+		name=$$(basename "$$test"); \
+		log="$(SOC_VCS_RISCV_TEST_OUT_DIR)/logs/$$name.log"; \
+		printf '[%03d] %s\n' "$$total" "$$name"; \
+		if [ "$(SOC_VCS_DIFF)" = "1" ]; then \
+			"$(SOC_VCS)" +workload="$$test" +diff="$(SOC_VCS_REF_SO)" \
+				+max-cycles=$(SOC_VCS_TEST_MAX_CYCLES) $(SOC_VCS_EXTRA_ARGS) >"$$log" 2>&1; \
+		else \
+			"$(SOC_VCS)" +workload="$$test" +no-diff \
+				+max-cycles=$(SOC_VCS_TEST_MAX_CYCLES) $(SOC_VCS_EXTRA_ARGS) >"$$log" 2>&1; \
+		fi; \
+		status=$$?; \
+		if [ $$status -eq 0 ] && grep -q "HIT GOOD TRAP" "$$log"; then \
+			printf 'PASS %s\n' "$$name" >> "$$summary"; \
+		else \
+			failed=$$((failed + 1)); \
+			reason=$$(grep -m1 -E 'different at pc|HIT BAD TRAP|ABORT at pc|Assertion|Segmentation fault|EXCEEDED MAX CYCLE|cannot dynamically load|panic' "$$log" || true); \
+			if [ -z "$$reason" ]; then reason="exit=$$status"; fi; \
+			line="FAIL $$name | exit=$$status | $$reason"; \
+			printf '%s\n' "$$line" | tee -a "$$fail_list"; \
+			printf '%s\n' "$$line" >> "$$summary"; \
+		fi; \
+	done; \
+	printf 'TOTAL=%s\nFAILED=%s\n' "$$total" "$$failed" | tee -a "$$summary"; \
+	if [ $$failed -ne 0 ]; then \
+		echo "失败列表: $$fail_list"; exit 1; \
+	fi; \
+	echo "全部通过，汇总: $$summary"
+endef
+
 all: compile
 
 # 编译 Chisel 代码
@@ -163,12 +249,59 @@ format:
 
 # Generate SimTop Verilog for Difftest
 sim-verilog:
-	NOOP_HOME="$(NOOP_HOME)" mill superscalar.runMain top.GenerateSimTop --target-dir build
+	NOOP_HOME="$(NOOP_HOME)" mill superscalar.runMain top.GenerateSimTop --storage "$(STORAGE)" --target-dir build
 
 # Generate SoC-level SimTop Verilog for Difftest
 soc-sim-verilog: bootrom
-	NOOP_HOME="$(PWD)/build/soc" mill superscalar.runMain top.GenerateSocSimTop --target-dir build/soc \
-		--difftest-config "$(SOC_DIFFTEST_CONFIG)"
+	NOOP_HOME="$(PWD)/build/soc" mill superscalar.runMain top.GenerateSocSimTop --storage "$(STORAGE)" --target-dir build/soc \
+		--difftest-config "$(SOC_DIFFTEST_CONFIG)" $(SOC_DRAMSIM3_GENERATOR_ARG)
+
+# Generate split CIRCT collateral and sequential-memory metadata without
+# replacing the single-file RTL used by the normal simulation targets.
+soc-sim-collateral-rtl: bootrom
+	NOOP_HOME="$(PWD)/build/soc" mill superscalar.runMain top.GenerateSocSimTop --storage "$(STORAGE)" --target-dir build/soc \
+		--difftest-config "$(SOC_DIFFTEST_CONFIG)" --emit-collateral $(SOC_DRAMSIM3_GENERATOR_ARG)
+
+# Generate simulation-ready behavioral implementations for the *_ext memories
+# emitted by --repl-seq-mem. Chipyard uses the same MacroCompiler stage and
+# defaults to synflops until a technology SRAM library is supplied.
+soc-sim-collateral-macros: soc-sim-collateral-rtl
+	@set -eu; \
+		[ -f "$(TAPEOUT_CLASSPATH)" ] || { \
+			echo "缺少 MacroCompiler classpath: $(TAPEOUT_CLASSPATH)"; \
+			echo "请准备 generators/chipyard/.classpath_cache/tapeout.jar，或覆盖 TAPEOUT_CLASSPATH"; \
+			exit 2; \
+		}; \
+		[ -f "$(SOC_COLLATERAL_MEM_CONF)" ] || { \
+			echo "缺少 sequential-memory 配置: $(SOC_COLLATERAL_MEM_CONF)"; exit 2; \
+		}; \
+		tmp_conf="$$(mktemp "$(SOC_COLLATERAL_DIR)/.seq_mems.conf.XXXXXX")"; \
+		trap 'rm -f "$$tmp_conf"' EXIT HUP INT TERM; \
+		sed 's/$$/ /' "$(SOC_COLLATERAL_MEM_CONF)" > "$$tmp_conf"; \
+		java -cp "$(TAPEOUT_CLASSPATH)" tapeout.macros.MacroCompiler \
+			-n "$$tmp_conf" \
+			-v "$(SOC_COLLATERAL_MACRO_V)" \
+			-f "$(SOC_COLLATERAL_MACRO_FIR)" \
+			--mode "$(SOC_COLLATERAL_MACRO_MODE)" \
+			$(SOC_COLLATERAL_MACRO_ARGS); \
+		touch "$(SOC_COLLATERAL_MACRO_FIR)"; \
+		find "$(SOC_COLLATERAL_DIR)" -maxdepth 1 -type f \( -name '*.sv' -o -name '*.v' \) | sort > "$(SOC_COLLATERAL_FILELIST)"; \
+		echo "MacroCompiler mode: $(SOC_COLLATERAL_MACRO_MODE)"; \
+		echo "Memory wrapper: $(SOC_COLLATERAL_MACRO_V)"; \
+		echo "Updated filelist: $(SOC_COLLATERAL_FILELIST)"
+
+# Full Chipyard-style collateral: split RTL, memory inventory, and a
+# simulation-compilable memory wrapper file.
+soc-sim-collateral: soc-sim-collateral-macros
+
+soc-sim-collateral-lint: soc-sim-collateral
+	@$(SOC_COLLATERAL_VERILATOR) --lint-only --language 1800-2012 --timing \
+		--top-module SimTop --max-num-width 150000 $(SOC_COLLATERAL_LINT_ARGS) \
+		-I"$(CURDIR)/build/soc/build/generated-src" -f "$(SOC_COLLATERAL_FILELIST)"
+
+soc-sim-collateral-clean:
+	@rm -f -- "$(SOC_COLLATERAL_MACRO_V)" "$(SOC_COLLATERAL_MACRO_FIR)" \
+		"$(SOC_COLLATERAL_FILELIST)" "$(SOC_COLLATERAL_DIR)"/.seq_mems.conf.*
 
 # Export Rocket-Chip generated DTS for the SoC
 soc-dts: bootrom
@@ -191,6 +324,25 @@ emu: sim-verilog
 		SIM_TOP_V=$(PWD)/build/SimTop.sv \
 		NUM_CORES=1
 
+# Build the native Synopsys VCS Difftest simulator.  The Difftest VCS flow
+# expects a tb_top wrapper and produces build/simv instead of a Verilator emu.
+vcs-emu: sim-verilog
+	@$(VCS_CLEAN_ENV) $(if $(VCS_HOME),VCS_HOME="$(VCS_HOME)",) $(MAKE) -C difftest simv \
+		WITH_CHISELDB=0 \
+		WITH_CONSTANTIN=0 \
+		VCS="$(VCS)" \
+		NOOP_HOME=$(NOOP_HOME) \
+		BUILD_DIR=$(PWD)/build \
+		SIM_TOP_V=$(PWD)/build/SimTop.sv \
+		NUM_CORES=1
+
+# Remove only the native VCS build products for the core-level simulator.
+# Generated RTL and workload images remain available for the next build.
+vcs-clean:
+	@$(MAKE) -C difftest vcs-clean \
+		NOOP_HOME=$(PWD)/build \
+		BUILD_DIR=$(PWD)/build
+
 soc-emu: soc-sim-verilog
 	@$(MAKE) -C difftest emu \
 		WITH_CHISELDB=0 \
@@ -200,14 +352,63 @@ soc-emu: soc-sim-verilog
 		BUILD_DIR=$(PWD)/build/soc/build \
 		SIM_TOP_V=$(PWD)/build/soc/SimTop.sv \
 		RTL_INCLUDE="$(PWD)/build/soc/uart_blackboxes.f" \
-		NUM_CORES=1
+		NUM_CORES=1 \
+		WITH_DRAMSIM3=$(WITH_DRAMSIM3) \
+		DRAMSIM3_HOME="$(DRAMSIM3_HOME)"
+	@mkdir -p "$(dir $(SOC_EMU_CONFIG_STAMP))"
+	@printf '%s\n' \
+		'STORAGE=$(STORAGE)' \
+		'WITH_DRAMSIM3=$(WITH_DRAMSIM3)' \
+		'DRAMSIM3_HOME=$(SOC_DRAMSIM3_HOME_KEY)' \
+		'SOC_DIFFTEST_CONFIG=$(SOC_DIFFTEST_CONFIG)' \
+		'EMU_TRACE=$(EMU_TRACE)' > "$(SOC_EMU_CONFIG_STAMP)"
+
+# Build the SoC-level Difftest simulator with native Synopsys VCS.
+soc-vcs-emu: soc-sim-verilog
+	@$(VCS_CLEAN_ENV) $(if $(VCS_HOME),VCS_HOME="$(VCS_HOME)",) $(MAKE) -C difftest simv \
+		WITH_CHISELDB=0 \
+		WITH_CONSTANTIN=0 \
+		VCS="$(VCS)" \
+		NOOP_HOME=$(PWD)/build/soc \
+		BUILD_DIR=$(PWD)/build/soc/build \
+		SIM_TOP_V=$(PWD)/build/soc/SimTop.sv \
+		RTL_INCLUDE="$(PWD)/build/soc/uart_blackboxes.f" \
+		NUM_CORES=1 \
+		WITH_DRAMSIM3=$(WITH_DRAMSIM3) \
+		DRAMSIM3_HOME="$(DRAMSIM3_HOME)"
+
+# Remove only the native VCS build products for the SoC-level simulator.
+# This deliberately keeps build/soc/SimTop.sv and generated RTL intact.
+soc-vcs-clean:
+	@$(MAKE) -C difftest vcs-clean \
+		NOOP_HOME=$(PWD)/build/soc \
+		BUILD_DIR=$(PWD)/build/soc/build
+
+# Ensure test targets do not reuse an emulator built with another memory model.
+soc-emu-config-check: FORCE
+	@set -e; \
+	 expected="$$(printf '%s\n' \
+		'STORAGE=$(STORAGE)' \
+		'WITH_DRAMSIM3=$(WITH_DRAMSIM3)' \
+		'DRAMSIM3_HOME=$(SOC_DRAMSIM3_HOME_KEY)' \
+		'SOC_DIFFTEST_CONFIG=$(SOC_DIFFTEST_CONFIG)' \
+		'EMU_TRACE=$(EMU_TRACE)')"; \
+	actual="$$(cat "$(SOC_EMU_CONFIG_STAMP)" 2>/dev/null || true)"; \
+	if [ ! -x "$(SOC_EMU)" ] || [ "$$expected" != "$$actual" ]; then \
+		echo "SoC 仿真器配置变化，重新构建 $(SOC_EMU)"; \
+		$(MAKE) WITH_DRAMSIM3="$(WITH_DRAMSIM3)" \
+			STORAGE="$(STORAGE)" \
+			DRAMSIM3_HOME="$(DRAMSIM3_HOME)" \
+			SOC_DIFFTEST_CONFIG="$(SOC_DIFFTEST_CONFIG)" \
+			EMU_TRACE="$(EMU_TRACE)" soc-emu; \
+	fi
 
 # Generate the hardware-memory SoC RTL consumed by p2e-runner.  The regular
 # soc-emu target remains DPI-backed for Verilator; this target exposes the
 # 256-bit external memory AXI port required by the P2E DDR shell.
 soc-emu-p2e: bootrom
 	@mkdir -p build/soc/p2e
-	NOOP_HOME="$(PWD)/build/soc/p2e" mill superscalar.runMain top.GenerateSocSimTop --target-dir build/soc/p2e \
+	NOOP_HOME="$(PWD)/build/soc/p2e" mill superscalar.runMain top.GenerateSocSimTop --storage "$(STORAGE)" --target-dir build/soc/p2e \
 		--difftest-config "$(SOC_DIFFTEST_CONFIG)" --hardware-memory
 
 emu-run: emu
@@ -283,6 +484,7 @@ riscv-test-rv64ui:
 	$(call run_riscv_group,rv64ui,$(RV64UI_TESTS))
 
 # Run rv64ui riscv-tests with the SoC simulator and collect failures
+soc-riscv-test-rv64ui: soc-emu-config-check
 soc-riscv-test-rv64ui: EMU := $(SOC_EMU)
 soc-riscv-test-rv64ui: RISCV_TEST_OUT_DIR := $(SOC_RISCV_TEST_OUT_DIR)
 soc-riscv-test-rv64ui:
@@ -293,6 +495,7 @@ riscv-test-rv64um:
 	$(call run_riscv_group,rv64um,$(RV64UM_TESTS))
 
 # Run rv64um riscv-tests with the SoC simulator and collect failures
+soc-riscv-test-rv64um: soc-emu-config-check
 soc-riscv-test-rv64um: EMU := $(SOC_EMU)
 soc-riscv-test-rv64um: RISCV_TEST_OUT_DIR := $(SOC_RISCV_TEST_OUT_DIR)
 soc-riscv-test-rv64um:
@@ -303,6 +506,7 @@ riscv-test-rv64:
 	$(call run_riscv_group,rv64,$(RV64UI_TESTS) $(RV64UM_TESTS))
 
 # Run rv64ui + rv64um riscv-tests with the SoC simulator and collect failures
+soc-riscv-test-rv64: soc-emu-config-check
 soc-riscv-test-rv64: EMU := $(SOC_EMU)
 soc-riscv-test-rv64: RISCV_TEST_OUT_DIR := $(SOC_RISCV_TEST_OUT_DIR)
 soc-riscv-test-rv64:
@@ -313,10 +517,21 @@ riscv-test-%: FORCE
 	$(call run_riscv_group,$*,$(call find_riscv_tests,$*))
 
 # Run any riscv-test subgroup with the SoC simulator, e.g. rv64ui-p / rv64ui-v / rv64ua-v
+soc-riscv-test-%: soc-emu-config-check FORCE
 soc-riscv-test-%: EMU := $(SOC_EMU)
 soc-riscv-test-%: RISCV_TEST_OUT_DIR := $(SOC_RISCV_TEST_OUT_DIR)
 soc-riscv-test-%: FORCE
 	$(call run_riscv_group,$*,$(call find_riscv_tests,$*))
+
+# Run any riscv-test subgroup with the native SoC VCS simulator.  The VCS
+# simulator must already exist; build it with `make soc-vcs-emu` first.
+soc-vcs-riscv-test-%: FORCE
+	$(call run_vcs_riscv_group,$*,$(call find_riscv_tests,$*))
+
+# rv64 is a logical group made up of the rv64ui and rv64um test files.
+# Keep this explicit rule before the generic prefix rule above.
+soc-vcs-riscv-test-rv64: FORCE
+	$(call run_vcs_riscv_group,rv64,$(RV64UI_TESTS) $(RV64UM_TESTS))
 
 # Print the latest failure list for a riscv-test group
 riscv-test-errors:
@@ -334,6 +549,15 @@ soc-riscv-test-errors:
 		cat "$(SOC_RISCV_TEST_OUT_DIR)/$$group.fail"; \
 	else \
 		echo "没有找到 $(SOC_RISCV_TEST_OUT_DIR)/$$group.fail，请先执行 make soc-riscv-test-$$group"; \
+	fi
+
+# Print the latest failure list for a SoC VCS riscv-test group
+soc-vcs-riscv-test-errors:
+	@group="$(if $(GROUP),$(GROUP),$(RISCV_TEST_ERROR_GROUP))"; \
+	if [ -f "$(SOC_VCS_RISCV_TEST_OUT_DIR)/$$group.fail" ]; then \
+		cat "$(SOC_VCS_RISCV_TEST_OUT_DIR)/$$group.fail"; \
+	else \
+		echo "没有找到 $(SOC_VCS_RISCV_TEST_OUT_DIR)/$$group.fail，请先执行 make soc-vcs-riscv-test-$$group"; \
 	fi
 
 # ===== Vendored Chipyard Integration =====
@@ -377,10 +601,13 @@ help:
 	@echo "  make sim           - 生成 Verilog 并编译仿真器"
 	@echo "  make sim-run       - 编译并运行仿真器"
 	@echo "  make sim-clean     - 清理仿真文件"
+	@echo "  make vcs-clean     - 清理 core-level VCS 生成物"
+	@echo "  make soc-vcs-clean - 清理 SoC-level VCS 生成物"
 	@echo ""
 	@echo "Difftest 集成："
-	@echo "  make sim-verilog   - 生成裸核 SimTop Verilog"
+	@echo "  make sim-verilog STORAGE=reg|sram   - 生成裸核 SimTop Verilog"
 	@echo "  make emu           - 构建裸核 Difftest 仿真器"
+	@echo "  make vcs-emu VCS=/path/to/vcs VCS_HOME=/path/to/vcs - 生成 RTL 并构建 VCS Difftest simv"
 	@echo "  make emu-run BINARY=<bin>           - 运行裸核 Difftest 仿真"
 	@echo "  make emu-run-debug BINARY=<bin>     - 运行裸核 Difftest 仿真并导出波形"
 	@echo "  make linux-image                    - 构建 Superscalar Linux Image"
@@ -388,9 +615,17 @@ help:
 	@echo "  make linux-payload                  - 一键构建 Linux Image + SoC DTB + OpenSBI fw_payload.bin"
 	@echo "      可选: FW_FDT_PATH=/abs/path/to/file.dtb  - 用指定 DTB 覆盖默认 SoC DTB"
 	@echo "  make bootrom                         - 编译项目私有 BootROM 镜像"
-	@echo "  make soc-sim-verilog                - 生成 SoC 级 SimTop Verilog"
-	@echo "  make soc-emu                        - 构建 SoC 级 Difftest 仿真器"
+	@echo "  make soc-sim-verilog STORAGE=reg|sram - 生成 SoC 级 SimTop Verilog"
+	@echo "  make soc-sim-collateral STORAGE=reg|sram - 生成 Chipyard 风格 collateral 和行为 SRAM wrapper"
+	@echo "  make soc-sim-collateral-rtl STORAGE=reg|sram - 只生成 split RTL、FIRRTL 和 seq_mems.json"
+	@echo "  make soc-sim-collateral-macros SOC_COLLATERAL_MACRO_MODE=synflops - 生成可仿真的 memory wrapper"
+	@echo "      可选 SOC_COLLATERAL_MACRO_ARGS='--library /path/to/library.mdf.json --use-compiler'"
+	@echo "  make soc-sim-collateral-lint - 用 Verilator 检查完整 collateral 的模块连接"
+	@echo "  make soc-sim-collateral-clean - 清理 collateral 的 MacroCompiler 产物"
+	@echo "  make soc-emu STORAGE=reg|sram       - 构建 SoC 级 Difftest 仿真器"
+	@echo "  make soc-vcs-emu VCS=/path/to/vcs VCS_HOME=/path/to/vcs - 生成 SoC RTL 并构建 VCS simv"
 	@echo "  make soc-emu-p2e                    - 生成带外部 DDR AXI 的 P2E SoC RTL"
+	@echo "  make soc-emu WITH_DRAMSIM3=1 DRAMSIM3_HOME=... - 启用 DRAMSim3"
 	@echo "  make soc-emu-run BINARY=<bin>       - 运行 SoC 级 Difftest 仿真"
 	@echo "  make soc-emu-run-debug BINARY=<bin> - 运行 SoC 级 Difftest 仿真并导出波形"
 	@echo "  make riscv-test-rv64ui - 运行 workload/riscv-tests/isa 下的全部 rv64ui 测试"
@@ -399,6 +634,8 @@ help:
 	@echo "  make soc-riscv-test-rv64um          - 运行 SoC 级 rv64um 测试"
 	@echo "  make riscv-test-rv64ui-p            - 运行任意更细分前缀分组，例如 rv64ui-p / rv64ui-v / rv64ua-v"
 	@echo "  make soc-riscv-test-rv64ui-v        - SoC 级运行任意更细分前缀分组"
+	@echo "  make soc-vcs-riscv-test-rv64um     - 用 VCS 批量运行 SoC rv64um 测试（默认 no-diff）"
+	@echo "  make soc-vcs-riscv-test-rv64um SOC_VCS_DIFF=1 - 用 VCS 批量运行并启用差分"
 	@echo "  make riscv-test-rv64   - 运行 rv64ui + rv64um，并汇总失败项"
 	@echo "  make soc-riscv-test-rv64            - 运行 SoC 级 rv64ui + rv64um，并汇总失败项"
 	@echo "  make riscv-test-errors GROUP=rv64ui-p      - 输出指定分组的失败列表，默认 GROUP=rv64"

@@ -44,6 +44,29 @@ class DCCoreTop(implicit p: Parameters) extends SSModule {
 }
 
 object GenerateDCCoreTop extends App {
+  private def parseStorage(args: Array[String]): (StorageType, Array[String]) = {
+    val kept = scala.collection.mutable.ArrayBuffer.empty[String]
+    var storage: StorageType = StorageType.Reg
+    var i = 0
+    while (i < args.length) {
+      args(i) match {
+        case "--sram" =>
+          storage = StorageType.Sram
+          i += 1
+        case "--storage" if i + 1 < args.length =>
+          storage = StorageType.parse(args(i + 1))
+          i += 2
+        case value if value.startsWith("--storage=") =>
+          storage = StorageType.parse(value.substring("--storage=".length))
+          i += 1
+        case value =>
+          kept += value
+          i += 1
+      }
+    }
+    (storage, kept.toArray)
+  }
+
   private def parseTargetDir(args: Array[String]): String = {
     val flag = "--target-dir"
     args.sliding(2).collectFirst {
@@ -53,8 +76,9 @@ object GenerateDCCoreTop extends App {
     }).getOrElse("build/dc_core")
   }
 
+  val (storageType, _) = parseStorage(args)
   implicit val p: Parameters = Parameters.empty.alterPartial {
-    case SSCoreParamsKey => SSCoreParams()
+    case SSCoreParamsKey => SSCoreParams(storageType = storageType)
     case TileKey => SuperscalarTileParams()
   }
 
@@ -103,5 +127,9 @@ object GenerateDCCoreTop extends App {
   println(s"Decode Width: ${ssParams.decodeWidth}")
   println(s"Issue Width:  ${ssParams.issueWidth}")
   println(s"Commit Width: ${ssParams.commitWidth}")
+  println(s"Storage:     ${storageType match {
+    case StorageType.Reg => "reg"
+    case StorageType.Sram => "sram"
+  }}")
   println("=" * 60)
 }

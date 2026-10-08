@@ -384,6 +384,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
     ssParams.ftqSize, 
     numRead = 2,  // IFU 读取 + BPU 更新读取
     numWrite = 2, // Stage1 分配 + Stage2 更新
+    useSram = ssParams.storageType.isSram
   ))
 
   // val ftq_predi_mem = Module(new SyncDataModuleTemplate(
@@ -398,6 +399,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
     ssParams.ftqSize, 
     numRead = 1,  // 写回读取
     numWrite = 2, // Normal packet uses one port; an edge packet uses two.
+    useSram = ssParams.storageType.isSram
   ))
   
   // FTQ 预测信息存储：存储各 stage 的预测结果
@@ -405,7 +407,8 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
     new ftq_pred_entry,
     ssParams.ftqSize,
     numRead = 1,  // 提交/调试读取
-    numWrite = 2  // Stage1 分配 + Stage2 覆盖
+    numWrite = 2, // Stage1 分配 + Stage2 覆盖
+    useSram = ssParams.storageType.isSram
   ))
   ftq_pred_mem.io.raddr(0) := commitPtr.value
 
@@ -420,7 +423,8 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
     new ftq_meta_entry,
     ssParams.ftqSize,
     numRead = 1,  // 提交阶段读取
-    numWrite = 2  // Stage1 分配 + Stage2 覆盖
+    numWrite = 2, // Stage1 分配 + Stage2 覆盖
+    useSram = ssParams.storageType.isSram
   ))
 
   // 取指块内部的每一条指令需要有提交状态
