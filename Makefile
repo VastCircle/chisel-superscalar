@@ -20,8 +20,20 @@ SOC_COLLATERAL_FILELIST ?= $(SOC_COLLATERAL_DIR)/filelist.f
 SOC_COLLATERAL_MEM_CONF ?= $(SOC_COLLATERAL_DIR)/seq_mems.conf
 SOC_COLLATERAL_MACRO_V ?= $(SOC_COLLATERAL_DIR)/soc.mems.v
 SOC_COLLATERAL_MACRO_FIR ?= $(SOC_COLLATERAL_DIR)/soc.mems.fir
+SOC_COLLATERAL_DIFF_FILELIST ?= $(SOC_COLLATERAL_DIR)/difftest.f
+SOC_COLLATERAL_BUILD_DIR ?= $(CURDIR)/build/soc/collateral-build
+SOC_COLLATERAL_EMU ?= $(SOC_COLLATERAL_BUILD_DIR)/emu
+SOC_COLLATERAL_VCS ?= $(SOC_COLLATERAL_BUILD_DIR)/simv
+SOC_COLLATERAL_EMU_CONFIG_STAMP ?= $(SOC_COLLATERAL_EMU).config
 SOC_COLLATERAL_MACRO_MODE ?= synflops
 SOC_COLLATERAL_MACRO_ARGS ?=
+SOC_COLLATERAL_SRAM_MODEL ?=
+SOC_COLLATERAL_SIM_DEFINES ?= +define+UNIT_DELAY +define+no_warning
+# Keep the collateral source list explicit when invoking difftest.  The
+# difftest Makefile appends RTL_INCLUDE to SIM_VFLAGS, but a command-line
+# SIM_VFLAGS assignment replaces that value, including +define+DIFFTEST.
+# Include the define and filelist so DPI callbacks and all split RTL are enabled.
+SOC_COLLATERAL_SIM_FLAGS ?= +define+DIFFTEST $(SOC_COLLATERAL_SIM_DEFINES) -Wno-fatal -F $(SOC_COLLATERAL_DIFF_FILELIST)
 TAPEOUT_CLASSPATH ?= $(CURDIR)/generators/chipyard/.classpath_cache/tapeout.jar
 SOC_COLLATERAL_VERILATOR ?= verilator
 SOC_COLLATERAL_LINT_ARGS ?= -Wno-fatal
@@ -43,6 +55,7 @@ RISCV_TEST_DIR ?= $(CURDIR)/workload/riscv-tests/isa
 RISCV_TEST_OUT_DIR ?= $(CURDIR)/build/riscv-tests
 SOC_RISCV_TEST_OUT_DIR ?= $(CURDIR)/build/soc/riscv-tests
 SOC_VCS_RISCV_TEST_OUT_DIR ?= $(CURDIR)/build/soc/riscv-tests-vcs
+SOC_COLLATERAL_RISCV_TEST_OUT_DIR ?= $(CURDIR)/build/soc/riscv-tests-collateral
 SOC_EMU_CONFIG_STAMP ?= $(SOC_EMU).config
 SOC_DRAMSIM3_HOME_KEY := $(if $(DRAMSIM3_HOME),$(abspath $(DRAMSIM3_HOME)),)
 SOC_DRAMSIM3_GENERATOR_ARG := $(if $(filter 1,$(WITH_DRAMSIM3)),--with-dramsim3,)
@@ -77,9 +90,10 @@ RV64UM_TESTS := $(call find_riscv_tests,rv64um)
 
 .PHONY: all compile test verilog clean help sim sim-run sim-clean \
 			bootrom bootrom-clean \
-				 emu emu-run emu-run-debug vcs-emu vcs-clean soc-sim-verilog soc-sim-collateral-rtl soc-sim-collateral-macros soc-sim-collateral soc-sim-collateral-lint soc-sim-collateral-clean soc-dts soc-emu soc-vcs-emu soc-vcs-clean soc-emu-config-check soc-emu-p2e soc-emu-run soc-emu-run-debug \
+		 emu emu-run emu-run-debug vcs-emu vcs-clean soc-sim-verilog soc-sim-collateral-rtl soc-sim-collateral-macros soc-sim-collateral soc-sim-collateral-lint soc-sim-collateral-clean soc-collateral-emu soc-collateral-emu-config-check soc-collateral-emu-run soc-collateral-vcs-emu soc-collateral-vcs-run soc-collateral-clean soc-dts soc-emu soc-vcs-emu soc-vcs-clean soc-emu-config-check soc-emu-p2e soc-emu-run soc-emu-run-debug \
 		riscv-test-rv64ui riscv-test-rv64um riscv-test-rv64 riscv-test-errors \
 		soc-riscv-test-rv64ui soc-riscv-test-rv64um soc-riscv-test-rv64 soc-riscv-test-errors \
+		soc-collateral-riscv-test-rv64ui soc-collateral-riscv-test-rv64um soc-collateral-riscv-test-rv64 soc-collateral-riscv-test-errors \
 		soc-vcs-riscv-test-errors \
 		linux-image opensbi-payload linux-payload \
 		chipyard-sync FORCE \
@@ -286,9 +300,12 @@ soc-sim-collateral-macros: soc-sim-collateral-rtl
 			$(SOC_COLLATERAL_MACRO_ARGS); \
 		touch "$(SOC_COLLATERAL_MACRO_FIR)"; \
 		find "$(SOC_COLLATERAL_DIR)" -maxdepth 1 -type f \( -name '*.sv' -o -name '*.v' \) | sort > "$(SOC_COLLATERAL_FILELIST)"; \
+		grep -v '/SimTop\.sv$$' "$(SOC_COLLATERAL_FILELIST)" > "$(SOC_COLLATERAL_DIFF_FILELIST)"; \
+		for model in $(SOC_COLLATERAL_SRAM_MODEL); do printf '%s\n' "$$model" >> "$(SOC_COLLATERAL_DIFF_FILELIST)"; done; \
 		echo "MacroCompiler mode: $(SOC_COLLATERAL_MACRO_MODE)"; \
 		echo "Memory wrapper: $(SOC_COLLATERAL_MACRO_V)"; \
-		echo "Updated filelist: $(SOC_COLLATERAL_FILELIST)"
+		echo "Updated filelist: $(SOC_COLLATERAL_FILELIST)"; \
+		echo "Difftest filelist: $(SOC_COLLATERAL_DIFF_FILELIST)"
 
 # Full Chipyard-style collateral: split RTL, memory inventory, and a
 # simulation-compilable memory wrapper file.
@@ -301,7 +318,97 @@ soc-sim-collateral-lint: soc-sim-collateral
 
 soc-sim-collateral-clean:
 	@rm -f -- "$(SOC_COLLATERAL_MACRO_V)" "$(SOC_COLLATERAL_MACRO_FIR)" \
-		"$(SOC_COLLATERAL_FILELIST)" "$(SOC_COLLATERAL_DIR)"/.seq_mems.conf.*
+		"$(SOC_COLLATERAL_FILELIST)" "$(SOC_COLLATERAL_DIFF_FILELIST)" "$(SOC_COLLATERAL_DIR)"/.seq_mems.conf.*
+
+# Build Difftest against the split collateral. The generated Difftest C++
+# sources remain in build/soc/build/generated-src; collateral-build only
+# contains a symlink to them and a separate simulator binary.
+soc-collateral-emu: soc-sim-collateral
+	@mkdir -p "$(SOC_COLLATERAL_BUILD_DIR)"
+	@ln -sfn "$(PWD)/build/soc/build/generated-src" "$(SOC_COLLATERAL_BUILD_DIR)/generated-src"
+	@$(MAKE) -C difftest emu \
+		WITH_CHISELDB=0 \
+		WITH_CONSTANTIN=0 \
+		EMU_TRACE=$(EMU_TRACE) \
+		NOOP_HOME=$(PWD)/build/soc \
+		BUILD_DIR=$(SOC_COLLATERAL_BUILD_DIR) \
+		GEN_CSRC_DIR=$(PWD)/build/soc/build/generated-src \
+		GEN_VSRC_DIR=$(PWD)/build/soc/build/generated-src \
+		SIM_TOP_V=$(SOC_COLLATERAL_DIR)/SimTop.sv \
+		RTL_INCLUDE=$(SOC_COLLATERAL_DIFF_FILELIST) \
+		SIM_VFLAGS="$(SOC_COLLATERAL_SIM_FLAGS)" \
+		NUM_CORES=1
+	@mkdir -p "$(dir $(SOC_COLLATERAL_EMU_CONFIG_STAMP))"
+	@printf '%s\n' \
+		'STORAGE=$(STORAGE)' \
+		'WITH_DRAMSIM3=$(WITH_DRAMSIM3)' \
+		'DRAMSIM3_HOME=$(SOC_DRAMSIM3_HOME_KEY)' \
+		'SOC_DIFFTEST_CONFIG=$(SOC_DIFFTEST_CONFIG)' \
+		'EMU_TRACE=$(EMU_TRACE)' \
+		'SOC_COLLATERAL_MACRO_MODE=$(SOC_COLLATERAL_MACRO_MODE)' \
+		'SOC_COLLATERAL_MACRO_ARGS=$(SOC_COLLATERAL_MACRO_ARGS)' \
+		'SOC_COLLATERAL_SRAM_MODEL=$(SOC_COLLATERAL_SRAM_MODEL)' \
+		'SOC_COLLATERAL_SIM_FLAGS=$(SOC_COLLATERAL_SIM_FLAGS)' > "$(SOC_COLLATERAL_EMU_CONFIG_STAMP)"
+
+soc-collateral-emu-config-check: FORCE
+	@set -e; \
+	 expected="$$(printf '%s\n' \
+		'STORAGE=$(STORAGE)' \
+		'WITH_DRAMSIM3=$(WITH_DRAMSIM3)' \
+		'DRAMSIM3_HOME=$(SOC_DRAMSIM3_HOME_KEY)' \
+		'SOC_DIFFTEST_CONFIG=$(SOC_DIFFTEST_CONFIG)' \
+		'EMU_TRACE=$(EMU_TRACE)' \
+		'SOC_COLLATERAL_MACRO_MODE=$(SOC_COLLATERAL_MACRO_MODE)' \
+		'SOC_COLLATERAL_MACRO_ARGS=$(SOC_COLLATERAL_MACRO_ARGS)' \
+		'SOC_COLLATERAL_SRAM_MODEL=$(SOC_COLLATERAL_SRAM_MODEL)' \
+		'SOC_COLLATERAL_SIM_FLAGS=$(SOC_COLLATERAL_SIM_FLAGS)')"; \
+	 actual="$$(cat "$(SOC_COLLATERAL_EMU_CONFIG_STAMP)" 2>/dev/null || true)"; \
+	 if [ ! -x "$(SOC_COLLATERAL_EMU)" ] || [ "$$expected" != "$$actual" ]; then \
+		 echo "Collateral 仿真器配置变化，重新构建 $(SOC_COLLATERAL_EMU)"; \
+		 $(MAKE) STORAGE="$(STORAGE)" \
+			WITH_DRAMSIM3="$(WITH_DRAMSIM3)" \
+			DRAMSIM3_HOME="$(DRAMSIM3_HOME)" \
+			SOC_DIFFTEST_CONFIG="$(SOC_DIFFTEST_CONFIG)" \
+			EMU_TRACE="$(EMU_TRACE)" \
+			SOC_COLLATERAL_MACRO_MODE="$(SOC_COLLATERAL_MACRO_MODE)" \
+			SOC_COLLATERAL_MACRO_ARGS="$(SOC_COLLATERAL_MACRO_ARGS)" \
+			SOC_COLLATERAL_SRAM_MODEL="$(SOC_COLLATERAL_SRAM_MODEL)" \
+			SOC_COLLATERAL_SIM_FLAGS="$(SOC_COLLATERAL_SIM_FLAGS)" soc-collateral-emu; \
+	 fi
+
+soc-collateral-emu-run: soc-collateral-emu
+	@[ -n "$(BINARY)" ] || { echo "请通过 BINARY=/path/to/bin 指定程序"; exit 2; }
+	@[ -x "$(SOC_COLLATERAL_EMU)" ] || { echo "缺少仿真器: $(SOC_COLLATERAL_EMU)"; exit 2; }
+	@[ -f "$(REF_SO)" ] || { echo "缺少参考模型: $(REF_SO)"; exit 2; }
+	"$(SOC_COLLATERAL_EMU)" -i "$(abspath $(BINARY))" --diff "$(REF_SO)" -C "$(DIFFTEST_MAX_CYCLES)" \
+		$(DIFFTEST_EMU_ARGS) -- $(SOC_UART_SIM_ARGS)
+
+# Native VCS Difftest over the same collateral filelist. Use a TSMC SRAM
+# Verilog model by appending it through SOC_COLLATERAL_SRAM_MODEL.
+soc-collateral-vcs-emu: soc-sim-collateral
+	@mkdir -p "$(SOC_COLLATERAL_BUILD_DIR)"
+	@ln -sfn "$(PWD)/build/soc/build/generated-src" "$(SOC_COLLATERAL_BUILD_DIR)/generated-src"
+	@$(VCS_CLEAN_ENV) $(if $(VCS_HOME),VCS_HOME="$(VCS_HOME)",) $(MAKE) -C difftest simv \
+		WITH_CHISELDB=0 \
+		WITH_CONSTANTIN=0 \
+		VCS="$(VCS)" \
+		NOOP_HOME=$(PWD)/build/soc \
+		BUILD_DIR=$(SOC_COLLATERAL_BUILD_DIR) \
+		GEN_CSRC_DIR=$(PWD)/build/soc/build/generated-src \
+		GEN_VSRC_DIR=$(PWD)/build/soc/build/generated-src \
+		SIM_TOP_V=$(SOC_COLLATERAL_DIR)/SimTop.sv \
+		RTL_INCLUDE=$(SOC_COLLATERAL_DIFF_FILELIST) \
+		SIM_VFLAGS="$(SOC_COLLATERAL_SIM_FLAGS)" \
+		NUM_CORES=1
+
+soc-collateral-vcs-run: soc-collateral-vcs-emu
+	@[ -n "$(BINARY)" ] || { echo "请通过 BINARY=/path/to/bin 指定程序"; exit 2; }
+	@[ -x "$(SOC_COLLATERAL_VCS)" ] || { echo "缺少 VCS 仿真器: $(SOC_COLLATERAL_VCS)"; exit 2; }
+	"$(SOC_COLLATERAL_VCS)" +workload="$(abspath $(BINARY))" +diff="$(REF_SO)" \
+		+max-cycles=$(DIFFTEST_MAX_CYCLES) $(SOC_VCS_EXTRA_ARGS)
+
+soc-collateral-clean:
+	@rm -rf -- "$(SOC_COLLATERAL_BUILD_DIR)"
 
 # Export Rocket-Chip generated DTS for the SoC
 soc-dts: bootrom
@@ -523,6 +630,33 @@ soc-riscv-test-%: RISCV_TEST_OUT_DIR := $(SOC_RISCV_TEST_OUT_DIR)
 soc-riscv-test-%: FORCE
 	$(call run_riscv_group,$*,$(call find_riscv_tests,$*))
 
+# Run riscv-tests with the split Chipyard-style collateral simulator.  This
+# uses the same PASS/FAIL accounting as the regular SoC emulator, while the
+# collateral target supplies the generated split RTL and memory wrappers.
+soc-collateral-riscv-test-rv64ui: soc-collateral-emu-config-check
+soc-collateral-riscv-test-rv64ui: EMU := $(SOC_COLLATERAL_EMU)
+soc-collateral-riscv-test-rv64ui: RISCV_TEST_OUT_DIR := $(SOC_COLLATERAL_RISCV_TEST_OUT_DIR)
+soc-collateral-riscv-test-rv64ui:
+	$(call run_riscv_group,rv64ui,$(RV64UI_TESTS))
+
+soc-collateral-riscv-test-rv64um: soc-collateral-emu-config-check
+soc-collateral-riscv-test-rv64um: EMU := $(SOC_COLLATERAL_EMU)
+soc-collateral-riscv-test-rv64um: RISCV_TEST_OUT_DIR := $(SOC_COLLATERAL_RISCV_TEST_OUT_DIR)
+soc-collateral-riscv-test-rv64um:
+	$(call run_riscv_group,rv64um,$(RV64UM_TESTS))
+
+soc-collateral-riscv-test-rv64: soc-collateral-emu-config-check
+soc-collateral-riscv-test-rv64: EMU := $(SOC_COLLATERAL_EMU)
+soc-collateral-riscv-test-rv64: RISCV_TEST_OUT_DIR := $(SOC_COLLATERAL_RISCV_TEST_OUT_DIR)
+soc-collateral-riscv-test-rv64:
+	$(call run_riscv_group,rv64,$(RV64UI_TESTS) $(RV64UM_TESTS))
+
+# Run any collateral subgroup matched by file prefix, e.g. rv64ui-p.
+soc-collateral-riscv-test-%: soc-collateral-emu-config-check FORCE
+	$(call run_riscv_group,$*,$(call find_riscv_tests,$*))
+soc-collateral-riscv-test-%: EMU := $(SOC_COLLATERAL_EMU)
+soc-collateral-riscv-test-%: RISCV_TEST_OUT_DIR := $(SOC_COLLATERAL_RISCV_TEST_OUT_DIR)
+
 # Run any riscv-test subgroup with the native SoC VCS simulator.  The VCS
 # simulator must already exist; build it with `make soc-vcs-emu` first.
 soc-vcs-riscv-test-%: FORCE
@@ -549,6 +683,15 @@ soc-riscv-test-errors:
 		cat "$(SOC_RISCV_TEST_OUT_DIR)/$$group.fail"; \
 	else \
 		echo "没有找到 $(SOC_RISCV_TEST_OUT_DIR)/$$group.fail，请先执行 make soc-riscv-test-$$group"; \
+	fi
+
+# Print the latest failure list for a collateral riscv-test group
+soc-collateral-riscv-test-errors:
+	@group="$(if $(GROUP),$(GROUP),$(RISCV_TEST_ERROR_GROUP))"; \
+	if [ -f "$(SOC_COLLATERAL_RISCV_TEST_OUT_DIR)/$$group.fail" ]; then \
+		cat "$(SOC_COLLATERAL_RISCV_TEST_OUT_DIR)/$$group.fail"; \
+	else \
+		echo "没有找到 $(SOC_COLLATERAL_RISCV_TEST_OUT_DIR)/$$group.fail，请先执行 make soc-collateral-riscv-test-$$group"; \
 	fi
 
 # Print the latest failure list for a SoC VCS riscv-test group
@@ -628,6 +771,13 @@ help:
 	@echo "  make soc-emu WITH_DRAMSIM3=1 DRAMSIM3_HOME=... - 启用 DRAMSim3"
 	@echo "  make soc-emu-run BINARY=<bin>       - 运行 SoC 级 Difftest 仿真"
 	@echo "  make soc-emu-run-debug BINARY=<bin> - 运行 SoC 级 Difftest 仿真并导出波形"
+	@echo "  make soc-collateral-emu STORAGE=reg|sram - 构建 split collateral Difftest 仿真器"
+	@echo "  make soc-collateral-emu-config-check STORAGE=reg|sram - 检查并按配置复用 collateral 仿真器"
+	@echo "  make soc-collateral-riscv-test-rv64 STORAGE=sram - 运行 collateral 版全部 rv64 测试"
+	@echo "  make soc-collateral-riscv-test-rv64ui STORAGE=sram - 运行 collateral 版 rv64ui 测试"
+	@echo "  make soc-collateral-riscv-test-rv64um STORAGE=sram - 运行 collateral 版 rv64um 测试"
+	@echo "  make soc-collateral-riscv-test-rv64ui-p STORAGE=sram - 运行 collateral 版子分组"
+	@echo "  make soc-collateral-riscv-test-errors GROUP=rv64ui-p - 输出 collateral 失败列表"
 	@echo "  make riscv-test-rv64ui - 运行 workload/riscv-tests/isa 下的全部 rv64ui 测试"
 	@echo "  make soc-riscv-test-rv64ui          - 运行 SoC 级 rv64ui 测试"
 	@echo "  make riscv-test-rv64um - 运行 workload/riscv-tests/isa 下的全部 rv64um 测试"
