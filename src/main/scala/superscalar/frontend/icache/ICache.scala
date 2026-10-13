@@ -26,6 +26,19 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   import cacheConfig._
 
   val nMSHR = nMSHRs
+  // Keep the historical register-oriented path available for comparison.
+  // The SRAM configuration uses one physical read/write operation per array.
+  private val singlePortedArrays = ssParams.storageType.isSram
+  val refillDataValid = WireDefault(false.B)
+  val refillDataSet = WireDefault(0.U(indexBits.W))
+  val refillDataBanks = WireDefault(0.U.asTypeOf(
+    Vec(numBanks, Vec(numWays, Vec(rowsPerBank, UInt(wordBits.W))))))
+  val refillTagValid = WireDefault(false.B)
+  val refillTagSet = WireDefault(0.U(indexBits.W))
+  val refillTagWay = WireDefault(0.U(log2Ceil(numWays).W))
+  val refillTagData = WireDefault(0.U.asTypeOf(Vec(numWays, UInt(tagBits.W))))
+  val refillDataWay = WireDefault(0.U(log2Ceil(numWays).W))
+  val refillWrite = refillDataValid || refillTagValid
 
   // Arrays stay simple:
   // - tag/data are the backing SRAMs
@@ -46,16 +59,46 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   pipe.io.redirect := io.redirect
   pipe.io.fencei := io.fencei
   pipe.io.vbArray := vbArray
+  pipe.io.readReady := !singlePortedArrays.B || !refillWrite
   io.tlb.req <> pipe.io.tlb.req
   pipe.io.tlb.resp := io.tlb.resp
 
-  val pipeTagRead = tagArray.read(pipe.io.readReq.setIdx, pipe.io.readReq.valid)
+  val tagReadEnable = pipe.io.readReq.valid && (!singlePortedArrays.B || !refillTagValid)
+  val pipeTagRead = if (singlePortedArrays) {
+    val tagRwAddr = Mux(refillTagValid, refillTagSet, pipe.io.readReq.setIdx)
+    val tagRwData = Mux(refillTagValid, refillTagData,
+      0.U.asTypeOf(Vec(numWays, UInt(tagBits.W))))
+    tagArray.readWrite(
+      tagRwAddr,
+      tagRwData,
+      UIntToOH(refillTagWay)(numWays - 1, 0).asBools,
+      refillTagValid || tagReadEnable,
+      refillTagValid
+    )
+  } else {
+    tagArray.read(pipe.io.readReq.setIdx, pipe.io.readReq.valid)
+  }
   val readBankIdx = ICacheUtils.bankIndex(cacheConfig, pipe.io.readReq.rowIdx)
   val readBankRowIdx = ICacheUtils.bankRowIndex(cacheConfig, pipe.io.readReq.rowIdx)
   val readBankIdxReg = RegEnable(readBankIdx, 0.U(bankIdxBits.W), pipe.io.readReq.valid)
   val readBankRowIdxReg = RegEnable(readBankRowIdx, 0.U(bankRowBits.W), pipe.io.readReq.valid)
   val bankReadData = dataBanks.zipWithIndex.map { case (bankMem, bankIdx) =>
-    bankMem.read(pipe.io.readReq.setIdx, pipe.io.readReq.valid && readBankIdx === bankIdx.U(bankIdxBits.W))
+    val bankReadEnable = pipe.io.readReq.valid && readBankIdx === bankIdx.U(bankIdxBits.W) &&
+      (!singlePortedArrays.B || !refillDataValid)
+    if (singlePortedArrays) {
+      val bankRwAddr = Mux(refillDataValid, refillDataSet, pipe.io.readReq.setIdx)
+      val bankRwData = Mux(refillDataValid, refillDataBanks(bankIdx),
+        0.U.asTypeOf(Vec(numWays, Vec(rowsPerBank, UInt(wordBits.W)))))
+      bankMem.readWrite(
+        bankRwAddr,
+        bankRwData,
+        UIntToOH(refillDataWay)(numWays - 1, 0).asBools,
+        refillDataValid || bankReadEnable,
+        refillDataValid
+      )
+    } else {
+      bankMem.read(pipe.io.readReq.setIdx, pipe.io.readReq.valid && readBankIdx === bankIdx.U(bankIdxBits.W))
+    }
   }
   val selectedBankData = Mux1H(
     (0 until numBanks).map(bankIdx => readBankIdxReg === bankIdx.U(bankIdxBits.W)),
@@ -82,23 +125,38 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   pipe.io.missResp := miss.io.fetchResp
   io.mem <> miss.io.mem
 
-  when(miss.io.dataWrite.valid) {
-    for (bankIdx <- 0 until numBanks) {
-      val bankWords = VecInit((0 until rowsPerBank).map(bankRow => miss.io.dataWrite.data(bankIdx * rowsPerBank + bankRow)))
-      dataBanks(bankIdx).write(
-        miss.io.dataWrite.setIdx,
-        VecInit(Seq.fill(numWays)(bankWords)),
-        UIntToOH(miss.io.dataWrite.way)(numWays - 1, 0).asBools
-      )
-    }
+  refillDataValid := miss.io.dataWrite.valid
+  refillDataSet := miss.io.dataWrite.setIdx
+  refillTagValid := miss.io.tagWrite.valid
+  refillTagSet := miss.io.tagWrite.setIdx
+  refillTagWay := miss.io.tagWrite.way
+  refillTagData := VecInit(Seq.fill(numWays)(miss.io.tagWrite.tag))
+  refillDataWay := miss.io.dataWrite.way
+  for (bankIdx <- 0 until numBanks) {
+    val bankWords = VecInit((0 until rowsPerBank).map { bankRow =>
+      miss.io.dataWrite.data(bankIdx * rowsPerBank + bankRow)
+    })
+    refillDataBanks(bankIdx) := VecInit(Seq.fill(numWays)(bankWords))
   }
 
-  when(miss.io.tagWrite.valid) {
-    tagArray.write(
-      miss.io.tagWrite.setIdx,
-      VecInit(Seq.fill(numWays)(miss.io.tagWrite.tag)),
-      Seq.tabulate(numWays)(w => miss.io.tagWrite.way === w.U)
-    )
+  if (!singlePortedArrays) {
+    when(miss.io.dataWrite.valid) {
+      for (bankIdx <- 0 until numBanks) {
+        dataBanks(bankIdx).write(
+          miss.io.dataWrite.setIdx,
+          refillDataBanks(bankIdx),
+          UIntToOH(miss.io.dataWrite.way)(numWays - 1, 0).asBools
+        )
+      }
+    }
+
+    when(miss.io.tagWrite.valid) {
+      tagArray.write(
+        miss.io.tagWrite.setIdx,
+        refillTagData,
+        Seq.tabulate(numWays)(w => miss.io.tagWrite.way === w.U)
+      )
+    }
   }
 
   // On miss allocation we clear the chosen way's valid bit first.

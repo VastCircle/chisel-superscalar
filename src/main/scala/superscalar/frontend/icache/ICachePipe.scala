@@ -59,6 +59,10 @@ class ICachePipeIO(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters
   val missResp = Input(Valid(new ICacheMissResp(cacheConfig)))
 
   val readReq = Output(new ICachePipeReadReq(cacheConfig))
+  // The backing tag/data arrays may be strict single-port SRAMs.  A false
+  // value prevents a new S0 request from firing and keeps the Decoupled
+  // request stable until the refill write has completed.
+  val readReady = Input(Bool())
   val tagReadData = Input(Vec(cacheConfig.numWays, UInt(cacheConfig.tagBits.W)))
   val dataReadData = Input(Vec(cacheConfig.numWays, UInt(cacheConfig.wordBits.W)))
 
@@ -92,8 +96,8 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   val s0_valid = io.req.valid
   val s0_req = io.req.bits
   s1_ready := !s1_valid || s1_fire
-  val s0_can_go = s1_ready && io.tlb.req.ready && !s0_flush
-  val s0_tlb_req_valid = io.req.valid && s1_ready && !s0_flush
+  val s0_can_go = s1_ready && io.tlb.req.ready && !s0_flush && io.readReady
+  val s0_tlb_req_valid = io.req.valid && s1_ready && !s0_flush && io.readReady
 
 
   io.req.ready := s0_can_go
