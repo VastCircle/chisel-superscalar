@@ -80,6 +80,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   // It has one write port and the same one-cycle read contract as tagArray,
   // so it can use a small SRAM row (one set contains all ways) when selected.
   val useSramMeta = ssParams.storageType.isSram
+  val singlePortedDataArray = ssParams.storageType.isSram
   val metaArrayReg = if (useSramMeta) None
     else Some(RegInit(VecInit.fill(nSets)(VecInit.fill(nWays)(0.U(2.W)))))
   val metaArraySram = if (useSramMeta) Some(
@@ -116,24 +117,141 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   val loadPipes = Seq.fill(nLoadPipes)(Module(new LoadPipe(params)))
   val mainPipe = Module(new MainPipe(params))
 
-  def readMetaSram(addr: UInt, enable: Bool): Vec[UInt] = {
-    val rawData = metaArraySram.get.read(addr, enable && !metaResetting)
-    VecInit(rawData.map { data =>
-      Mux(metaResetting || metaResettingPrev.get, 0.U(2.W), data)
-    })
+  val metaReadArbiter = if (useSramMeta) {
+    Some(Module(new RRArbiter(UInt(indexBits.W), nLoadPipes + 1)))
+  } else None
+  if (useSramMeta) {
+    val arbiter = metaReadArbiter.get
+    for (i <- 0 until nLoadPipes) {
+      arbiter.io.in(i).valid := loadPipes(i).io.metaArray_read.want
+      arbiter.io.in(i).bits := loadPipes(i).io.metaArray_read.req.bits
+      loadPipes(i).io.metaArray_read.ready := arbiter.io.in(i).ready
+      loadPipes(i).io.tagArray_read.ready := arbiter.io.in(i).ready
+    }
+    arbiter.io.in(nLoadPipes).valid := mainPipe.io.metaArray_read.want
+    arbiter.io.in(nLoadPipes).bits := mainPipe.io.metaArray_read.req.bits
+    mainPipe.io.metaArray_read.ready := arbiter.io.in(nLoadPipes).ready
+    mainPipe.io.tagArray_read.ready := arbiter.io.in(nLoadPipes).ready
+    // Tag and meta lookups use the same S0 request and owner. In SRAM mode,
+    // a tag refill takes the tag port and stalls both pipelines' next lookup.
+    arbiter.io.out.ready := !metaResetting &&
+      !mainPipe.io.metaArray_write.valid && !mainPipe.io.tagArray_write.valid
+  } else {
+    loadPipes.foreach(_.io.metaArray_read.ready := true.B)
+    loadPipes.foreach(_.io.tagArray_read.ready := true.B)
+    mainPipe.io.metaArray_read.ready := true.B
+    mainPipe.io.tagArray_read.ready := true.B
   }
-  
+
+  if (useSramMeta) {
+    val arbiter = metaReadArbiter.get
+    val tagWrite = mainPipe.io.tagArray_write
+    val tagReadData = tagArray.readWrite(
+      Mux(tagWrite.valid, tagWrite.set, arbiter.io.out.bits),
+      VecInit.fill(nWays)(tagWrite.tag),
+      UIntToOH(tagWrite.way, nWays).asBools,
+      tagWrite.valid || arbiter.io.out.fire,
+      tagWrite.valid
+    )
+    val tagReadOwner = RegInit(0.U(log2Ceil(nLoadPipes + 1).W))
+    when (arbiter.io.out.fire) {
+      tagReadOwner := PriorityEncoder(VecInit(arbiter.io.in.map(_.fire)))
+    }
+    for (i <- 0 until nLoadPipes) {
+      loadPipes(i).io.tagArray_read.resp := Mux(
+        tagReadOwner === i.U,
+        tagReadData,
+        0.U.asTypeOf(tagReadData)
+      )
+    }
+    mainPipe.io.tagArray_read.resp := Mux(
+      tagReadOwner === nLoadPipes.U,
+      tagReadData,
+      0.U.asTypeOf(tagReadData)
+    )
+  } else {
+    for (i <- 0 until nLoadPipes) {
+      loadPipes(i).io.tagArray_read.resp := tagArray.read(
+        loadPipes(i).io.tagArray_read.req.bits,
+        loadPipes(i).io.tagArray_read.req.valid
+      )
+    }
+    mainPipe.io.tagArray_read.resp := tagArray.read(
+      mainPipe.io.tagArray_read.req.bits,
+      mainPipe.io.tagArray_read.req.valid
+    )
+    when (mainPipe.io.tagArray_write.valid) {
+      tagArray.write(
+        mainPipe.io.tagArray_write.set,
+        VecInit.fill(nWays)(mainPipe.io.tagArray_write.tag),
+        UIntToOH(mainPipe.io.tagArray_write.way, nWays).asBools
+      )
+    }
+  }
+
+  // In SRAM mode every data bank has one physical read/write port. MainPipe
+  // reads all banks for a line, while a LoadPipe hit reads one bank. Arbitrate
+  // those requests as one transaction so the pipeline that loses the grant
+  // remains in S1. Each pipeline consumes the one-cycle SRAM result using
+  // the bank/way selectors it latched when its own request fired.
+  val dataReadReqWidth = indexBits + log2Ceil(nBanks) + log2Ceil(nWays)
+  val dataReadArbiter = if (singlePortedDataArray) {
+    Some(Module(new RRArbiter(UInt((dataReadReqWidth + 1).W), nLoadPipes + 1)))
+  } else None
+  val sharedDataArrayReadData = Wire(Vec(nBanks, Vec(nWays, UInt(wordBits.W))))
+  sharedDataArrayReadData := 0.U.asTypeOf(sharedDataArrayReadData)
+
+  if (singlePortedDataArray) {
+    val arbiter = dataReadArbiter.get
+    val bankBits = log2Ceil(nBanks)
+    val wayBits = log2Ceil(nWays)
+    val mainReqWidth = indexBits + wayBits
+
+    for (i <- 0 until nLoadPipes) {
+      val req = loadPipes(i).io.dataArray_read.req.bits
+      arbiter.io.in(i).valid := loadPipes(i).io.dataArray_read.want
+      arbiter.io.in(i).bits := Cat(false.B, req)
+      loadPipes(i).io.dataArray_read.ready := arbiter.io.in(i).ready
+    }
+
+    val mainReq = mainPipe.io.dataArray_read.req.bits
+    arbiter.io.in(nLoadPipes).valid := mainPipe.io.dataArray_read.want
+    arbiter.io.in(nLoadPipes).bits := Cat(true.B, 0.U(bankBits.W), mainReq)
+    mainPipe.io.dataArray_read.ready := arbiter.io.in(nLoadPipes).ready
+    arbiter.io.out.ready := !mainPipe.io.dataArray_write.valid
+
+    val outIsMain = arbiter.io.out.bits(dataReadReqWidth)
+    val outLoadReq = arbiter.io.out.bits(dataReadReqWidth - 1, 0)
+    val outMainReq = arbiter.io.out.bits(mainReqWidth - 1, 0)
+    val outSet = Mux(
+      outIsMain,
+      outMainReq(mainReqWidth - 1, wayBits),
+      outLoadReq(bankBits + indexBits - 1, bankBits)
+    )
+    val outBank = outLoadReq(bankBits - 1, 0)
+
+    for (b <- 0 until nBanks) {
+      val bankData = mainPipe.io.dataArray_write.data((b + 1) * wordBits - 1, b * wordBits)
+      val bankReadEnable = arbiter.io.out.fire &&
+        (outIsMain || outBank === b.U)
+      sharedDataArrayReadData(b) := dataArrayBanks(b).readWrite(
+        Mux(mainPipe.io.dataArray_write.valid, mainPipe.io.dataArray_write.set, outSet),
+        VecInit.fill(nWays)(bankData),
+        UIntToOH(mainPipe.io.dataArray_write.way, nWays).asBools,
+        mainPipe.io.dataArray_write.valid || bankReadEnable,
+        mainPipe.io.dataArray_write.valid
+      )
+    }
+  } else {
+    loadPipes.foreach(_.io.dataArray_read.ready := true.B)
+    mainPipe.io.dataArray_read.ready := true.B
+  }
+
   // 连接 LoadPipe
   // 读取 meta ， data
   for (i <- 0 until nLoadPipes) {
     // 请求接口
     loadPipes(i).io.req <> io.load(i)
-    
-    // Tag 数组读接口
-    loadPipes(i).io.tagArray_read.resp := tagArray.read(
-      loadPipes(i).io.tagArray_read.req.bits,
-      loadPipes(i).io.tagArray_read.req.valid
-    )
     
     // Data 数组读接口：LoadPipe 只需要单个 bank，根据地址中的 bank 选择
     val lp_bank_idx = loadPipes(i).io.dataArray_read.req.bits(log2Ceil(nBanks)-1, 0)
@@ -163,12 +281,14 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
 
 
     for (b <- 0 until nBanks) {
-
-
-      lp_bank_rdata_all(b) := dataArrayBanks(b).read(
-        lp_set_idx,
-        loadPipes(i).io.dataArray_read.req.valid && (lp_bank_idx === b.U)
-      )(lp_hit_way_idx_reg)
+      lp_bank_rdata_all(b) := (if (singlePortedDataArray) {
+          sharedDataArrayReadData(b)(lp_hit_way_idx_reg)
+        } else {
+          dataArrayBanks(b).read(
+            lp_set_idx,
+            loadPipes(i).io.dataArray_read.req.valid && (lp_bank_idx === b.U)
+          )(lp_hit_way_idx_reg)
+        })
     }
 
     val lp_bank_idx_reg = RegEnable(lp_bank_idx,loadPipes(i).io.dataArray_read.req.valid)
@@ -178,12 +298,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     loadPipes(i).io.dataArray_read.resp := Mux1H(UIntToOH(lp_bank_idx_reg),lp_bank_rdata_all)
 
     // Meta 读：两种实现都保持 S0 请求、S1 返回，和 tagArray 对齐。
-    if (useSramMeta) {
-      loadPipes(i).io.metaArray_read.resp := readMetaSram(
-        loadPipes(i).io.metaArray_read.req.bits,
-        loadPipes(i).io.metaArray_read.req.valid
-      )
-    } else {
+    if (!useSramMeta) {
       val lp_meta_read_set = Reg(UInt(indexBits.W))
       when (loadPipes(i).io.metaArray_read.req.valid) {
         lp_meta_read_set := loadPipes(i).io.metaArray_read.req.bits
@@ -311,21 +426,6 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   probeQueue.io.flush := coherenceFlush
   
   // ========== 连接 MainPipe 到缓存数组 ==========
-  // Tag 数组读接口
-  mainPipe.io.tagArray_read.resp := tagArray.read(
-    mainPipe.io.tagArray_read.req.bits,
-    mainPipe.io.tagArray_read.req.valid
-  )
-  
-  // Tag 数组写接口
-  val way_mask = UIntToOH(mainPipe.io.tagArray_write.way)
-  when (mainPipe.io.tagArray_write.valid) {
-    tagArray.write(
-      mainPipe.io.tagArray_write.set,
-      VecInit.fill(nWays)(mainPipe.io.tagArray_write.tag),
-      way_mask.asBools
-    )
-  }
   
   // Data 数组读接口
   // MainPipe 需要一整行（所有 bank）、单一路的数据：
@@ -339,23 +439,29 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   val mainpipe_bypass_valid = lastWriteValid && (bypassSet === mp_set_idx_reg) && (bypassWay === mp_way_idx_reg)
 
   for (b <- 0 until nBanks) {
-    val lineDataPerWay = dataArrayBanks(b).read(
-      mp_set_idx,
-      mainPipe.io.dataArray_read.req.valid
-    ) // Vec(nWays, UInt)
+    val lineDataPerWay = if (singlePortedDataArray) {
+      sharedDataArrayReadData(b)
+    } else {
+      dataArrayBanks(b).read(
+        mp_set_idx,
+        mainPipe.io.dataArray_read.req.valid
+      ) // Vec(nWays, UInt)
+    }
     mp_bank_rdata_all(b) := lineDataPerWay(mp_way_idx_reg)
   }
   
   // mainPipe.io.dataArray_read.resp :=Mux(mainpipe_bypass_valid, bypassDataArray.asTypeOf(mainPipe.io.dataArray_read.resp), mp_bank_rdata_all.asTypeOf(mainPipe.io.dataArray_read.resp))
   mainPipe.io.dataArray_read.resp := mp_bank_rdata_all.asTypeOf(mainPipe.io.dataArray_read.resp)
   
-  when (mainPipe.io.dataArray_write.valid) {
-    val write_set  = mainPipe.io.dataArray_write.set
-    for (b <- 0 until nBanks) {
-      val bank_data = mainPipe.io.dataArray_write.data((b+1)*wordBits-1, b*wordBits)
-      val way_mask = UIntToOH(mainPipe.io.dataArray_write.way)
-      val way_data = VecInit(Seq.fill(nWays)(bank_data))
-      dataArrayBanks(b).write(write_set, way_data, way_mask.asBools)
+  if (!singlePortedDataArray) {
+    when (mainPipe.io.dataArray_write.valid) {
+      val write_set  = mainPipe.io.dataArray_write.set
+      for (b <- 0 until nBanks) {
+        val bank_data = mainPipe.io.dataArray_write.data((b+1)*wordBits-1, b*wordBits)
+        val way_mask = UIntToOH(mainPipe.io.dataArray_write.way)
+        val way_data = VecInit(Seq.fill(nWays)(bank_data))
+        dataArrayBanks(b).write(write_set, way_data, way_mask.asBools)
+      }
     }
   }
 
@@ -367,12 +473,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   lastWriteValid := RegNext(mainPipe.io.dataArray_write.valid, init = false.B)
 
   
-  if (useSramMeta) {
-    mainPipe.io.metaArray_read.resp := readMetaSram(
-      mainPipe.io.metaArray_read.req.bits,
-      mainPipe.io.metaArray_read.req.valid
-    )
-  } else {
+  if (!useSramMeta) {
     val mp_meta_read_set = Reg(UInt(indexBits.W))
     when (mainPipe.io.metaArray_read.req.valid) {
       mp_meta_read_set := mainPipe.io.metaArray_read.req.bits
@@ -393,13 +494,36 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
       metaWriteData := VecInit(Seq.fill(nWays)(0.U(2.W)))
       metaWriteMask := VecInit(Seq.fill(nWays)(true.B))
     }
-    when (metaResetting || mainPipe.io.metaArray_write.valid) {
-      metaArraySram.get.write(
+    val metaWriteValid = metaResetting || mainPipe.io.metaArray_write.valid
+    val metaReadValid = metaReadArbiter.get.io.out.fire
+    val metaReadWriteData = metaArraySram.get.readWrite(
+      Mux(metaResetting || mainPipe.io.metaArray_write.valid,
         metaWriteSet,
-        metaWriteData,
-        metaWriteMask
+        metaReadArbiter.get.io.out.bits),
+      metaWriteData,
+      metaWriteMask,
+      metaWriteValid || metaReadValid,
+      metaWriteValid
+    )
+    val safeMetaReadData = VecInit(metaReadWriteData.map { data =>
+      Mux(metaResetting || metaResettingPrev.get, 0.U(2.W), data)
+    })
+    val metaReadOwner = RegInit(0.U(log2Ceil(nLoadPipes + 1).W))
+    when (metaReadArbiter.get.io.out.fire) {
+      metaReadOwner := PriorityEncoder(VecInit(metaReadArbiter.get.io.in.map(_.fire)))
+    }
+    for (i <- 0 until nLoadPipes) {
+      loadPipes(i).io.metaArray_read.resp := Mux(
+        metaReadOwner === i.U,
+        safeMetaReadData,
+        0.U.asTypeOf(safeMetaReadData)
       )
     }
+    mainPipe.io.metaArray_read.resp := Mux(
+      metaReadOwner === nLoadPipes.U,
+      safeMetaReadData,
+      0.U.asTypeOf(safeMetaReadData)
+    )
   } else {
     when (mainPipe.io.metaArray_write.valid) {
       metaArrayReg.get(mainPipe.io.metaArray_write.set)(mainPipe.io.metaArray_write.way) :=

@@ -300,6 +300,8 @@ class DCacheLoadIO(params:NonBlockingDCacheParams)(implicit p: Parameters) exten
 
   val fromDcache = new Bundle {
     val s0_ready = Input(Bool())
+    // Hold the matching LoadUnit S1 request while the data port is busy.
+    val s1_ready = Input(Bool())
     val s2_hit = Input(Bool())
     val s2_data = Input(UInt(ssParams.xlen.W))
     val s2_miss = Input(Bool())

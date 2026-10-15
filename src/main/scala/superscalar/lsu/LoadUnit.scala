@@ -117,8 +117,15 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s0_misalign_exception = s0_misaligned
   
   // s0_ready取决于s1是否能接收（s1_ready）且没有flush
-  s0_ready := s1_ready 
-  s0_fire := s0_valid && s1_ready && !s0_flush
+  // A cacheable request may be held at the LSU input while the DCache's
+  // single metadata SRAM port is occupied. Do not consume it until both
+  // this pipeline and the DCache accept it.
+  val dcache_s0_valid = s0_valid && s1_ready && !s0_misalign_exception && !s0_flush
+  io.dcache.toDcache.s0_valid := dcache_s0_valid
+  io.dcache.toDcache.s0_vaddr := s0_req.vaddr
+
+  s0_ready := s1_ready && (s0_misalign_exception || io.dcache.fromDcache.s0_ready)
+  s0_fire := s0_valid && s0_ready && !s0_flush
   
   // 握手逻辑
   io.memReq.ready := !io.replay.valid && s0_ready 
@@ -132,16 +139,13 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.tlb.req.bits.is_paddr := s0_req.paddr_valid
   
   // DCache tag 访问
-  io.dcache.toDcache.s0_valid := s0_fire && !s0_misalign_exception
-  io.dcache.toDcache.s0_vaddr := s0_req.vaddr
-  
   // ========== Stage 0 -> Stage 1 流水线寄存器 ==========
   
   // s1_valid的更新逻辑
   s1_valid := generatePipeControl(s0_fire,s1_fire,s1_flush)
   
-  // s1_ready取决于s2是否能接收或s1当前为空
-  s1_ready := !s1_valid || s2_ready || s1_flush
+  // Keep both S1 stages aligned when the single-port data SRAM denies a read.
+  s1_ready := !s1_valid || (s2_ready && io.dcache.fromDcache.s1_ready) || s1_flush
   
   val s1_req = RegEnable(s0_req, s0_fire)
   val s1_misalign_exception = RegEnable(s0_misalign_exception, s0_fire)
@@ -175,7 +179,8 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
     freechips.rocketchip.rocket.Causes.misaligned_load.U(ssParams.xlen.W),
     s1_exc_cause
   )
-  s1_fire := s1_valid && s2_ready && !s1_flush
+
+  s1_fire := s1_valid && s2_ready && !s1_flush && io.dcache.fromDcache.s1_ready
   
   // DCache data 访问
   io.dcache.toDcache.s1_paddr := s1_paddr
@@ -334,7 +339,9 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s3_cached_ready = io.lq.update.ready
   val s3_uncache_ready = io.uncache.ready
   s3_ready := !s3_valid || s3_flush || Mux(s3_uncache, s3_uncache_ready, s3_cached_ready)
-  s3_fire := s3_valid && Mux(s3_uncache, s3_uncache_ready, s3_cached_ready) && !s3_flush
+
+
+
   
   val s3_req = RegEnable(s2_req, s2_fire )
   val s3_tlb_miss = RegEnable(s2_tlb_miss, false.B, s2_fire)
@@ -347,6 +354,15 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s3_mshr_id = RegEnable(s2_mshr_id,0.U,s2_fire)
   val s3_replay_case = RegEnable(s2_replay_case,0.U.asTypeOf(s2_replay_case),s2_fire)
   val s3_stq_ptr = RegEnable(s2_stq_ptr,0.U.asTypeOf(s2_stq_ptr),s2_fire)
+
+  val s3_wb_needed = !s3_uncache && !s3_need_replay
+  val s3_sink_ready =
+    Mux(s3_uncache, io.uncache.ready, io.lq.update.ready)
+
+  s3_fire := s3_valid &&
+             !s3_flush &&
+             s3_sink_ready &&
+             (!s3_wb_needed || io.writeBack.ready)
 
   s3_flush := s3_req.uop.rob_ptr.needFlush(io.redirect)
   

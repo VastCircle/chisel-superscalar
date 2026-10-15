@@ -5,6 +5,7 @@ import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.lsu._
+import utility.DataHoldBypass
 
 /**
  * LoadPipe - Load 访存流水线
@@ -23,6 +24,8 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
     
     // Tag 数组读接口
     val tagArray_read = new Bundle {
+      val want = Output(Bool())
+      val ready = Input(Bool())
       val req = Output(new Bundle {
         val valid = Bool()
         val bits = UInt(params.indexBits.W)
@@ -32,6 +35,8 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
     
     // Data 数组读接口
     val dataArray_read = new Bundle {
+      val want = Output(Bool())
+      val ready = Input(Bool())
       val req = Output(new Bundle {
         val valid = Bool()
         val bits = UInt((params.indexBits + log2Ceil(params.nBanks) + log2Ceil(params.nWays)).W)
@@ -43,6 +48,10 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
     
     // Meta 数组读：S0 req.valid + req.bits(set)，S1 用 resp（与 tag 一拍对齐）
     val metaArray_read = new Bundle {
+      // `want` is the pre-arbitration request. `req.valid` is asserted only
+      // after the top-level DCache grants the single SRAM read port.
+      val want = Output(Bool())
+      val ready = Input(Bool())
       val req = Output(new Bundle {
         val valid = Bool()
         val bits = UInt(params.indexBits.W)
@@ -110,13 +119,16 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   
   // ========== Stage 0: Tag Access ==========
   s0_valid := io.req.toDcache.s0_valid
-  s0_fire := s0_valid && s1_ready  
-  s0_ready := s1_ready 
+  s0_fire := s0_valid && s1_ready && io.metaArray_read.ready && io.tagArray_read.ready
+  s0_ready := s1_ready && io.metaArray_read.ready && io.tagArray_read.ready
   io.req.fromDcache.s0_ready := s0_ready
 
   
   val s0_vaddr = io.req.toDcache.s0_vaddr
   val s0_idx = s0_vaddr(untagBits-1, offsetBits)
+
+  io.metaArray_read.want := s0_valid && s1_ready
+  io.tagArray_read.want := s0_valid && s1_ready
   
   // 读取 tag 数组
   io.tagArray_read.req.valid := s0_fire
@@ -135,12 +147,14 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
     s1_valid := false.B
   }
   
-  s1_fire := s1_valid && s2_ready && !io.req.toDcache.s1_kill
-  s1_ready := s1_fire || !s1_valid || io.req.toDcache.s1_kill
-  
   val s1_vaddr = RegEnable(s0_vaddr, 0.U.asTypeOf(s0_vaddr), s0_fire)
   val s1_paddr = io.req.toDcache.s1_paddr
   val s1_kill = io.req.toDcache.s1_kill
+
+  // The meta SRAM is shared with MainPipe. Its response mux can change
+  // while this pipe's S1 stage is stalled, so retain the response belonging
+  // to the accepted S0 request just as we do for the tag array.
+  val s1_meta_rdata = DataHoldBypass(io.metaArray_read.resp, RegNext(s0_fire))
   
   val s1_idx = getIdx(s1_vaddr)
   val s1_tag = s1_paddr(PAddrBits-1, untagBits)
@@ -151,16 +165,23 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   dontTouch(s1_bank_idx)
   
   // Tag 比较
-  val s1_tag_rdata = io.tagArray_read.resp
+  val s1_tag_rdata = DataHoldBypass(io.tagArray_read.resp, RegNext(s0_fire))
   val s1_tag_hit = Wire(Vec(nWays, Bool()))
 
   // 行有效由 meta 表示：2'b00 为 invalid；resp 对应 S0 对 s0_idx 的读，与 tag_rdata 同拍
   for (i <- 0 until nWays) {
-    s1_tag_hit(i) := (io.metaArray_read.resp(i) =/= 0.U(2.W)) && s1_tag_rdata(i) === s1_tag && !s1_kill
+    s1_tag_hit(i) := (s1_meta_rdata(i) =/= 0.U(2.W)) && s1_tag_rdata(i) === s1_tag && !s1_kill
   }
   
   val s1_hit = s1_tag_hit.reduce(_||_)
   val s1_hit_way = OHToUInt(s1_tag_hit)
+
+  io.dataArray_read.want := s1_valid && s2_ready && s1_hit && !s1_kill
+  val s1_can_advance = s2_ready && !s1_kill &&
+    (!s1_hit || io.dataArray_read.ready)
+  s1_fire := s1_valid && s1_can_advance
+  s1_ready := !s1_valid || s1_can_advance || s1_kill
+  io.req.fromDcache.s1_ready := s1_ready
   
   // 读取 data 数组
   val s1_data_idx = Cat(s1_hit_way,s1_idx, s1_bank_idx)
@@ -189,8 +210,7 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   // 输出 s2_paddr 用于 MSHR 前递查询
   io.mshr_forward.req_paddr := s2_paddr
   
-  // Data 数组响应
-  val s2_data_rdata = io.dataArray_read.resp
+  val s2_data_rdata = DataHoldBypass(io.dataArray_read.resp, RegNext(io.dataArray_read.req.valid, false.B))
   val s2_cache_data = s2_data_rdata
   
   // MSHR 前递：如果 cache miss 但 MSHR 有数据，则使用 MSHR 数据

@@ -79,6 +79,8 @@ class MainPipeIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extend
     
     // Tag 数组读写接口
     val tagArray_read = new Bundle {
+      val want = Output(Bool())
+      val ready = Input(Bool())
       val req = Output(new Bundle {
         val valid = Bool()
         val bits = UInt(params.indexBits.W)
@@ -97,6 +99,8 @@ class MainPipeIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extend
     // 对于 MainPipe，我们希望一次性读出一个 set 下所有 bank、指定 way 的数据，
     // 因此 read.req 需要提供 set 索引和 way 索引，resp 返回所有 bank 上该 way 的数据。
     val dataArray_read = new Bundle {
+      val want = Output(Bool())
+      val ready = Input(Bool())
       val req = Output(new Bundle {
         val valid = Bool()
         // {set, way}
@@ -116,6 +120,10 @@ class MainPipeIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extend
     
     // Meta 数组读：S0 发 req（与 tag 同拍），S1 用 resp（顶层锁存 set 后组合读 metaArray，一拍对齐 tag SyncReadMem）
     val metaArray_read = new Bundle {
+      // `want` is visible before arbitration; `req.valid` denotes an
+      // accepted read after the single-port grant is applied.
+      val want = Output(Bool())
+      val ready = Input(Bool())
       val req = Output(new Bundle {
         val valid = Bool()
         val bits = UInt(params.indexBits.W)
@@ -270,8 +278,10 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s0_s3_conflict = s3_valid && (s0_idx === s3_idx)
   val s0_set_conflict = s0_s1_conflict || s0_s2_conflict || s0_s3_conflict
   
-  s0_ready := s1_ready && !s0_set_conflict
-  s0_fire := s0_valid && s1_ready && !s0_set_conflict
+  s0_ready := s1_ready && !s0_set_conflict &&
+    io.metaArray_read.ready && io.tagArray_read.ready
+  s0_fire := s0_valid && s1_ready && !s0_set_conflict &&
+    io.metaArray_read.ready && io.tagArray_read.ready
   
   // 握手信号
   io.probe_req.ready := s0_ready && (s0_req_type === REQ_PROBE)
@@ -282,8 +292,10 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   // 读取 tag 数组
   io.tagArray_read.req.valid := s0_fire
   io.tagArray_read.req.bits := s0_idx
+  io.tagArray_read.want := s0_valid && s1_ready && !s0_set_conflict
 
   // S0 发起 meta 读（set = s0_idx），S1 见 resp
+  io.metaArray_read.want := s0_valid && s1_ready && !s0_set_conflict
   io.metaArray_read.req.valid := s0_fire
   io.metaArray_read.req.bits := s0_idx
   
@@ -294,8 +306,9 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
     s1_valid := false.B
   }
   
-  s1_fire := s1_valid && s2_ready 
-  s1_ready := s2_ready || !s1_valid
+  io.dataArray_read.want := s1_valid && s2_ready
+  s1_fire := s1_valid && s2_ready && io.dataArray_read.ready
+  s1_ready := !s1_valid || (s2_ready && io.dataArray_read.ready)
   
   val s1_req_type = RegEnable(s0_req_type, 0.U, s0_fire)
   val s1_vaddr = RegEnable(s0_req_vaddr, 0.U(ssParams.vaddrBitsExtended.W), s0_fire)
@@ -340,7 +353,9 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s1_plru_way = io.plru_victim.way
 
   // Miss 时优先使用 meta==0 的空路，否则按 PLRU 替换
-  val s1_invalid_mask = VecInit((0 until nWays).map(i => io.metaArray_read.resp(i) === 0.U(2.W)))
+  // Use the response captured for this S1 transaction. The shared SRAM
+  // response mux may already be serving another requester by this cycle.
+  val s1_invalid_mask = VecInit((0 until nWays).map(i => s1_meta_resp(i) === 0.U(2.W)))
   val s1_has_invalid_way = s1_invalid_mask.asUInt.orR
   val s1_first_invalid_way = PriorityEncoder(s1_invalid_mask.asUInt)
   val s1_victim_way = Mux(!s1_hit && s1_has_invalid_way, s1_first_invalid_way, s1_plru_way)
