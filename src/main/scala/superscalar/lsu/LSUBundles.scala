@@ -294,6 +294,10 @@ class DCacheLoadIO(params:NonBlockingDCacheParams)(implicit p: Parameters) exten
     val s0_vaddr = Output(UInt(ssParams.vaddrBitsExtended.W))
     val s1_paddr = Output(UInt(PAddrBits.W))
     val s1_kill = Output(Bool())
+    // The requester may need to hold S1 while a coupled resource (for
+    // example SBuffer store-forwarding SRAM) is unavailable.  DCache must
+    // not advance its own S1 state until this permission is asserted.
+    val s1_allow = Output(Bool())
     val s2_kill = Output(Bool())
 
   }

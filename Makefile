@@ -4,7 +4,7 @@ SBT = sbt
 CHISEL_FLAGS = 
 NOOP_HOME ?= $(CURDIR)
 STORAGE ?= reg
-VCS_HOME ?=
+VCS_HOME ?= $(shell vcs_path=$$(command -v vcs 2>/dev/null || true); if [ -n "$$vcs_path" ]; then dirname "$$(dirname "$$(readlink -f "$$vcs_path")")"; fi)
 VCS ?= $(if $(VCS_HOME),$(VCS_HOME)/bin/vcs,vcs)
 # Do not let CPATH-style host include paths mix the Chipyard conda sysroot
 # with the host glibc headers during VCS's generated C++ build.
@@ -12,7 +12,11 @@ VCS_CLEAN_ENV = env -u CPATH -u C_INCLUDE_PATH -u CPLUS_INCLUDE_PATH -u OBJC_INC
 EMU ?= $(CURDIR)/build/verilator-compile/emu
 SOC_EMU ?= $(CURDIR)/build/soc/build/verilator-compile/emu
 SOC_VCS ?= $(CURDIR)/build/soc/build/simv
-REF_SO ?= $(CURDIR)/riscv64-nemu-interpreter-so
+# Prefer the shared NEMU build.  The regular xs-env/NEMU build may be a
+# PIE-style executable with a .so suffix, which dlopen rejects even though
+# the file exists.  Keep the repository-local link as a fallback for setups
+# that do not provide the shared build.
+REF_SO ?= $(or $(wildcard $(abspath $(CURDIR)/../xs-env/NEMU/build-shared/riscv64-nemu-interpreter-so)),$(CURDIR)/riscv64-nemu-interpreter-so)
 BOOTROM_DIR ?= $(CURDIR)/bootrom
 BOOTROM_IMG ?= $(BOOTROM_DIR)/bootrom.img
 SOC_COLLATERAL_DIR ?= $(CURDIR)/build/soc/collateral
@@ -34,6 +38,7 @@ SOC_COLLATERAL_SIM_DEFINES ?= +define+UNIT_DELAY +define+no_warning
 # SIM_VFLAGS assignment replaces that value, including +define+DIFFTEST.
 # Include the define and filelist so DPI callbacks and all split RTL are enabled.
 SOC_COLLATERAL_SIM_FLAGS ?= +define+DIFFTEST $(SOC_COLLATERAL_SIM_DEFINES) -Wno-fatal -F $(SOC_COLLATERAL_DIFF_FILELIST)
+SOC_COLLATERAL_VCS_SIM_FLAGS ?= +define+DIFFTEST $(SOC_COLLATERAL_SIM_DEFINES) -F $(SOC_COLLATERAL_DIFF_FILELIST)
 TAPEOUT_CLASSPATH ?= $(CURDIR)/generators/chipyard/.classpath_cache/tapeout.jar
 SOC_COLLATERAL_VERILATOR ?= verilator
 SOC_COLLATERAL_LINT_ARGS ?= -Wno-fatal
@@ -56,6 +61,7 @@ RISCV_TEST_OUT_DIR ?= $(CURDIR)/build/riscv-tests
 SOC_RISCV_TEST_OUT_DIR ?= $(CURDIR)/build/soc/riscv-tests
 SOC_VCS_RISCV_TEST_OUT_DIR ?= $(CURDIR)/build/soc/riscv-tests-vcs
 SOC_COLLATERAL_RISCV_TEST_OUT_DIR ?= $(CURDIR)/build/soc/riscv-tests-collateral
+SOC_COLLATERAL_VCS_RISCV_TEST_OUT_DIR ?= $(CURDIR)/build/soc/riscv-tests-collateral-vcs
 SOC_EMU_CONFIG_STAMP ?= $(SOC_EMU).config
 SOC_DRAMSIM3_HOME_KEY := $(if $(DRAMSIM3_HOME),$(abspath $(DRAMSIM3_HOME)),)
 SOC_DRAMSIM3_GENERATOR_ARG := $(if $(filter 1,$(WITH_DRAMSIM3)),--with-dramsim3,)
@@ -69,6 +75,10 @@ SOC_VCS_TEST_MAX_CYCLES ?= $(RISCV_TEST_MAX_CYCLES)
 SOC_VCS_DIFF ?= 0
 SOC_VCS_REF_SO ?= $(REF_SO)
 SOC_VCS_EXTRA_ARGS ?=
+SOC_COLLATERAL_VCS_DIFF ?= 1
+SOC_COLLATERAL_VCS_REF_SO ?= $(or $(wildcard $(abspath $(CURDIR)/../xs-env/NEMU/build-shared/riscv64-nemu-interpreter-so)),$(REF_SO))
+SOC_COLLATERAL_VCS_TEST_MAX_CYCLES ?= $(SOC_VCS_TEST_MAX_CYCLES)
+SOC_COLLATERAL_VCS_EXTRA_ARGS ?=
 RISCV_TEST_ERROR_GROUP ?= rv64
 LINUX_WORKDIR ?= $(CURDIR)/workload/linux-6.6.0-superscalar
 LINUX_CONFIG_FRAGMENT ?= $(CURDIR)/workload/linux_superscalar.fragment
@@ -90,7 +100,7 @@ RV64UM_TESTS := $(call find_riscv_tests,rv64um)
 
 .PHONY: all compile test verilog clean help sim sim-run sim-clean \
 			bootrom bootrom-clean \
-		 emu emu-run emu-run-debug vcs-emu vcs-clean soc-sim-verilog soc-sim-collateral-rtl soc-sim-collateral-macros soc-sim-collateral soc-sim-collateral-lint soc-sim-collateral-clean soc-collateral-emu soc-collateral-emu-config-check soc-collateral-emu-run soc-collateral-vcs-emu soc-collateral-vcs-run soc-collateral-clean soc-dts soc-emu soc-vcs-emu soc-vcs-clean soc-emu-config-check soc-emu-p2e soc-emu-run soc-emu-run-debug \
+		 emu emu-run emu-run-debug vcs-emu vcs-clean soc-sim-verilog soc-sim-collateral-rtl soc-sim-collateral-macros soc-sim-collateral soc-sim-collateral-lint soc-sim-collateral-clean soc-collateral-emu soc-collateral-emu-config-check soc-collateral-emu-run soc-collateral-vcs-emu soc-collateral-vcs-run soc-collateral-vcs-riscv-test-rv64ui soc-collateral-vcs-riscv-test-rv64um soc-collateral-vcs-riscv-test-rv64 soc-collateral-vcs-riscv-test-errors soc-collateral-clean soc-dts soc-emu soc-vcs-emu soc-vcs-clean soc-emu-config-check soc-emu-p2e soc-emu-run soc-emu-run-debug \
 		riscv-test-rv64ui riscv-test-rv64um riscv-test-rv64 riscv-test-errors \
 		soc-riscv-test-rv64ui soc-riscv-test-rv64um soc-riscv-test-rv64 soc-riscv-test-errors \
 		soc-collateral-riscv-test-rv64ui soc-collateral-riscv-test-rv64um soc-collateral-riscv-test-rv64 soc-collateral-riscv-test-errors \
@@ -398,7 +408,7 @@ soc-collateral-vcs-emu: soc-sim-collateral
 		GEN_VSRC_DIR=$(PWD)/build/soc/build/generated-src \
 		SIM_TOP_V=$(SOC_COLLATERAL_DIR)/SimTop.sv \
 		RTL_INCLUDE=$(SOC_COLLATERAL_DIFF_FILELIST) \
-		SIM_VFLAGS="$(SOC_COLLATERAL_SIM_FLAGS)" \
+		SIM_VFLAGS="$(SOC_COLLATERAL_VCS_SIM_FLAGS)" \
 		NUM_CORES=1
 
 soc-collateral-vcs-run: soc-collateral-vcs-emu
@@ -667,6 +677,26 @@ soc-vcs-riscv-test-%: FORCE
 soc-vcs-riscv-test-rv64: FORCE
 	$(call run_vcs_riscv_group,rv64,$(RV64UI_TESTS) $(RV64UM_TESTS))
 
+# Collateral VCS batch targets build the split-RTL simulator first and default
+# to Difftest against the sibling xs-env NEMU shared object when available.
+soc-collateral-vcs-riscv-test-rv64: soc-collateral-vcs-emu FORCE
+	$(call run_vcs_riscv_group,rv64,$(RV64UI_TESTS) $(RV64UM_TESTS))
+
+soc-collateral-vcs-riscv-test-rv64ui: soc-collateral-vcs-emu FORCE
+	$(call run_vcs_riscv_group,rv64ui,$(RV64UI_TESTS))
+
+soc-collateral-vcs-riscv-test-rv64um: soc-collateral-vcs-emu FORCE
+	$(call run_vcs_riscv_group,rv64um,$(RV64UM_TESTS))
+
+soc-collateral-vcs-riscv-test-%: SOC_VCS := $(SOC_COLLATERAL_VCS)
+soc-collateral-vcs-riscv-test-%: SOC_VCS_DIFF := $(SOC_COLLATERAL_VCS_DIFF)
+soc-collateral-vcs-riscv-test-%: SOC_VCS_REF_SO := $(SOC_COLLATERAL_VCS_REF_SO)
+soc-collateral-vcs-riscv-test-%: SOC_VCS_TEST_MAX_CYCLES := $(SOC_COLLATERAL_VCS_TEST_MAX_CYCLES)
+soc-collateral-vcs-riscv-test-%: SOC_VCS_EXTRA_ARGS := $(SOC_COLLATERAL_VCS_EXTRA_ARGS)
+soc-collateral-vcs-riscv-test-%: SOC_VCS_RISCV_TEST_OUT_DIR := $(SOC_COLLATERAL_VCS_RISCV_TEST_OUT_DIR)
+soc-collateral-vcs-riscv-test-%: soc-collateral-vcs-emu FORCE
+	$(call run_vcs_riscv_group,$*,$(call find_riscv_tests,$*))
+
 # Print the latest failure list for a riscv-test group
 riscv-test-errors:
 	@group="$(if $(GROUP),$(GROUP),$(RISCV_TEST_ERROR_GROUP))"; \
@@ -692,6 +722,15 @@ soc-collateral-riscv-test-errors:
 		cat "$(SOC_COLLATERAL_RISCV_TEST_OUT_DIR)/$$group.fail"; \
 	else \
 		echo "没有找到 $(SOC_COLLATERAL_RISCV_TEST_OUT_DIR)/$$group.fail，请先执行 make soc-collateral-riscv-test-$$group"; \
+	fi
+
+# Print the latest failure list for a collateral VCS riscv-test group
+soc-collateral-vcs-riscv-test-errors:
+	@group="$(if $(GROUP),$(GROUP),$(RISCV_TEST_ERROR_GROUP))"; \
+	if [ -f "$(SOC_COLLATERAL_VCS_RISCV_TEST_OUT_DIR)/$$group.fail" ]; then \
+		cat "$(SOC_COLLATERAL_VCS_RISCV_TEST_OUT_DIR)/$$group.fail"; \
+	else \
+		echo "没有找到 $(SOC_COLLATERAL_VCS_RISCV_TEST_OUT_DIR)/$$group.fail，请先执行 make soc-collateral-vcs-riscv-test-$$group"; \
 	fi
 
 # Print the latest failure list for a SoC VCS riscv-test group
@@ -778,6 +817,11 @@ help:
 	@echo "  make soc-collateral-riscv-test-rv64um STORAGE=sram - 运行 collateral 版 rv64um 测试"
 	@echo "  make soc-collateral-riscv-test-rv64ui-p STORAGE=sram - 运行 collateral 版子分组"
 	@echo "  make soc-collateral-riscv-test-errors GROUP=rv64ui-p - 输出 collateral 失败列表"
+	@echo "  make soc-collateral-vcs-riscv-test-rv64 STORAGE=sram - 构建并用 VCS+Difftest 跑全部 rv64 测试"
+	@echo "  make soc-collateral-vcs-riscv-test-rv64ui STORAGE=sram - 构建并用 VCS+Difftest 跑 rv64ui 测试"
+	@echo "  make soc-collateral-vcs-riscv-test-rv64um STORAGE=sram - 构建并用 VCS+Difftest 跑 rv64um 测试"
+	@echo "  make soc-collateral-vcs-riscv-test-rv64ui-p STORAGE=sram - 构建并用 VCS+Difftest 跑指定子组"
+	@echo "  make soc-collateral-vcs-riscv-test-errors GROUP=rv64ui-p - 输出 collateral VCS 失败列表"
 	@echo "  make riscv-test-rv64ui - 运行 workload/riscv-tests/isa 下的全部 rv64ui 测试"
 	@echo "  make soc-riscv-test-rv64ui          - 运行 SoC 级 rv64ui 测试"
 	@echo "  make riscv-test-rv64um - 运行 workload/riscv-tests/isa 下的全部 rv64um 测试"

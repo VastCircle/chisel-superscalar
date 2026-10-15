@@ -75,39 +75,18 @@ class RegFile(numReadPorts: Int, numWritePorts: Int)(implicit p: Parameters) ext
     val writePorts = Vec(numWritePorts, new WritePort())
   })
 
-  // ========== 物理寄存器阵列 ==========
-  // 使用 RegInit 初始化所有寄存器为 0
-  // 寄存器数量由 ssParams.pregSz 配置
+  // The physical register file remains a flop array in both storage modes.
+  // It has many read/write ports, so it is not a direct match for a normal
+  // foundry SRAM macro. The storage option is used by memory-shaped arrays
+  // such as the FTQ, while this interface keeps XiangShan's register-file
+  // organization and one-cycle read latency.
   val regs = RegInit(VecInit(Seq.fill(ssParams.numPregs)(0.U(ssParams.xlen.W))))
-
-  // ========== 读取端口实现 ==========
-  // 组合逻辑读取，支持同周期写后读（需要配合 bypass 网络）
-  // 特殊处理：0 号寄存器永远返回 0
-  io.readPorts.map {r => r.t1_data := Mux( RegNext(r.t0_addr === 0.U), 0.U, RegNext(regs(r.t0_addr)))}
-
-  // ========== 写入端口实现 ========== 
-  // 时序逻辑写入，下一周期生效
-  // 特殊处理：忽略对 0 号寄存器的写入
-  io.writePorts.map { r => when (r.valid && r.addr =/= 0.U) { regs(r.addr) := r.data }}
-
-
-  // ========== 写入冲突检测 ==========
-  // 检测多个写端口是否同时写入同一个非零寄存器
-  // 这种情况通常表示设计错误，应该在上层逻辑中避免
-//   for (i <- 0 until numWritePorts) {
-//     for (j <- i + 1 until numWritePorts) {
-//       when (io.writePorts(i).valid && io.writePorts(j).valid &&
-//             io.writePorts(i).addr === io.writePorts(j).addr &&
-//             io.writePorts(i).addr =/= 0.U) {
-//         printf(p"[RegFile] WARNING: Write conflict detected! " +
-//                p"Port $i and Port $j both writing to preg ${io.writePorts(i).addr} " +
-//                p"(data: 0x${Hexadecimal(io.writePorts(i).data)} vs 0x${Hexadecimal(io.writePorts(j).data)})\n")
-//       }
-//     }
-//   }
-
-  // ========== 确保 0 号寄存器永远为 0 ==========
-  // 即使有写入尝试，也强制保持为 0
+  io.readPorts.foreach { port =>
+    port.t1_data := Mux(RegNext(port.t0_addr === 0.U), 0.U, RegNext(regs(port.t0_addr)))
+  }
+  io.writePorts.foreach { port =>
+    when (port.valid && port.addr =/= 0.U) { regs(port.addr) := port.data }
+  }
   regs(0) := 0.U
 
 }

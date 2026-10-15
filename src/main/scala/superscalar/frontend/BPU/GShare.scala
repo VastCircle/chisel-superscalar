@@ -53,6 +53,9 @@ class GShare(implicit p: Parameters) extends SSModule {
   // PHT表：2位饱和计数器，以槽位为粒度存储
   // 索引以取指块为粒度，但每个表项存储bankWidth个槽位的预测
   val pht = SyncReadMem(phtSize, Vec(ssParams.bankWidth, UInt(2.W)))
+  // The PHT is a 1R1W candidate. In SRAM mode reset/training owns the
+  // physical port for the cycle, so a concurrent prediction read is dropped.
+  private val singlePortedPht = ssParams.storageType.isSram
 
   // SyncReadMem has no power-up contents in VCS. Initialize the PHT a row at
   // a time, just like a foundry SRAM wrapper with a reset sweep.
@@ -104,6 +107,10 @@ class GShare(implicit p: Parameters) extends SSModule {
   // Stage 1: 读取PHT（一次读取一个取指块的所有槽位）
   // 按 s0_fire 节拍推进：只有当上一阶段 fire 时，才更新本阶段寄存器
   val s0_req_valid = s0_valid && s0_fire && !doing_reset
+  val pht_write_en = doing_reset || io.update.valid
+  val pht_read_valid = s0_req_valid && (if (singlePortedPht) !pht_write_en else true.B)
+  val pht_write_addr = WireDefault(reset_idx)
+  val pht_write_data = WireDefault(0.U.asTypeOf(Vec(ssParams.bankWidth, UInt(2.W))))
   val s1_index = RegEnable(s0_index, 0.U(indexWidth.W), s0_fire)
   val s1_valid = RegInit(false.B)
   val s1_pc    = RegEnable(s0_pc, 0.U(ssParams.vaddrBitsExtended.W), s0_fire)
@@ -112,14 +119,23 @@ class GShare(implicit p: Parameters) extends SSModule {
   when (io.flush || doing_reset) {
     s1_valid := false.B
   }.elsewhen (s0_fire) {
-    s1_valid := s0_req_valid
+    s1_valid := pht_read_valid
   }.otherwise {
     // SyncReadMem output is unspecified when read enable is low.  A
     // predictor response is only live for the cycle that carried a read.
     s1_valid := false.B
   }
 
-  val s1_pht_entry = pht.read(s0_index, s0_req_valid)  // Vec(bankWidth, UInt(2.W))
+  val s1_pht_entry = if (singlePortedPht) {
+    pht.readWrite(
+      pht_write_addr,
+      pht_write_data,
+      pht_read_valid || pht_write_en,
+      pht_write_en
+    )
+  } else {
+    pht.read(s0_index, s0_req_valid)
+  } // Vec(bankWidth, UInt(2.W))
   
   // Stage 2: 输出预测结果（为每个槽位生成预测）
   // 按 s1_fire 节拍推进：只有当上一阶段 fire 时，才更新本阶段寄存器
@@ -183,16 +199,16 @@ class GShare(implicit p: Parameters) extends SSModule {
   }
 
   // Reset and training share one physical write port.
-  val pht_write_en = doing_reset || update.valid
-  val pht_write_addr = Mux(doing_reset, reset_idx, update_index)
-  val pht_write_data = Wire(Vec(ssParams.bankWidth, UInt(2.W)))
+  pht_write_addr := Mux(doing_reset, reset_idx, update_index)
   when (doing_reset) {
     pht_write_data := VecInit(Seq.fill(ssParams.bankWidth)(0.U(2.W)))
   }.otherwise {
     pht_write_data := new_ctrs
   }
-  when (pht_write_en) {
+  if (!singlePortedPht) {
+    when (pht_write_en) {
     pht.write(pht_write_addr, pht_write_data)
+    }
   }
 
 }

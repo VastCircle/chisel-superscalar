@@ -108,6 +108,22 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   val s0_idx = io.bpuReq.s0_vpc >> (log2Ceil(ssParams.fetchWidth) + 1) // 其实就是移动了 fetchBytes , 按照取指块为粒度
   val s0_valid = io.bpuReq.s0_valid && !doing_reset // 握手成功
 
+  // The L1 BTB payload is a 1R1W candidate in SRAM mode.  A committed
+  // training write owns the port for that cycle; the corresponding
+  // prediction response is invalidated rather than reading an undefined
+  // value from a single-port macro.
+  private val singlePortedBtb = ssParams.storageType.isSram
+  val s1_update = RegNext(io.update)
+  val s1_update_meta = s1_update.bits.meta.asTypeOf(new Meta)
+  val btbUpdateValid = s1_update.valid
+  val btbUpdateWay = s1_update_meta.way
+  val btbUpdateAddr = WireDefault(0.U(s0_idx.getWidth.W))
+  val btbUpdateData = WireDefault(0.U.asTypeOf(Vec(bankWidth, UInt(btbEntrySz.W))))
+  val btbUpdateMask = WireDefault(0.U(bankWidth.W))
+  val metaUpdateAddr = WireDefault(0.U(s0_idx.getWidth.W))
+  val metaUpdateData = WireDefault(0.U.asTypeOf(Vec(bankWidth, UInt(btbMetaSz.W))))
+  val metaUpdateMask = WireDefault(0.U(bankWidth.W))
+
   val s0_fire = io.stageFire(0)
   val s1_fire = io.stageFire(1)
   val s2_fire = io.stageFire(2)
@@ -117,7 +133,7 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   val s1_pc  = RegEnable(io.bpuReq.s0_vpc, 0.U(ssParams.vaddrBitsExtended.W), s0_fire)
   val s1_valid = RegInit(false.B)
   when (s0_fire) {
-    s1_valid := s0_valid
+    s1_valid := (if (singlePortedBtb) s0_valid && !btbUpdateValid else s0_valid)
   }.otherwise {
     // A disabled SyncReadMem read has no defined output in VCS.
     s1_valid := false.B
@@ -125,8 +141,44 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
 
 
   // 读取的 btb 和 meta, 在第二个周期获取成功
-  val s1_req_rbtb_raw  = VecInit(btb.map(_.read(s0_idx , s0_fire).asTypeOf(Vec(bankWidth, new L1BTBEntry))))
-  val s1_req_rmeta_raw = VecInit(meta.map(_.read(s0_idx, s0_fire).asTypeOf(Vec(bankWidth, new L1BTBMeta))))
+  val s1_req_rbtb_raw  = VecInit(btb.zipWithIndex.map { case (w, index) =>
+    if (singlePortedBtb) {
+      val writeThisWay = doing_reset || (btbUpdateValid && btbUpdateWay === index.U)
+      val rwAddr = Mux(writeThisWay, Mux(doing_reset, reset_idx, btbUpdateAddr), s0_idx)
+      val rwData = Mux(doing_reset,
+        0.U.asTypeOf(Vec(bankWidth, UInt(btbEntrySz.W))),
+        btbUpdateData)
+      val rwMask = Mux(doing_reset, Fill(bankWidth, 1.U(1.W)), btbUpdateMask).asBools
+      w.readWrite(
+        rwAddr,
+        rwData,
+        rwMask,
+        writeThisWay || (s0_fire && !doing_reset && !btbUpdateValid),
+        writeThisWay
+      ).asTypeOf(Vec(bankWidth, new L1BTBEntry))
+    } else {
+      w.read(s0_idx, s0_fire).asTypeOf(Vec(bankWidth, new L1BTBEntry))
+    }
+  })
+  val s1_req_rmeta_raw = VecInit(meta.zipWithIndex.map { case (w, index) =>
+    if (singlePortedBtb) {
+      val writeThisWay = doing_reset || (btbUpdateValid && btbUpdateWay === index.U)
+      val rwAddr = Mux(writeThisWay, Mux(doing_reset, reset_idx, metaUpdateAddr), s0_idx)
+      val rwData = Mux(doing_reset,
+        0.U.asTypeOf(Vec(bankWidth, UInt(btbMetaSz.W))),
+        metaUpdateData)
+      val rwMask = Mux(doing_reset, Fill(bankWidth, 1.U(1.W)), metaUpdateMask).asBools
+      w.readWrite(
+        rwAddr,
+        rwData,
+        rwMask,
+        writeThisWay || (s0_fire && !doing_reset && !btbUpdateValid),
+        writeThisWay
+      ).asTypeOf(Vec(bankWidth, new L1BTBMeta))
+    } else {
+      w.read(s0_idx, s0_fire).asTypeOf(Vec(bankWidth, new L1BTBMeta))
+    }
+  })
   // Mask the unspecified SyncReadMem output outside the valid response
   // window. This preserves SRAM inference while making comparison and
   // replacement logic deterministic in four-state simulation.
@@ -195,10 +247,6 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   )
 
 
-  val s1_update = RegNext(io.update)
-
-  val s1_update_meta = s1_update.bits.meta.asTypeOf(new Meta)
-
   val max_offset_value = (~(0.U)((offsetSz-1).W)).asSInt
   val min_offset_value = Cat(1.B, (0.U)((offsetSz-1).W)).asSInt
   val new_offset_value = (s1_update.bits.target.asSInt -
@@ -230,11 +278,17 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
 
   val s1_update_idx = s1_update.bits.pc >> (log2Ceil(ssParams.fetchWidth) + 1)
 
+  btbUpdateAddr := s1_update_idx
+  btbUpdateData := VecInit(Seq.fill(bankWidth) { s1_update_wbtb_data.asUInt })
+  metaUpdateAddr := s1_update_idx
+  metaUpdateData := VecInit(s1_update_wbtb_meta.map(_.asUInt))
+
   // 写掩码:
   //  - btb：只更新实际发生跳转的那个 bank
   //  - meta：更新所有分支指令的预测器状态，无论是否 taken
   val s1_update_wbtb_mask = (UIntToOH(s1_update.bits.cfi_idx.bits) &
     Fill(bankWidth, s1_update.bits.cfi_idx.valid && s1_update.valid && s1_update.bits.cfi_taken && s1_update.bits.is_commit_update))
+  btbUpdateMask := s1_update_wbtb_mask
 
   // 写meta的情况
   val s1_update_cfi_mask = s1_update.bits.br_mask |
@@ -248,39 +302,46 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
     bankWidth,
     s1_update.valid && s1_update.bits.is_commit_update
   )
+  metaUpdateMask := s1_update_wmeta_mask
 
   val s1_update_way_mask = UIntToOH(s1_update_meta.way) 
   // 处理复位的情况
-  btb.zipWithIndex.foreach{case (w, index) => 
-    // Do not let the unspecified payload of an invalid update select a way.
-    // This keeps SRAM write enables deterministic under VCS random init.
-    when (doing_reset || (s1_update.valid && index.U === s1_update_way)) {
-      w.write(
-      Mux(doing_reset,
-        reset_idx,
-        s1_update_idx),
-      Mux(doing_reset,
-        VecInit(Seq.fill(bankWidth) { 0.U(btbEntrySz.W) }),
-        VecInit(Seq.fill(bankWidth) { s1_update_wbtb_data.asUInt })),
-      Mux(doing_reset,
-        (~(0.U(bankWidth.W))),
-        s1_update_wbtb_mask).asBools
-  )}}
-
-
-  meta.zipWithIndex.foreach{case (w, index) => 
-    when (doing_reset || (s1_update.valid && index.U === s1_update_way)) {
+  if (!singlePortedBtb) {
+    btb.zipWithIndex.foreach{case (w, index) =>
+      // Do not let the unspecified payload of an invalid update select a way.
+      // This keeps SRAM write enables deterministic under VCS random init.
+      when (doing_reset || (s1_update.valid && index.U === s1_update_way)) {
         w.write(
-      Mux(doing_reset,
-        reset_idx,
-        s1_update_idx),
-      Mux(doing_reset,
-        VecInit(Seq.fill(bankWidth) { 0.U(btbMetaSz.W) }),
-        VecInit(s1_update_wbtb_meta.map(_.asUInt))),
-      Mux(doing_reset,
-        (~(0.U(bankWidth.W))),
-        s1_update_wmeta_mask).asBools
-  )}}
+        Mux(doing_reset,
+          reset_idx,
+          s1_update_idx),
+        Mux(doing_reset,
+          VecInit(Seq.fill(bankWidth) { 0.U(btbEntrySz.W) }),
+          VecInit(Seq.fill(bankWidth) { s1_update_wbtb_data.asUInt })),
+        Mux(doing_reset,
+          (~(0.U(bankWidth.W))),
+          s1_update_wbtb_mask).asBools
+      )}}
+  }
+
+
+  if (!singlePortedBtb) {
+    meta.zipWithIndex.foreach{case (w, index) =>
+      when (doing_reset || (s1_update.valid && index.U === s1_update_way)) {
+        w.write(
+          Mux(doing_reset,
+            reset_idx,
+            s1_update_idx),
+          Mux(doing_reset,
+            VecInit(Seq.fill(bankWidth) { 0.U(btbMetaSz.W) }),
+            VecInit(s1_update_wbtb_meta.map(_.asUInt))),
+          Mux(doing_reset,
+            (~(0.U(bankWidth.W))),
+            s1_update_wmeta_mask).asBools
+        )
+      }
+    }
+  }
 
 
 }

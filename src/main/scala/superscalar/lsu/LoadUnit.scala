@@ -144,9 +144,6 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   // s1_valid的更新逻辑
   s1_valid := generatePipeControl(s0_fire,s1_fire,s1_flush)
   
-  // Keep both S1 stages aligned when the single-port data SRAM denies a read.
-  s1_ready := !s1_valid || (s2_ready && io.dcache.fromDcache.s1_ready) || s1_flush
-  
   val s1_req = RegEnable(s0_req, s0_fire)
   val s1_misalign_exception = RegEnable(s0_misalign_exception, s0_fire)
 
@@ -180,11 +177,24 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
     s1_exc_cause
   )
 
-  s1_fire := s1_valid && s2_ready && !s1_flush && io.dcache.fromDcache.s1_ready
+  val s1_dcache_kill = s1_tlb_miss || s1_has_exception || s1_flush || s1_uncache
+  val s1_forward_ready = io.storeForward.req.ready || s1_dcache_kill
+
+  // Keep both S1 stages aligned while either the DCache data array or
+  // store-forwarding SRAM prevents this request from advancing.
+  s1_ready := !s1_valid ||
+    (s2_ready && io.dcache.fromDcache.s1_ready && s1_forward_ready) ||
+    s1_flush
+
+  s1_fire := s1_valid && s2_ready && !s1_flush &&
+    io.dcache.fromDcache.s1_ready && s1_forward_ready
   
   // DCache data 访问
   io.dcache.toDcache.s1_paddr := s1_paddr
-  io.dcache.toDcache.s1_kill := s1_tlb_miss || s1_has_exception || s1_flush || s1_uncache
+  io.dcache.toDcache.s1_kill := s1_dcache_kill
+  // DCache has its own S1 register, but the request also depends on the
+  // store-forwarding lookup.  Keep both pipelines on the same transfer.
+  io.dcache.toDcache.s1_allow := s1_valid && s2_ready && !s1_flush && s1_forward_ready
   
   // Store 前递查询
 

@@ -58,6 +58,7 @@ class SbufferData(size: Int, cacheLineBytes: Int, nFwdPorts: Int)(implicit p: Pa
     val evictRead = new Bundle {
       val en   = Input(Bool())
       val idx  = Input(UInt(SbufferIndexWidth.W))
+      val ready = Output(Bool())
       val data = Output(Vec(cacheLineBytes, UInt(8.W)))
     }
 
@@ -66,11 +67,13 @@ class SbufferData(size: Int, cacheLineBytes: Int, nFwdPorts: Int)(implicit p: Pa
       val active = new Bundle {
         val en   = Input(Bool())
         val idx  = Input(UInt(SbufferIndexWidth.W))
+        val ready = Output(Bool())
         val data = Output(Vec(cacheLineBytes, UInt(8.W)))
       }
       val inflight = new Bundle {
         val en   = Input(Bool())
         val idx  = Input(UInt(SbufferIndexWidth.W))
+        val ready = Output(Bool())
         val data = Output(Vec(cacheLineBytes, UInt(8.W)))
       }
     })
@@ -96,36 +99,70 @@ class SbufferData(size: Int, cacheLineBytes: Int, nFwdPorts: Int)(implicit p: Pa
     }
   }
 
-  // 写入数据和掩码
+  // Build the write row even when writeReq.valid is low.  The SRAM enable
+  // below keeps these input values from becoming an operation.
+  val storeDataBytes = Wire(Vec(cacheLineBytes / 8, UInt(8.W)))
+  for (b <- 0 until cacheLineBytes / 8) {
+    storeDataBytes(b) := io.writeReq.bits.data(8 * (b + 1) - 1, 8 * b)
+  }
+  val wmaskBytes = WireInit(VecInit(Seq.fill(CacheLineBytes)(false.B)))
+  val lineBytes = WireInit(VecInit(Seq.fill(CacheLineBytes)(0.U(8.W))))
+  for (byte <- 0 until 8) {
+    val cachelineByteOffset = io.writeReq.bits.cacheLineOffset + byte.U
+    when (io.writeReq.bits.mask(byte)) {
+      wmaskBytes(cachelineByteOffset) := true.B
+    }
+    lineBytes(cachelineByteOffset) := storeDataBytes(byte)
+  }
+
+  // Every physical array is a true 1RW SRAM. A write owns the port for this
+  // cycle, so all reads are held off until the following cycle.
+  val writeEnable = io.writeReq.valid && io.writeReq.bits.wvec.orR
+  val writeIdx = PriorityEncoder(io.writeReq.bits.wvec)
+  val rwData = Mux(writeEnable, lineBytes, 0.U.asTypeOf(lineBytes))
+  val rwMask = Mux(writeEnable, wmaskBytes,
+    VecInit(Seq.fill(CacheLineBytes)(false.B)))
+  val readEnable = !writeEnable
+
+  io.evictRead.ready := readEnable
+  val evictReadEnable = io.evictRead.en && io.evictRead.ready
+  val evictData = dataEvict.readWrite(
+    Mux(writeEnable, writeIdx, io.evictRead.idx),
+    rwData,
+    rwMask,
+    writeEnable || evictReadEnable,
+    writeEnable
+  )
+  io.evictRead.data := evictData
+
+  for (p <- 0 until nFwdPorts) {
+    io.fwdRead(p).active.ready := readEnable
+    io.fwdRead(p).inflight.ready := readEnable
+    val activeReadEnable = io.fwdRead(p).active.en && io.fwdRead(p).active.ready
+    val inflightReadEnable = io.fwdRead(p).inflight.en && io.fwdRead(p).inflight.ready
+    val fwdActiveData = dataFwdActive(p).readWrite(
+      Mux(writeEnable, writeIdx, io.fwdRead(p).active.idx),
+      rwData,
+      rwMask,
+      writeEnable || activeReadEnable,
+      writeEnable
+    )
+    val fwdInflightData = dataFwdInflight(p).readWrite(
+      Mux(writeEnable, writeIdx, io.fwdRead(p).inflight.idx),
+      rwData,
+      rwMask,
+      writeEnable || inflightReadEnable,
+      writeEnable
+    )
+    io.fwdRead(p).active.data := fwdActiveData
+    io.fwdRead(p).inflight.data := fwdInflightData
+  }
+
   when (io.writeReq.valid) {
-
-    val cacheLineOffset = io.writeReq.bits.cacheLineOffset
-
-    // 按照字节划分
-    val storeDataBytes = Wire(Vec(cacheLineBytes/8, UInt(8.W)))
-    for (b <- 0 until cacheLineBytes/8) {
-      storeDataBytes(b) := io.writeReq.bits.data(8*(b+1)-1, 8*b)
-    }
-
-    // 生成一整行的 byte 写掩码
-    val wmaskBytes = WireInit(VecInit(Seq.fill(CacheLineBytes)(false.B)))
-    val lineBytes = WireInit(VecInit(Seq.fill(CacheLineBytes)(0.U(8.W))))
-
-    for (byte <- 0 until 8) {
-      val cachelineByteOffset = cacheLineOffset + byte.U
-      when (io.writeReq.bits.mask(byte)) {
-        wmaskBytes(cachelineByteOffset) := true.B
-      }
-      lineBytes(cachelineByteOffset) := storeDataBytes(byte)
-    }
-
-
+    assert(PopCount(io.writeReq.bits.wvec) <= 1.U,
+      "SBuffer data write request must select at most one entry")
     for (line <- 0 until size) {
       when (io.writeReq.bits.wvec(line)) {
-        dataEvict.write(line.U, lineBytes, wmaskBytes.map(_.asBool))
-        dataFwdActive.foreach(_.write(line.U, lineBytes, wmaskBytes.map(_.asBool)))
-        dataFwdInflight.foreach(_.write(line.U, lineBytes, wmaskBytes.map(_.asBool)))
-
         for (b <- 0 until CacheLineBytes) {
           when (wmaskBytes(b)) {
             mask(line)(b) := true.B
@@ -133,18 +170,6 @@ class SbufferData(size: Int, cacheLineBytes: Int, nFwdPorts: Int)(implicit p: Pa
         }
       }
     }
-  }
-
-  // Evict 读：同步读，一拍后有效
-  val evictData = dataEvict.read(io.evictRead.idx, io.evictRead.en)
-  io.evictRead.data := evictData
-
-  // Forward 读：同步读，一拍后有效（每端口独立读 active/inflight 两个候选）
-  for (p <- 0 until nFwdPorts) {
-    val fwdActiveData = dataFwdActive(p).read(io.fwdRead(p).active.idx, io.fwdRead(p).active.en)
-    val fwdInflightData = dataFwdInflight(p).read(io.fwdRead(p).inflight.idx, io.fwdRead(p).inflight.en)
-    io.fwdRead(p).active.data := fwdActiveData
-    io.fwdRead(p).inflight.data := fwdInflightData
   }
 
   io.maskOut := mask
@@ -422,9 +447,10 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
 
   // 只有当 S1 空闲且这一拍没有同块 merge 时，S0 才能发起新的读请求
   val sbuffer_out_s0_launch = sbuffer_out_s0_valid && !s1_valid && !mergeBlocksS0Launch
+  val sbuffer_out_s0_read_fire = sbuffer_out_s0_launch && dataModule.io.evictRead.ready
 
   // 驱动 SRAM evict 读口（同步读：下一拍 data 生效）
-  when (sbuffer_out_s0_launch) {
+  when (sbuffer_out_s0_read_fire) {
     dataModule.io.evictRead.en  := true.B
     dataModule.io.evictRead.idx := sbuffer_out_s0_evictionIdx
     stateVec(sbuffer_out_s0_evictionIdx).state_inflight := true.B
@@ -435,8 +461,8 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
     s1_idx   := sbuffer_out_s0_evictionIdx
   }
 
-  val s1_data = DataHoldBypass(Cat(dataModule.io.evictRead.data.reverse), RegNext(sbuffer_out_s0_launch))
-  val s1_mask = DataHoldBypass(Cat(mask(s1_idx).reverse), RegNext(sbuffer_out_s0_launch))
+  val s1_data = DataHoldBypass(Cat(dataModule.io.evictRead.data.reverse), RegNext(sbuffer_out_s0_read_fire))
+  val s1_mask = DataHoldBypass(Cat(mask(s1_idx).reverse), RegNext(sbuffer_out_s0_read_fire))
 
 
   // DCache 写请求（S1 阶段）
@@ -629,8 +655,9 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
     dontTouch(inflightForwardMatchIdx)
     dontTouch(ptag_matches)
 
-    // req ready：无背压（内部 1-cycle）
-    io.forward(p).req.ready := true.B
+    // SBufferData gives writes priority on its single RW ports.
+    io.forward(p).req.ready := dataModule.io.fwdRead(p).active.ready &&
+      dataModule.io.fwdRead(p).inflight.ready
     val f0_fire = io.forward(p).req.fire
 
     // F1: 打拍 index / paddr / size

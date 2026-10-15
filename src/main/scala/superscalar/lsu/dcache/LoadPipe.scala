@@ -177,7 +177,7 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s1_hit_way = OHToUInt(s1_tag_hit)
 
   io.dataArray_read.want := s1_valid && s2_ready && s1_hit && !s1_kill
-  val s1_can_advance = s2_ready && !s1_kill &&
+  val s1_can_advance = s2_ready && !s1_kill && io.req.toDcache.s1_allow &&
     (!s1_hit || io.dataArray_read.ready)
   s1_fire := s1_valid && s1_can_advance
   s1_ready := !s1_valid || s1_can_advance || s1_kill
