@@ -6,6 +6,7 @@ import superscalar._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.frontend.BPU.{BranchPredictionUpdate, BranchPrediction}
+import utility.HoldUnless
 
 
 case class uBTBParams(
@@ -29,6 +30,9 @@ case class uBTBParams(
 
     val meta = UInt(ssParams.bpuMaxMetaLength.W)  // 元数据（index + ctrs）
     val doing_reset = Output(Bool())  // 暴露复位状态
+    // In SRAM mode, the predictor can accept a new read only when the
+    // single read/write port is not owned by reset or a delayed update.
+    val portReady = Output(Bool())
 
     // uBTB 只有一个显式预测 stage（s0 -> s1），这里仅使用一个 fire 位：
     // - stageFire(0)：控制 s0 -> s1 的推进，本拍若为 0，则 s1_* 保持不变。
@@ -95,6 +99,9 @@ case class uBTBParams(
   val btbUpdateAddr = WireDefault(0.U(log2Ceil(nSets).W))
   val btbUpdateData = WireDefault(0.U.asTypeOf(Vec(bankWidth, UInt(btbEntrySz.W))))
   val btbUpdateMask = WireDefault(0.U(bankWidth.W))
+  val metaUpdateAddr = WireDefault(0.U(log2Ceil(nSets).W))
+  val metaUpdateData = WireDefault(0.U.asTypeOf(Vec(bankWidth, UInt(btbMetaSz.W))))
+  val metaUpdateMask = WireDefault(0.U(bankWidth.W))
 
   val s0_idx   = io.bpuReq.s0_vpc >> (log2Ceil(ssParams.fetchWidth) + 1) // 其实就是移动了 fetchBytes , 按照取指块为粒度
   val s0_valid = io.bpuReq.s0_valid && !doing_reset // 握手成功
@@ -104,13 +111,26 @@ case class uBTBParams(
   val s1_fire = io.stageFire(1)
   val s1_idx   = RegEnable(s0_idx, 0.U(ssParams.vaddrBitsExtended.W), s0_fire)
   val s1_valid = RegInit(false.B)
-  val s1_update = RegNext(io.update)
+  // The delayed update drives the physical write in SRAM mode.  Initialize
+  // it explicitly because an uninitialized valid bit becomes X in VCS.
+  val s1_update = RegNext(
+    io.update,
+    0.U.asTypeOf(Valid(new BranchPredictionUpdate))
+  )
   val btbWriteValid = doing_reset || (if (singlePortedBtb) s1_update.valid else false.B)
+  val metaWriteValid = doing_reset || (if (singlePortedBtb) s1_update.valid else false.B)
+  io.portReady := !doing_reset && (if (singlePortedBtb) !s1_update.valid else true.B)
   val btbReadValid = s0_valid && !btbWriteValid
-  when (s0_fire) {
-    s1_valid := btbReadValid
-  }.otherwise {
-    // A disabled SyncReadMem read has no defined output in VCS.
+  val metaReadValid = s0_valid && !metaWriteValid
+  // Keep a response resident while the BPU stage is back-pressured.  This is
+  // the same valid/register discipline used by XiangShan's predictor pipe:
+  // flush kills it, a new request replaces it, and a consumed response clears
+  // it only when no replacement arrives in the same cycle.
+  when (io.flush) {
+    s1_valid := false.B
+  }.elsewhen (s0_fire) {
+    s1_valid := btbReadValid && metaReadValid
+  }.elsewhen (s1_fire) {
     s1_valid := false.B
   }
 
@@ -135,18 +155,51 @@ case class uBTBParams(
   } else {
     VecInit(btb.read(s0_idx, s0_valid).map(_.asTypeOf(new uBTBEntry)))
   }
-  val s1_req_rmeta_raw = VecInit(meta.read(s0_idx, s0_valid).map(_.asTypeOf(new uBTBMeta)))
+  val s1_req_rmeta_raw = if (singlePortedBtb) {
+    val rwAddr = Mux(metaWriteValid, Mux(doing_reset, reset_idx, metaUpdateAddr), s0_idx)
+    val rwData = Mux(doing_reset,
+      VecInit(Seq.fill(bankWidth) { 0.U(btbMetaSz.W) }),
+      metaUpdateData)
+    val rwMask = Mux(doing_reset,
+      ~(0.U(bankWidth.W)),
+      metaUpdateMask).asBools
+    VecInit(meta.readWrite(
+      rwAddr,
+      rwData,
+      rwMask,
+      metaReadValid || metaWriteValid,
+      metaWriteValid
+    ).map(_.asTypeOf(new uBTBMeta)))
+  } else {
+    VecInit(meta.read(s0_idx, s0_valid).map(_.asTypeOf(new uBTBMeta)))
+  }
+  // SRAM read data is unspecified when the port is idle.  Keep the response
+  // from the last accepted read while the BPU output stage is stalled.
+  val s1_read_response_valid = RegNext(
+    s0_fire && btbReadValid && metaReadValid,
+    false.B
+  )
+  val s1_req_rbtb_held = HoldUnless(
+    s1_req_rbtb_raw,
+    s1_read_response_valid,
+    init = Some(0.U.asTypeOf(Vec(bankWidth, new uBTBEntry)))
+  )
+  val s1_req_rmeta_held = HoldUnless(
+    s1_req_rmeta_raw,
+    s1_read_response_valid,
+    init = Some(0.U.asTypeOf(Vec(bankWidth, new uBTBMeta)))
+  )
   // SyncReadMem does not define its output when read enable is low. Keep the
   // raw SRAM wires for inference, but never feed an invalid response window
   // into tag comparisons or metadata consumers.
   val s1_req_rbtb = Mux(
     s1_valid,
-    s1_req_rbtb_raw,
+    s1_req_rbtb_held,
     0.U.asTypeOf(Vec(bankWidth, new uBTBEntry))
   )
   val s1_req_rmeta = Mux(
     s1_valid,
-    s1_req_rmeta_raw,
+    s1_req_rmeta_held,
     0.U.asTypeOf(Vec(bankWidth, new uBTBMeta))
   )
   val s1_req_tag   = s1_idx >> log2Ceil(nSets)
@@ -173,16 +226,29 @@ case class uBTBParams(
   }
 
   // meta 在后续后用来训练分支预测器
+  val predictMeta = Wire(new uBTBPredictMeta)
+  for (w <- 0 until bankWidth) {
+    predictMeta.ctrs(w) := s1_req_rmeta(w).ctr
+  }
+  val predictionMetaValue = if (singlePortedBtb) {
+    predictMeta.asUInt
+  } else {
+    s1_req_rmeta.asTypeOf(io.meta)
+  }
   io.meta := Mux(
     s1_valid && !doing_reset,
-    s1_req_rmeta.asTypeOf(io.meta),
+    predictionMetaValue,
     0.U(ssParams.bpuMaxMetaLength.W)
   )
 
   io.doing_reset := doing_reset
 
   val update_idx = io.update.bits.pc >> (log2Ceil(ssParams.fetchWidth) + 1)
-  val update_meta_read = VecInit(meta.read(update_idx, io.update.valid).map(_.asTypeOf(new uBTBMeta)))
+  val update_meta_read = if (singlePortedBtb) {
+    VecInit(Seq.fill(bankWidth)(0.U.asTypeOf(new uBTBMeta)))
+  } else {
+    VecInit(meta.read(update_idx, io.update.valid).map(_.asTypeOf(new uBTBMeta)))
+  }
 
   val max_offset_value = (~(0.U)((offsetSz-1).W)).asSInt
   val min_offset_value = Cat(1.B, (0.U)((offsetSz-1).W)).asSInt
@@ -196,8 +262,15 @@ case class uBTBParams(
   val s1_update_wbtb_meta     = Wire(Vec(bankWidth, new uBTBMeta))
 
   val s1_update_meta = Wire(new uBTBPredictMeta)
-  for (w <- 0 until bankWidth) {
-    s1_update_meta.ctrs(w) := update_meta_read(w).ctr
+  if (singlePortedBtb) {
+    val snapshotMeta = s1_update.bits.meta.asTypeOf(new uBTBPredictMeta)
+    for (w <- 0 until bankWidth) {
+      s1_update_meta.ctrs(w) := snapshotMeta.ctrs(w)
+    }
+  } else {
+    for (w <- 0 until bankWidth) {
+      s1_update_meta.ctrs(w) := update_meta_read(w).ctr
+    }
   }
 
   // 更新meta 数据 ，在update的时候进行更新
@@ -244,6 +317,9 @@ case class uBTBParams(
     bankWidth,
     s1_update.valid && s1_update.bits.is_commit_update
   )
+  metaUpdateAddr := s1_update_idx
+  metaUpdateData := VecInit(s1_update_wbtb_meta.map(_.asUInt))
+  metaUpdateMask := s1_update_wmeta_mask
 
   // 处理复位的情况
   if (!singlePortedBtb) {
@@ -260,17 +336,19 @@ case class uBTBParams(
     )
   }
 
-  meta.write(
-    Mux(doing_reset,
-      reset_idx,
-      s1_update_idx),
-    Mux(doing_reset,
-      VecInit(Seq.fill(bankWidth) { 0.U(btbMetaSz.W) }),
-      VecInit(s1_update_wbtb_meta.map(_.asUInt))),
-    Mux(doing_reset,
-      (~(0.U(bankWidth.W))),
-      s1_update_wmeta_mask).asBools
-  )
+  if (!singlePortedBtb) {
+    meta.write(
+      Mux(doing_reset,
+        reset_idx,
+        s1_update_idx),
+      Mux(doing_reset,
+        VecInit(Seq.fill(bankWidth) { 0.U(btbMetaSz.W) }),
+        VecInit(s1_update_wbtb_meta.map(_.asUInt))),
+      Mux(doing_reset,
+        (~(0.U(bankWidth.W))),
+        s1_update_wmeta_mask).asBools
+    )
+  }
 
   // 还有bypass逻辑没有写
   // 关于bypass , s0 发起读请求 ， s1 获得读的数据

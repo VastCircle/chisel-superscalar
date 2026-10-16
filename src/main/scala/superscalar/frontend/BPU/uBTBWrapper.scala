@@ -86,9 +86,10 @@ class uBTBWrapper(implicit p: Parameters) extends BasePredictor {
 
 
   // 对 BPU 的 ready 回报：
-  // - Stage 1：有缓存即可认为 ready
+  // - SRAM 模式下，reset/update 占用单端口时暂停新的预测读
+  // - reg 模式没有端口冲突，保持 ready
   // - 其他 stage 对 uBTB 无意义，恒为 true
-  io.stageReady(0) := true.B
+  io.stageReady(0) := ubtb.io.portReady
   io.stageReady(1) := true.B
   io.stageReady(2) := true.B
   
