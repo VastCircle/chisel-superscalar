@@ -377,14 +377,16 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
 
   dontTouch(canAlloc)
 
-  // 没有ren 信号，ren 一直使能
-  // 理论上ftq 一定要是双端口的 ，因为bpu 写入 ， 和 ftq 读出都是非常频繁的
+  // FTQ is intentionally implemented as a register array. These entries are
+  // small, have multiple logical readers, and are on the frontend timing path;
+  // forcing them into a single SRAM port would require extra replication or
+  // arbitration without reducing the functional read latency.
   val ftq_pc_mem = Module(new SyncDataModuleTemplate(
     new ftq_pc_entry, 
     ssParams.ftqSize, 
     numRead = 2,  // IFU 读取 + BPU 更新读取
     numWrite = 2, // Stage1 分配 + Stage2 更新
-    useSram = ssParams.storageType.isSram
+    useSram = false
   ))
 
   // val ftq_predi_mem = Module(new SyncDataModuleTemplate(
@@ -399,7 +401,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
     ssParams.ftqSize, 
     numRead = 1,  // 写回读取
     numWrite = 2, // Normal packet uses one port; an edge packet uses two.
-    useSram = ssParams.storageType.isSram
+    useSram = false
   ))
   
   // FTQ 预测信息存储：存储各 stage 的预测结果
@@ -408,7 +410,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
     ssParams.ftqSize,
     numRead = 1,  // 提交/调试读取
     numWrite = 2, // Stage1 分配 + Stage2 覆盖
-    useSram = ssParams.storageType.isSram
+    useSram = false
   ))
   ftq_pred_mem.io.raddr(0) := commitPtr.value
 
@@ -424,7 +426,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
     ssParams.ftqSize,
     numRead = 1,  // 提交阶段读取
     numWrite = 2, // Stage1 分配 + Stage2 覆盖
-    useSram = ssParams.storageType.isSram
+    useSram = false
   ))
 
   // 取指块内部的每一条指令需要有提交状态
