@@ -65,6 +65,10 @@ class ICachePipeIO(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters
   val readReady = Input(Bool())
   val tagReadData = Input(Vec(cacheConfig.numWays, UInt(cacheConfig.tagBits.W)))
   val dataReadData = Input(Vec(cacheConfig.numWays, UInt(cacheConfig.wordBits.W)))
+  // Retain the refill payload for a stalled s1 request while synchronous SRAM
+  // Q may still contain data from an earlier lookup.
+  val refillTagWrite = Input(new ICacheTagWrite(cacheConfig))
+  val refillDataWrite = Input(new ICacheDataWrite(cacheConfig))
 
   val allocClearValid = Output(Bool())
   val allocClearWay = Output(UInt(log2Ceil(cacheConfig.numWays).W))
@@ -107,6 +111,19 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   val s1_rowIdx = RegEnable(ICacheUtils.rowIndex(cacheConfig, s0_req.startPC), s0_fire)
 
 
+  // A refill response is a one-cycle pulse, while the request waiting in
+  // s1 may be blocked by s2.  Retain the matching line word until s1 can
+  // advance instead of reclassifying the request from a stale SRAM Q value.
+  val s1_refillPending = RegInit(false.B)
+  val s1_refillData = Reg(UInt(wordBits.W))
+  val s1_refillBypassValid = RegInit(false.B)
+  val s1_refillBypassSetIdx = RegInit(0.U(indexBits.W))
+  val s1_refillBypassWay = Reg(UInt(log2Ceil(numWays).W))
+  val s1_refillBypassTag = Reg(UInt(tagBits.W))
+  val s1_refillBypassData = RegInit(0.U.asTypeOf(Vec(refillCycles, UInt(wordBits.W))))
+
+
+
   // Tag/data SRAMs and TLB response all return one cycle later.
   // Hold/bypass keeps them aligned with the request sitting in s1.
   val s1_meta_enable = RegNext(s0_fire, init = false.B)
@@ -115,6 +132,18 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   val s1_dataWays = DataHoldBypass(io.dataReadData, s1_meta_enable)
   val s1_tlbresp = DataHoldBypass(io.tlb.resp, s1_tlb_enable)
   val s1_tlbMiss = s1_tlbresp.miss
+
+
+  val s1_refillBypassMatch = s1_refillBypassValid && s1_refillBypassSetIdx === s1_setIdx
+  val s1_refillTag = VecInit((0 until numWays).map { way =>
+    Mux(s1_refillBypassMatch && s1_refillBypassWay === way.U,
+      s1_refillBypassTag, s1_tagdata(way))
+  })
+  val s1_refillDataWays = VecInit((0 until numWays).map { way =>
+    Mux(s1_refillBypassMatch && s1_refillBypassWay === way.U,
+      s1_refillBypassData(s1_rowIdx), s1_dataWays(way))
+  })
+
 
 
   io.tlb.req.valid := s0_tlb_req_valid || (s1_wait_itlb && s1_tlbMiss)
@@ -142,7 +171,7 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   // Keep the request resident in s1 while ITLB translation is still missing.
   // Once translation succeeds, the held tag/data read can be classified and
   // forwarded to s2 without bouncing back through s0.
-  val s1_canAdvance = !s1_tlbresp.miss && s2_ready
+  val s1_canAdvance = !s1_tlbresp.miss && s2_ready && io.readReady
   s1_fire := s1_valid && s1_canAdvance
 
 
@@ -161,17 +190,23 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   val s1_hitVec = Wire(Vec(numWays, Bool()))
   for (w <- 0 until numWays) {
     val vbIdx = Cat(w.U(log2Ceil(numWays).W), s1_setIdx)
-    s1_hitVec(w) := io.vbArray(vbIdx) && s1_tagdata(w) === s1_reqTag
+    s1_hitVec(w) := io.vbArray(vbIdx) && s1_refillTag(w) === s1_reqTag
   }
 
   val s1_cacheHit = s1_hitVec.asUInt.orR
-  val s1_cacheData = Mux(s1_cacheHit, Mux1H(s1_hitVec, s1_dataWays), 0.U)
+  val s1_cacheData = Mux(s1_cacheHit, Mux1H(s1_hitVec, s1_refillDataWays), 0.U)
 
 
   io.missProbePblock := s1_pblock
   io.missProbeValid := s1_valid && !s1_tlbresp.miss && !s1_ae && !s1_pf
   val s1_hasSameBlockMshr = io.missProbeHit
   val s1_missRespHit = io.missResp.valid && io.missResp.bits.pblock === s1_pblock
+  val s1_refillHit = s1_refillPending || s1_missRespHit
+  val s1_refillRespData = Mux(
+    s1_refillPending,
+    s1_refillData,
+    io.missResp.bits.data(s1_rowIdx)
+  )
   val s1_replWay = if (isDM) 0.U else LFSR(16)(log2Ceil(numWays) - 1, 0)
 
   val s1_resp = WireDefault(0.U.asTypeOf(new ICachePipeS2(cacheConfig, nMSHR)))
@@ -198,9 +233,9 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
     s1_resp.action := ICachePipeAction.tlbResend
   }.elsewhen(s1_ae || s1_pf) {
     s1_resp.action := ICachePipeAction.resp
-  }.elsewhen(s1_missRespHit) {
+  }.elsewhen(s1_refillHit) {
     s1_resp.action := ICachePipeAction.resp
-    s1_resp.respData := io.missResp.bits.data(s1_rowIdx)
+    s1_resp.respData := s1_refillRespData
   }.elsewhen(s1_cacheHit) {
     s1_resp.action := ICachePipeAction.resp
     s1_resp.respData := s1_cacheData
@@ -268,6 +303,29 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   io.resp.bits.data := s2.respData
   io.resp.bits.ae := s2.ae
   io.resp.bits.pf := s2.pf
+
+
+  when(io.redirect || io.fencei) {
+    s1_refillPending := false.B
+  }.elsewhen(s1_fire) {
+    s1_refillPending := false.B
+  }.elsewhen(s1_valid && !s1_refillPending && s1_missRespHit) {
+    s1_refillPending := true.B
+    s1_refillData := io.missResp.bits.data(s1_rowIdx)
+  }
+
+  when(io.redirect || io.fencei) {
+    s1_refillBypassValid := false.B
+  }.elsewhen(io.refillTagWrite.valid && io.refillDataWrite.valid) {
+    s1_refillBypassValid := true.B
+    s1_refillBypassSetIdx := io.refillTagWrite.setIdx
+    s1_refillBypassWay := io.refillTagWrite.way
+    s1_refillBypassTag := io.refillTagWrite.tag
+    s1_refillBypassData := io.refillDataWrite.data
+  }.elsewhen(s1_fire) {
+    s1_refillBypassValid := false.B
+  }
+
 
 
   when(io.redirect || io.fencei) {

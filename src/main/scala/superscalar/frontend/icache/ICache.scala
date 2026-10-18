@@ -46,7 +46,7 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   val tagArray = SyncReadMem(numSets, Vec(numWays, UInt(tagBits.W)))
   // Data array is banked by cache line chunks.
   // One refill collects the whole line in registers first, then all banks are
-  // updated together in the last refill beat.
+  // updated together on the final refill beat (one cycle later for SRAM).
   val dataBanks = Seq.fill(numBanks)(SyncReadMem(numSets, Vec(numWays, Vec(rowsPerBank, UInt(wordBits.W)))))
   val vbArray = RegInit(0.U((numSets * numWays).W))
 
@@ -122,39 +122,65 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   miss.io.probeValid := pipe.io.missProbeValid
   pipe.io.missProbeHit := miss.io.probeHit
   miss.io.allocReq <> pipe.io.missAlloc
-  pipe.io.missResp := miss.io.fetchResp
   io.mem <> miss.io.mem
 
-  refillDataValid := miss.io.dataWrite.valid
-  refillDataSet := miss.io.dataWrite.setIdx
-  refillTagValid := miss.io.tagWrite.valid
-  refillTagSet := miss.io.tagWrite.setIdx
-  refillTagWay := miss.io.tagWrite.way
-  refillTagData := VecInit(Seq.fill(numWays)(miss.io.tagWrite.tag))
-  refillDataWay := miss.io.dataWrite.way
+  val arrayFetchResp = WireDefault(0.U.asTypeOf(Valid(new ICacheMissResp(cacheConfig))))
+  val arrayTagWrite = WireDefault(0.U.asTypeOf(new ICacheTagWrite(cacheConfig)))
+  val arrayDataWrite = WireDefault(0.U.asTypeOf(new ICacheDataWrite(cacheConfig)))
+  if (singlePortedArrays) {
+    // Stage refill control and payload so they are stable before the SRAM edge.
+    arrayFetchResp.valid := RegNext(miss.io.fetchResp.valid, false.B)
+    arrayFetchResp.bits := RegEnable(miss.io.fetchResp.bits, miss.io.fetchResp.valid)
+
+    arrayTagWrite.valid := RegNext(miss.io.tagWrite.valid, false.B)
+    arrayTagWrite.setIdx := RegEnable(miss.io.tagWrite.setIdx, miss.io.tagWrite.valid)
+    arrayTagWrite.tag := RegEnable(miss.io.tagWrite.tag, miss.io.tagWrite.valid)
+    arrayTagWrite.way := RegEnable(miss.io.tagWrite.way, miss.io.tagWrite.valid)
+
+    arrayDataWrite.valid := RegNext(miss.io.dataWrite.valid, false.B)
+    arrayDataWrite.setIdx := RegEnable(miss.io.dataWrite.setIdx, miss.io.dataWrite.valid)
+    arrayDataWrite.data := RegEnable(miss.io.dataWrite.data, miss.io.dataWrite.valid)
+    arrayDataWrite.way := RegEnable(miss.io.dataWrite.way, miss.io.dataWrite.valid)
+  } else {
+    arrayFetchResp := miss.io.fetchResp
+    arrayTagWrite := miss.io.tagWrite
+    arrayDataWrite := miss.io.dataWrite
+  }
+
+  pipe.io.missResp := arrayFetchResp
+  pipe.io.refillTagWrite := arrayTagWrite
+  pipe.io.refillDataWrite := arrayDataWrite
+
+  refillDataValid := arrayDataWrite.valid
+  refillDataSet := arrayDataWrite.setIdx
+  refillTagValid := arrayTagWrite.valid
+  refillTagSet := arrayTagWrite.setIdx
+  refillTagWay := arrayTagWrite.way
+  refillTagData := VecInit(Seq.fill(numWays)(arrayTagWrite.tag))
+  refillDataWay := arrayDataWrite.way
   for (bankIdx <- 0 until numBanks) {
     val bankWords = VecInit((0 until rowsPerBank).map { bankRow =>
-      miss.io.dataWrite.data(bankIdx * rowsPerBank + bankRow)
+      arrayDataWrite.data(bankIdx * rowsPerBank + bankRow)
     })
     refillDataBanks(bankIdx) := VecInit(Seq.fill(numWays)(bankWords))
   }
 
   if (!singlePortedArrays) {
-    when(miss.io.dataWrite.valid) {
+    when(arrayDataWrite.valid) {
       for (bankIdx <- 0 until numBanks) {
         dataBanks(bankIdx).write(
-          miss.io.dataWrite.setIdx,
+          arrayDataWrite.setIdx,
           refillDataBanks(bankIdx),
-          UIntToOH(miss.io.dataWrite.way)(numWays - 1, 0).asBools
+          UIntToOH(arrayDataWrite.way)(numWays - 1, 0).asBools
         )
       }
     }
 
-    when(miss.io.tagWrite.valid) {
+    when(arrayTagWrite.valid) {
       tagArray.write(
-        miss.io.tagWrite.setIdx,
+        arrayTagWrite.setIdx,
         refillTagData,
-        Seq.tabulate(numWays)(w => miss.io.tagWrite.way === w.U)
+        Seq.tabulate(numWays)(w => arrayTagWrite.way === w.U)
       )
     }
   }
@@ -167,8 +193,8 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
     vbAfterAlloc := vbArray.bitSet(Cat(pipe.io.allocClearWay, pipe.io.allocClearSet), false.B)
   }
   val vbAfterRefill = WireDefault(vbAfterAlloc)
-  when(miss.io.refillSetValid) {
-    vbAfterRefill := vbAfterAlloc.bitSet(Cat(miss.io.refillSetWay, miss.io.refillSetSet), true.B)
+  when(arrayTagWrite.valid) {
+    vbAfterRefill := vbAfterAlloc.bitSet(Cat(arrayTagWrite.way, arrayTagWrite.setIdx), true.B)
   }
   vbArray := Mux(io.fencei, 0.U, vbAfterRefill)
 
