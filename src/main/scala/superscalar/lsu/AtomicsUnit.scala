@@ -85,6 +85,7 @@ class AtomicsUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(i
   io.tlb.req.valid := state === sTlbReq && !reqFlush
   io.tlb.req.bits.vaddr := Mux(reqReg.paddr_valid, reqReg.paddr, reqReg.vaddr)
   io.tlb.req.bits.cmd := reqReg.uop.mem_cmd
+  io.tlb.req.bits.size := reqReg.uop.mem_size
   io.tlb.req.bits.is_paddr := reqReg.paddr_valid
 
   io.dcache.req.valid := state === sDcacheReq && !reqFlush

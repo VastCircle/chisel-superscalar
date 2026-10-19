@@ -17,6 +17,7 @@ class PmaPmpCheckerTest extends AnyFlatSpec with ChiselScalatestTester {
 
   private def init(dut: PmaPmpChecker): Unit = {
     dut.io.paddr.poke(testAddr.U)
+    dut.io.size.poke(0.U)
     dut.io.access.poke(MmuAccessType.store)
     dut.io.privMode.poke(PrivMode.M)
     dut.io.pmpcfg.foreach(_.poke(0.U))
@@ -81,6 +82,46 @@ class PmaPmpCheckerTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.pmpcfg(0).poke(BigInt("00001f18", 16).U)
 
       // Entry 0 matches first and denies the store; entry 1 must not override it.
+      dut.io.allow.expect(false.B)
+    }
+  }
+
+  it should "reject an access that crosses an NA4 PMP boundary" in {
+    val pma = Seq(PmaRegion.dram(BigInt("80000000", 16), BigInt("100000", 16)))
+    test(new PmaPmpChecker(pma)) { dut =>
+      init(dut)
+      dut.io.paddr.poke(BigInt("80006000", 16).U)
+      dut.io.access.poke(MmuAccessType.load)
+      dut.io.privMode.poke(PrivMode.S)
+
+      // Entry 0: NA4 at 0x80006000, readable and unlocked.
+      dut.io.pmpcfg(0).poke(BigInt("11", 16).U)
+      dut.io.pmpaddr(0).poke(BigInt("20001800", 16).U)
+
+      dut.io.size.poke(2.U) // 4-byte load fits in the 4-byte region.
+      dut.io.allow.expect(true.B)
+
+      dut.io.size.poke(3.U) // 8-byte load crosses [0x80006000, 0x80006004).
+      dut.io.allow.expect(false.B)
+    }
+  }
+
+  it should "not combine permissions from two PMP entries" in {
+    val pma = Seq(PmaRegion.dram(BigInt("80000000", 16), BigInt("100000", 16)))
+    test(new PmaPmpChecker(pma)) { dut =>
+      init(dut)
+      dut.io.paddr.poke(BigInt("80006000", 16).U)
+      dut.io.access.poke(MmuAccessType.load)
+      dut.io.privMode.poke(PrivMode.S)
+
+      // Two adjacent readable NA4 entries must not be combined for one load.
+      dut.io.pmpcfg(0).poke(BigInt("1111", 16).U)
+      dut.io.pmpaddr(0).poke(BigInt("20001800", 16).U)
+      dut.io.pmpaddr(1).poke(BigInt("20001801", 16).U)
+
+      dut.io.size.poke(2.U)
+      dut.io.allow.expect(true.B)
+      dut.io.size.poke(3.U)
       dut.io.allow.expect(false.B)
     }
   }

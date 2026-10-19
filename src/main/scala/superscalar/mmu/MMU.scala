@@ -46,6 +46,7 @@ class MMU(
   itlb.io.lookup(0).bits.vaddr := io.itlb.req.bits.vaddr
   itlb.io.lookup(0).bits.asid := io.csr.satp(59, 44)
   itlb.io.lookup(0).bits.cmd := 0.U
+  itlb.io.lookup(0).bits.size := log2Ceil(ssParams.fetchBytes).U
   itlb.io.lookup(0).bits.access := MmuAccessType.fetch
   itlb.io.lookup(0).bits.isPaddr := false.B
   io.itlb.req.ready := itlb.io.lookup(0).ready
@@ -61,6 +62,7 @@ class MMU(
     dtlb.io.lookup(i).bits.vaddr := io.dtlb(i).req.bits.vaddr
     dtlb.io.lookup(i).bits.asid := io.csr.satp(59, 44)
     dtlb.io.lookup(i).bits.cmd := io.dtlb(i).req.bits.cmd
+    dtlb.io.lookup(i).bits.size := io.dtlb(i).req.bits.size
     dtlb.io.lookup(i).bits.access := cmdToAccess(io.dtlb(i).req.bits.cmd)
     dtlb.io.lookup(i).bits.isPaddr := io.dtlb(i).req.bits.is_paddr
     io.dtlb(i).req.ready := dtlb.io.lookup(i).ready

@@ -150,6 +150,7 @@ class TLB(nEntries: Int, nPorts: Int)(implicit p: Parameters) extends SSModule {
     val physicalPaddr = Mux(needTranslate && hit && !entryFault, translatedPaddr, req.vaddr(PAddrBits - 1, 0))
 
     pmaPmpCheckers(i).io.paddr := physicalPaddr
+    pmaPmpCheckers(i).io.size := req.size
     pmaPmpCheckers(i).io.access := req.access
     pmaPmpCheckers(i).io.privMode := effectivePriv(req)
     pmaPmpCheckers(i).io.pmpcfg := io.csr.pmpcfg

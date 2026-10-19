@@ -270,6 +270,7 @@ class TLBReq(implicit p: Parameters) extends SSBundle {
   val req = Decoupled(new Bundle {
     val vaddr = UInt(ssParams.vaddrBitsExtended.W)
     val cmd = UInt(freechips.rocketchip.rocket.M_SZ.W)
+    val size = UInt(superscalar.mmu.MmuConstants.accessSizeWidth.W)
     val is_paddr = Bool()
   })
   

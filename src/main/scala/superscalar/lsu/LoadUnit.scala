@@ -136,6 +136,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.tlb.req.valid := s0_fire && !s0_misalign_exception && !s0_flush
   io.tlb.req.bits.vaddr := Mux(s0_req.paddr_valid, s0_req.paddr, s0_req.vaddr)
   io.tlb.req.bits.cmd := s0_req.uop.mem_cmd
+  io.tlb.req.bits.size := s0_req.uop.mem_size
   io.tlb.req.bits.is_paddr := s0_req.paddr_valid
   
   // DCache tag 访问

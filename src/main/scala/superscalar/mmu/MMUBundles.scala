@@ -18,6 +18,11 @@ object MmuConstants extends HasSuperScalarCoreParameter {
   val vpnLevels = 3
   val vpnLevelBits = vpnBits / vpnLevels
   val ppnBits = PAddrBits - pageOffsetBits
+  // Memory operation size is encoded as log2(bytes): 0/1/2/3 = 1/2/4/8.
+  // This covers both RV64 data accesses and the 8-byte page-table access.
+  val maxAccessSizeLog2 = log2Ceil(DataBytes)
+  val maxAccessBytes = 1 << maxAccessSizeLog2
+  val accessSizeWidth = log2Ceil(maxAccessSizeLog2 + 1)
   val asidBits = 16
   val satpModeBits = 4
   val satpModeBare = 0.U(satpModeBits.W)
@@ -45,6 +50,7 @@ class TranslationReq(implicit p: Parameters) extends SSBundle {
   val vaddr = UInt(ssParams.vaddrBitsExtended.W)
   val asid = UInt(MmuConstants.asidBits.W)
   val cmd = UInt(freechips.rocketchip.rocket.M_SZ.W)
+  val size = UInt(MmuConstants.accessSizeWidth.W)
   val access = UInt(MmuAccessType.width.W)
   val isPaddr = Bool()
 }

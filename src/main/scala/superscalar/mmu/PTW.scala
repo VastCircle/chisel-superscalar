@@ -45,6 +45,7 @@ class PTW(implicit p: Parameters) extends SSModule {
 
   private val walkChecker = Module(new PmaPmpChecker)
   walkChecker.io.paddr := pteAddrReg
+  walkChecker.io.size := pteSizeLog2.U
   walkChecker.io.access := MmuAccessType.load
   walkChecker.io.privMode := PrivMode.S
   walkChecker.io.pmpcfg := pmpcfgReg
