@@ -115,7 +115,8 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
 
         when (cachedUpdate.bits.need_replay &&
           ((cachedUpdate.bits.replay_case === LoadReplayCauses.dataArrayConflict.U) ||
-           (cachedUpdate.bits.replay_case === LoadReplayCauses.mshrBackpressure.U))) {
+           (cachedUpdate.bits.replay_case === LoadReplayCauses.mshrBackpressure.U) ||
+           (cachedUpdate.bits.replay_case === LoadReplayCauses.storeLoadConflict.U))) {
           can_replay_regs(idx) := true.B
         }
         
@@ -156,23 +157,6 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
   }
 
 
-  def byteOverlap(storePaddr: UInt, storeMask: UInt, 
-                  loadPaddr: UInt, loadSize: UInt): Bool = {
-    val cacheLineAddrBits = 3  // 64B cache line 粒度
-    val cacheLineMatch = storePaddr(PAddrBits-1, cacheLineAddrBits) === loadPaddr(PAddrBits-1, cacheLineAddrBits)
-    
-    // 计算字节范围（64B 行内偏移）
-    val storeStart = storePaddr(2, 0)
-    val storeEnd = storeStart + PopCount(storeMask)
-    val loadStart = loadPaddr(2, 0)
-    val loadEnd = loadStart + (1.U << loadSize)  // loadSize: 0->1, 1->2, 2->4, 3->8
-    
-    val byteOverlap = !((storeEnd <= loadStart) || (loadEnd <= storeStart))
-    
-    cacheLineMatch && byteOverlap
-
-  }
-  
   // ========== 多端口 RAW 违例检测逻辑 ==========
   for (i <- 0 until backendParams.numLsuExu) {
     val rawCheckValid = io.raw_check(i).check.valid
@@ -180,35 +164,33 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
     val rawCheckPaddr = io.raw_check(i).check.bits.paddr
     val rawCheckMask = io.raw_check(i).check.bits.mask
     
-    // 查找所有满足条件的 Load
-    val violations = entries.zipWithIndex.map { case (entry, idx) =>
-      val isValid = entry.valid && entry.executed
-      val isYounger = entry.uop.stq_ptr > rawCheckSqIdx
-      val addrMatch = byteOverlap(rawCheckPaddr, rawCheckMask, entry.paddr.bits, entry.uop.mem_size)
-      
-      isValid && isYounger && addrMatch
+    val completed = entries.map { entry =>
+      (entry.valid && entry.executed && entry.paddr.valid &&
+        !entry.uop.rob_ptr.needFlush(io.redirect), entry.uop, entry.paddr.bits)
     }
-    
-    val hasViolation = violations.reduce(_ || _)
-
-    val (older_hit, older_ldq_ptr) = entries.zipWithIndex.foldLeft((false.B,lqPtr(false.B, 0.U))) { case ((hit, acc), (entry, idx)) =>
-      val older = WireInit(acc)
-      when (violations(idx)) {
-        when (!hit){
-          older := entry.uop.ldq_ptr
-        }.elsewhen((entry.uop.ldq_ptr < acc)) {
-          older := entry.uop.ldq_ptr
+    val inFlight = io.rawInFlight.map { load =>
+      (load.valid && !load.bits.uop.rob_ptr.needFlush(io.redirect), load.bits.uop, load.bits.paddr)
+    }
+    // Select full metadata, not just an LQ index: an S3 candidate has not
+    // necessarily updated its LQ entry yet. Duplicate LQ/S3 hits are harmless.
+    val emptyUop = 0.U.asTypeOf(new MicroOp)
+    val (hasViolation, oldest) = (completed ++ inFlight).foldLeft((false.B, emptyUop)) {
+      case ((hit, selected), (valid, uop, paddr)) =>
+        val violation = valid && (uop.stq_ptr > rawCheckSqIdx) &&
+          LoadStoreConflict.byteOverlap(rawCheckPaddr, rawCheckMask, paddr, uop.mem_size)
+        val next = WireInit(selected)
+        when (violation && (!hit || (uop.ldq_ptr < selected.ldq_ptr))) {
+          next := uop
         }
-      }
-      (hit || violations(idx), older)
+        (hit || violation, next)
     }
-    
+
     io.raw_check(i).check.resp.violation := rawCheckValid && hasViolation
-    io.raw_check(i).check.resp.ldIdx := older_ldq_ptr
-    io.raw_check(i).check.resp.robPtr := entries(older_ldq_ptr.value).uop.rob_ptr
-    io.raw_check(i).check.resp.ftqPtr := entries(older_ldq_ptr.value).uop.ftqPtr
-    io.raw_check(i).check.resp.stIdx := entries(older_ldq_ptr.value).uop.stq_ptr
-    io.raw_check(i).check.resp.pc := entries(older_ldq_ptr.value).uop.pc
+    io.raw_check(i).check.resp.ldIdx := oldest.ldq_ptr
+    io.raw_check(i).check.resp.robPtr := oldest.rob_ptr
+    io.raw_check(i).check.resp.ftqPtr := oldest.ftqPtr
+    io.raw_check(i).check.resp.stIdx := oldest.stq_ptr
+    io.raw_check(i).check.resp.pc := oldest.pc
 
   }
   

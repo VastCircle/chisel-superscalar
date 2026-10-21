@@ -399,12 +399,18 @@ class BPU(implicit p: Parameters) extends SSModule {
   val (s2_has_taken, s2_taken_idx, s2_predicted_pc) = 
     extractTakenInfo(s2_mask, mergedStage2Resp.bits.preds)
 
-  val s2_has_prediction = mergedStage2Resp.bits.preds.map(_.valid).reduce(_ || _)
-  val s2OverrideCandidate = Mux(s2_fire && s2_has_prediction &&
-    s2_has_taken =/= last_s1_has_taken, true.B,
-    Mux(s2_fire && s2_has_prediction && s2_has_taken &&
-      (s2_taken_idx =/= last_s1_taken_idx ||
-       last_s1_predicted_pc =/= s2_predicted_pc), true.B, false.B))
+  // S2 is a completed response for the same fetch block whenever s2_fire is
+  // asserted. A predictor miss is still a meaningful result: it means the
+  // fall-through path, not "no result". Compare that result with S1 so an
+  // S1-taken path can be killed before it reaches the backend. Do not gate
+  // this comparison on per-slot `pred.valid`, since that bit represents a
+  // BTB hit and is false for a completed miss.
+  val s2PathChanged =
+    (s2_has_taken =/= last_s1_has_taken) ||
+      (s2_has_taken &&
+        (s2_taken_idx =/= last_s1_taken_idx ||
+         last_s1_predicted_pc =/= s2_predicted_pc))
+  val s2OverrideCandidate = s2_fire && s2PathChanged
 
   // S2 overrides the S1 decision for the same fetch block. FTQ consumes
   // this as an in-place prediction update and decides whether IFU replay is
@@ -419,6 +425,7 @@ class BPU(implicit p: Parameters) extends SSModule {
 
 
   dontTouch(s2_has_taken)
+  dontTouch(s2PathChanged)
   dontTouch(s2_taken_idx)
   dontTouch(s2_predicted_pc)
   
@@ -586,7 +593,10 @@ class BPU(implicit p: Parameters) extends SSModule {
   // 启动时清空历史；后端 redirect 时从提交态历史恢复，并纳入实际条件分支结果。
   // S2 override 则使用该 fetch block 的 prediction-time history 重放最终预测。
   val ghr_restore = WireInit(0.U.asTypeOf(Valid(UInt(ssParams.bpuGHRWidth.W))))
-  ghr_restore.valid := startRequest || redirect_req.valid || (s2_redirect && s2_has_prediction)
+  // An S2 path override may be caused by a completed predictor miss.  It is
+  // still an authoritative result for this fetch block and must restore the
+  // speculative history, so do not gate restoration on BTB hit metadata.
+  ghr_restore.valid := startRequest || redirect_req.valid || s2_redirect
   ghr_restore.bits := Mux(
     startRequest,
     0.U,

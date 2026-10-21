@@ -63,6 +63,8 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
     
     // 重发接口
     val replay = Flipped(Decoupled(new LoadReplayReq))
+    val storeConflict = Input(Vec(BackendParams().numStorePipe, Valid(new StoreLoadQuery)))
+    val rawInFlight = Output(Valid(new LoadRAWInFlight))
   })
   
   private val backendParams = BackendParams()
@@ -178,6 +180,23 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
     s1_exc_cause
   )
 
+  def olderStoreConflict(req: MemoryRequest, paddr: UInt): Bool = {
+    io.storeConflict.map { store =>
+      store.valid && (req.uop.stq_ptr > store.bits.sqIdx) &&
+        LoadStoreConflict.byteOverlap(store.bits.paddr, store.bits.mask, paddr, req.uop.mem_size)
+    }.reduce(_ || _)
+  }
+
+  val s1_conflict_now = s1_valid && !s1_tlb_miss && !s1_has_exception &&
+    !s1_uncache && !s1_flush && olderStoreConflict(s1_req, s1_paddr)
+  val s1_conflict_seen = RegInit(false.B)
+  when (s0_fire || s1_flush || s1_fire) {
+    s1_conflict_seen := false.B
+  }.elsewhen (s1_conflict_now) {
+    s1_conflict_seen := true.B
+  }
+  val s1_store_conflict = s1_conflict_seen || s1_conflict_now
+
   val s1_dcache_kill = s1_tlb_miss || s1_has_exception || s1_flush || s1_uncache
   val s1_forward_ready = io.storeForward.req.ready || s1_dcache_kill
 
@@ -237,16 +256,31 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s2_forward_hit = s2_forward_valid && s2_forward_hit_bits
 
   s2_flush := s2_req.uop.rob_ptr.needFlush(io.redirect)
+
+  val s2_conflict_now = s2_valid && !s2_tlb_miss && !s2_has_exception &&
+    !s2_uncache && !s2_flush && olderStoreConflict(s2_req, s2_paddr)
+  val s2_conflict_seen = RegInit(false.B)
+  when (s1_fire) {
+    s2_conflict_seen := s1_store_conflict
+  }.elsewhen (s2_flush || s2_fire) {
+    s2_conflict_seen := false.B
+  }.elsewhen (s2_conflict_now) {
+    s2_conflict_seen := true.B
+  }
+  val s2_store_conflict = s2_conflict_seen || s2_conflict_now
   
   // ========== Stage 2: RAW Check and Replay Decision ==========
   
   // 接收 DCache 响应
-  val s2_dcache_hit = io.dcache.fromDcache.s2_hit
-  val s2_dcache_miss = io.dcache.fromDcache.s2_miss
-  val s2_dcache_data = io.dcache.fromDcache.s2_data
-  val s2_mshr_id     = io.dcache.fromDcache.s2_mshr_id
-  val s2_dcache_replay_mshr = io.dcache.fromDcache.s2_replay
-  val s2_dcache_replay_array_conflict = io.dcache.fromDcache.s2_data_array_conflict
+  // DCache completes S2 without waiting for LoadUnit writeback. Preserve
+  // its first response if this load stalls behind an occupied S3.
+  val s2_dcache_resp_valid = RegNext(s1_fire, false.B)
+  val s2_dcache_miss = DataHoldBypass(io.dcache.fromDcache.s2_miss, s2_dcache_resp_valid)
+  val s2_dcache_data = DataHoldBypass(io.dcache.fromDcache.s2_data, s2_dcache_resp_valid)
+  val s2_mshr_id = DataHoldBypass(io.dcache.fromDcache.s2_mshr_id, s2_dcache_resp_valid)
+  val s2_dcache_replay_mshr = DataHoldBypass(io.dcache.fromDcache.s2_replay, s2_dcache_resp_valid)
+  val s2_dcache_replay_array_conflict =
+    DataHoldBypass(io.dcache.fromDcache.s2_data_array_conflict, s2_dcache_resp_valid)
 
   dontTouch(s2_dcache_data)
   
@@ -291,14 +325,16 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   )
   val s2_need_replay = !s2_has_exception && (
     s2_tlb_need_replay ||
-    s2_cache_need_replay
+    s2_cache_need_replay ||
+    s2_store_conflict
   )
 
   val s2_replay_case = Mux(s2_tlb_miss, LoadReplayCauses.tlbMiss.U(4.W),
-    Mux(s2_forward_wait_replay, LoadReplayCauses.storeDataWait.U(4.W),
-      Mux(s2_dcache_array_conflict_replay, LoadReplayCauses.dataArrayConflict.U(4.W),
-        Mux(s2_dcache_mshr_replay, LoadReplayCauses.mshrBackpressure.U(4.W),
-          LoadReplayCauses.mshrRefill.U(4.W)))))
+    Mux(s2_store_conflict, LoadReplayCauses.storeLoadConflict.U(4.W),
+      Mux(s2_forward_wait_replay, LoadReplayCauses.storeDataWait.U(4.W),
+        Mux(s2_dcache_array_conflict_replay, LoadReplayCauses.dataArrayConflict.U(4.W),
+          Mux(s2_dcache_mshr_replay, LoadReplayCauses.mshrBackpressure.U(4.W),
+            LoadReplayCauses.mshrRefill.U(4.W))))))
 
   val s2_stq_ptr = Wire(new stqPtr)
   s2_stq_ptr := s2_req.uop.stq_ptr
@@ -345,15 +381,6 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s3_uncache = RegEnable(s2_uncache, false.B, s2_fire)
   val s3_mmio = RegEnable(s2_mmio, false.B, s2_fire)
   
-  // s3_ready取决于LoadQueue update接口和writeBack是否能接收
-  // 简化：假设writeBack总是ready，主要看LoadQueue
-  val s3_cached_ready = io.lq.update.ready
-  val s3_uncache_ready = io.uncache.ready
-  s3_ready := !s3_valid || s3_flush || Mux(s3_uncache, s3_uncache_ready, s3_cached_ready)
-
-
-
-  
   val s3_req = RegEnable(s2_req, s2_fire )
   val s3_tlb_miss = RegEnable(s2_tlb_miss, false.B, s2_fire)
   val s3_paddr = RegEnable(s2_paddr, s2_fire )
@@ -369,6 +396,10 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s3_wb_needed = !s3_uncache && !s3_need_replay
   val s3_sink_ready =
     Mux(s3_uncache, io.uncache.ready, io.lq.update.ready)
+  // Do not overwrite S3 while its normal writeback is blocked. Replay does
+  // not need the writeback port, only acceptance of the LQ update.
+  s3_ready := !s3_valid || s3_flush ||
+    (s3_sink_ready && (!s3_wb_needed || io.writeBack.ready))
 
   s3_fire := s3_valid &&
              !s3_flush &&
@@ -376,6 +407,13 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
              (!s3_wb_needed || io.writeBack.ready)
 
   s3_flush := s3_req.uop.rob_ptr.needFlush(io.redirect)
+
+  // Cover loads which have left the early replay checks but are not yet
+  // recorded as executed in LQ. Valid is deliberately independent of fire.
+  io.rawInFlight.valid := s3_valid && !s3_flush && !s3_tlb_miss &&
+    !s3_has_exception && !s3_uncache && !s3_need_replay
+  io.rawInFlight.bits.uop := s3_req.uop
+  io.rawInFlight.bits.paddr := s3_paddr
   
   // ========== Stage 3: Writeback ==========
 

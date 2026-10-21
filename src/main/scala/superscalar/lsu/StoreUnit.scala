@@ -47,6 +47,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
     
     // LoadQueue 接口（用于 RAW 检查）
     val lq_raw = Flipped(new LoadQueueRAWCheckIO)
+    val loadConflict = Output(Valid(new StoreLoadQuery))
     
     // 控制信号
     val redirect = Flipped(Valid(new RedirectBundle))
@@ -131,6 +132,13 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
     freechips.rocketchip.rocket.Causes.misaligned_store.U,  // 对齐异常
     s1_exc_cause  // TLB异常（页错误或访问违例）
   )
+
+  // Broadcast before the SQ address registers update. Keep valid during a
+  // stall: a load must not miss an older store just because SQ reads old state.
+  io.loadConflict.valid := s1_valid && !s1_tlb_miss && !s1_has_exception && !s1_flush
+  io.loadConflict.bits.sqIdx := s1_req.uop.stq_ptr
+  io.loadConflict.bits.paddr := s1_paddr
+  io.loadConflict.bits.mask := GenWriteMask(s1_req.vaddr, s1_req.uop.mem_size)
   
   // 更新 StoreQueue：标记地址已就绪（只在没有异常时更新）
   io.sq.update_addr.valid := s1_fire && !s1_has_exception && !s1_flush
@@ -158,11 +166,15 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   val s2_exception_cause = RegEnable(s1_exception_cause, 0.U(ssParams.xlen.W), s1_fire)
   val s2_mmio = RegEnable(s1_mmio, false.B, s1_fire)
 
+  // RAW 违例检查：查询 LoadQueue 中是否有更年轻的、相同地址的 Load
+  // 只在没有异常时进行RAW检查
+  io.lq_raw.check.valid := s2_valid && !s2_tlb_miss && !s2_has_exception && !s2_flush
+  io.lq_raw.check.bits.sqIdx := s2_req.uop.stq_ptr
+  io.lq_raw.check.bits.paddr := s2_paddr
+  io.lq_raw.check.bits.mask := GenWriteMask(s2_req.vaddr, s2_req.uop.mem_size)
 
   s2_flush := s2_req.uop.rob_ptr.needFlush(io.redirect)
 
-
-  
   // ========== Stage 3: Writeback ==========
 
   // s3_valid/ready/fire
@@ -177,25 +189,19 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   val s3_paddr = RegEnable(s2_paddr, 0.U(PAddrBits.W), s2_fire)
   val s3_mmio = RegEnable(s2_mmio, false.B, s2_fire)
 
-  // RAW 违例检查：查询 LoadQueue 中是否有更年轻的、相同地址的 Load
-  // 只在没有异常时进行RAW检查
-  io.lq_raw.check.valid := s3_valid && !s3_tlb_miss && !s3_has_exception && !s3_flush
-  io.lq_raw.check.bits.sqIdx := s3_req.uop.stq_ptr
-  io.lq_raw.check.bits.paddr := s3_paddr
-  io.lq_raw.check.bits.mask := GenWriteMask(s3_req.vaddr, s3_req.uop.mem_size)
 
-  val s3_raw_violation = io.lq_raw.check.resp.violation
-  val s3_raw_ldIdx = io.lq_raw.check.resp.ldIdx
-  val s3_raw_robPtr = io.lq_raw.check.resp.robPtr
-  val s3_raw_ftqPtr = io.lq_raw.check.resp.ftqPtr
-  val s3_raw_pc = io.lq_raw.check.resp.pc
-  val s3_raw_stIdx = io.lq_raw.check.resp.stIdx
+  val s3_raw_violation = RegEnable(io.lq_raw.check.resp.violation,s2_fire)
+  val s3_raw_ldIdx = RegEnable(io.lq_raw.check.resp.ldIdx,s2_fire)
+  val s3_raw_robPtr = RegEnable(io.lq_raw.check.resp.robPtr,s2_fire)
+  val s3_raw_ftqPtr = RegEnable(io.lq_raw.check.resp.ftqPtr,s2_fire)
+  val s3_raw_pc = RegEnable(io.lq_raw.check.resp.pc,s2_fire)
+  val s3_raw_stIdx = RegEnable(io.lq_raw.check.resp.stIdx,s2_fire)
   
   // 如果发生 RAW 违例，发起重定向
   val s3_raw_load_flush = s3_raw_robPtr.needFlush(io.redirect)
 
   io.sq.redirect <> DontCare
-  io.sq.redirect.valid := s3_raw_violation && !s3_flush && !s3_raw_load_flush
+  io.sq.redirect.valid := s3_valid && s3_raw_violation && !s3_flush && !s3_raw_load_flush
   io.sq.redirect.bits.ftqPtr := s3_raw_ftqPtr
   io.sq.redirect.bits.ldqPtr := s3_raw_ldIdx
   io.sq.redirect.bits.robPtr := s3_raw_robPtr

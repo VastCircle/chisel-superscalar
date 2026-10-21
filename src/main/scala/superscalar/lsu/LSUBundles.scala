@@ -21,6 +21,33 @@ object LoadReplayCauses {
   val storeDataWait = 3
   val tlbMiss = 4
   val dataArrayConflict = 5
+  val storeLoadConflict = 6
+}
+
+// Masks use the same unshifted encoding as StoreQueueAddrUpdateReq.
+class StoreLoadQuery(implicit p: Parameters) extends SSBundle {
+  val sqIdx = new stqPtr
+  val paddr = UInt(PAddrBits.W)
+  val mask = UInt((ssParams.xlen / 8).W)
+}
+
+class LoadRAWInFlight(implicit p: Parameters) extends SSBundle {
+  val uop = new MicroOp
+  val paddr = UInt(PAddrBits.W)
+}
+
+object LoadStoreConflict {
+  def byteOverlap(storePaddr: UInt, storeMask: UInt, loadPaddr: UInt, loadSize: UInt): Bool = {
+    val storeBytes = Wire(UInt(8.W))
+    val loadBytes = Wire(UInt(8.W))
+    val loadMask = MuxLookup(loadSize, 0.U(8.W))(Seq(
+      0.U -> 1.U(8.W), 1.U -> 3.U(8.W),
+      2.U -> 15.U(8.W), 3.U -> 255.U(8.W)
+    ))
+    storeBytes := storeMask << storePaddr(2, 0)
+    loadBytes := loadMask << loadPaddr(2, 0)
+    (storePaddr >> 3) === (loadPaddr >> 3) && (storeBytes & loadBytes).orR
+  }
 }
 
 /**
@@ -134,11 +161,7 @@ class LoadQueueRAWCheckIO(implicit p: Parameters) extends SSBundle {
   
   val check = new Bundle {
     val valid = Input(Bool())
-    val bits = Input(new Bundle {
-      val sqIdx = new stqPtr
-      val paddr = UInt(PAddrBits.W)
-      val mask  = UInt((ssParams.xlen/8).W)       // 字节掩码（8bit）
-    })
+    val bits = Input(new StoreLoadQuery)
     val resp = Output(new Bundle {
       val violation = Bool()
       val ldIdx = new lqPtr
@@ -468,6 +491,8 @@ class LoadQueueIO(implicit p: Parameters) extends SSBundle {
   
   // RAW check interface - support multiple checks per cycle
   val raw_check = Vec(backendParams.numLsuExu, new LoadQueueRAWCheckIO)
+  // S3 remains visible here until its completion update is registered.
+  val rawInFlight = Input(Vec(backendParams.numLoadPipe, Valid(new LoadRAWInFlight)))
   
   // Commit interface (from ROB via LSU) - support multiple commits per cycle
   val commit = Vec(ssParams.commitWidth, Flipped(Valid(new LoadQueueCommitReq)))

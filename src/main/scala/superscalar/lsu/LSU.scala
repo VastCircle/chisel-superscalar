@@ -167,6 +167,10 @@ class LSU(implicit p: Parameters) extends SSModule {
   for (i <- 0 until backendParams.numLsuExu) {
     loadQueue.io.raw_check(i) <> storeUnits(i).io.lq_raw
   }
+  for ((loadUnit, i) <- loadUnits.zipWithIndex) {
+    loadUnit.io.storeConflict := VecInit(storeUnits.map(_.io.loadConflict))
+    loadQueue.io.rawInFlight(i) := loadUnit.io.rawInFlight
+  }
   
   // LoadQueue重发接口
   // 简化：只连接第一个LoadUnit的replay接口
