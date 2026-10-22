@@ -155,6 +155,7 @@ class TLB(nEntries: Int, nPorts: Int)(implicit p: Parameters) extends SSModule {
     pmaPmpCheckers(i).io.privMode := effectivePriv(req)
     pmaPmpCheckers(i).io.pmpcfg := io.csr.pmpcfg
     pmaPmpCheckers(i).io.pmpaddr := io.csr.pmpaddr
+    pmaPmpCheckers(i).io.pmpmask := io.csr.pmpmask
 
     io.resp(i).paddr := physicalPaddr
     io.resp(i).miss := false.B

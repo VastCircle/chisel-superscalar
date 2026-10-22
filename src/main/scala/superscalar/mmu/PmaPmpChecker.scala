@@ -12,20 +12,21 @@ class PmaPmpChecker(
   require(regions.nonEmpty, "PMA checker requires at least one region")
 
   val io = IO(new Bundle {
-    val paddr = Input(UInt(PAddrBits.W))
+    val paddr = Input(UInt(PAddrBits.W)) // 本次访问的物理起始地址
     // Log2 of the number of bytes covered by this access.
-    val size = Input(UInt(MmuConstants.accessSizeWidth.W))
-    val access = Input(UInt(MmuAccessType.width.W))
-    val privMode = Input(UInt(2.W))
-    val pmpcfg = Input(Vec(4, UInt(ssParams.xlen.W)))
+    val size = Input(UInt(MmuConstants.accessSizeWidth.W)) // 访问字节数的对数
+    val access = Input(UInt(MmuAccessType.width.W))  // 访问类型：取指、读、写
+    val privMode = Input(UInt(2.W)) // 本次访问的特权模式：M、S、U
+    val pmpcfg = Input(Vec(4, UInt(ssParams.xlen.W))) //
     val pmpaddr = Input(Vec(8, UInt(ssParams.xlen.W)))
+    val pmpmask = Input(Vec(8, UInt(PAddrBits.W)))
 
     val allow = Output(Bool())
     val cacheable = Output(Bool())
     val mmio = Output(Bool())
   })
 
-  private def inRegion(addr: UInt, region: PmaRegion): Bool = {
+  private def inRegion(addr: UInt, region: PmaRegion): Bool = { // 判断地址是否在PMA区域内
     val base = region.base.U(PAddrBits.W)
     val upper = region.base + region.size
     if (upper >= (BigInt(1) << PAddrBits)) {
@@ -35,7 +36,7 @@ class PmaPmpChecker(
     }
   }
 
-  private def pmaSignals(addr: UInt): (Bool, Bool, Bool) = {
+  private def pmaSignals(addr: UInt): (Bool, Bool, Bool) = { // 并行检查区域，再选择命中区域的属性
     val regionHits = VecInit(regions.map(region => inRegion(addr, region)))
     val pmaHit = regionHits.reduce(_ || _)
     val regionCacheable = Mux(pmaHit, Mux1H(regionHits, VecInit(regions.map(_.cacheable.B))), false.B)
@@ -56,74 +57,86 @@ class PmaPmpChecker(
 
   private def pmpMode(cfg: UInt): UInt = cfg(4, 3)
 
-  private def torHit(addr: UInt, idx: Int): Bool = {
-    val lower = if (idx == 0) 0.U(PAddrBits.W) else Cat(io.pmpaddr(idx - 1)(PAddrBits - 3, 0), 0.U(2.W))
-    val upper = Cat(io.pmpaddr(idx)(PAddrBits - 3, 0), 0.U(2.W))
-    addr >= lower && addr < upper
-  }
-
-  private def na4Hit(addr: UInt, idx: Int): Bool = {
-    val base = Cat(io.pmpaddr(idx)(PAddrBits - 3, 0), 0.U(2.W))
-    addr >= base && addr < (base + 4.U)
-  }
-
-  private def napotHit(addr: UInt, idx: Int): Bool = {
-    val raw = io.pmpaddr(idx)(PAddrBits - 3, 0)
-    val highBit = PAddrBits - 3
-    val wordAddr = addr(PAddrBits - 1, 2)
-    val hitVec = (0 to highBit).map { k =>
-      val lowMask = (BigInt(1) << (k + 1)) - 1
-      val patternOk =
-        if (k == highBit) {
-          raw.andR
-        } else {
-          raw(k, 0) === lowMask.U((k + 1).W) && !raw(k + 1)
-        }
-      val upperMatch =
-        if (k == highBit) {
-          true.B
-        } else {
-          wordAddr(highBit, k + 1) === raw(highBit, k + 1)
-        }
-      patternOk && upperMatch
-    }
-    hitVec.reduce(_ || _)
-  }
-
-  private def pmpMatchAt(addr: UInt): Vec[Bool] = {
-    VecInit((0 until 8).map { idx =>
-      val mode = pmpMode(cfgByte(idx))
-      MuxLookup(mode, false.B)(Seq(
-        0.U -> false.B,
-        1.U -> torHit(addr, idx),
-        2.U -> na4Hit(addr, idx),
-        3.U -> napotHit(addr, idx)
-      ))
-    })
-  }
-
-  // The PMP rule applies to every byte of an access, not only its first byte.
-  // This catches an aligned 8-byte load that crosses a 4-byte TOR/NA4 region.
   private val accessBytes = MuxLookup(io.size, 1.U(4.W))(Seq(
     0.U -> 1.U(4.W),
     1.U -> 2.U(4.W),
     2.U -> 4.U(4.W),
     3.U -> 8.U(4.W)
   ))
+  private val accessLastOffset = MuxLookup(io.size, 0.U(3.W))(Seq(
+    0.U -> 0.U(3.W),
+    1.U -> 1.U(3.W),
+    2.U -> 3.U(3.W),
+    3.U -> 7.U(3.W)
+  ))
+  private val accessStart = Cat(0.U(1.W), io.paddr)
+  private val accessLast = accessStart + accessLastOffset
+  private val accessInAddressSpace = !accessLast(PAddrBits)
+
+  private def rangeOverlaps(lower: UInt, upper: UInt): Bool = {
+    lower < upper && accessStart < upper && lower <= accessLast
+  }
+
+  private def rangeContainsAccess(lower: UInt, upper: UInt): Bool = {
+    lower < upper && lower <= accessStart && accessLast < upper
+  }
+
+  private def torRange(idx: Int): (UInt, UInt) = {
+    val lower = if (idx == 0) 0.U(PAddrBits.W) else Cat(io.pmpaddr(idx - 1)(PAddrBits - 3, 0), 0.U(2.W))
+    val upper = Cat(io.pmpaddr(idx)(PAddrBits - 3, 0), 0.U(2.W))
+    (Cat(0.U(1.W), lower), Cat(0.U(1.W), upper))
+  }
+
+  private def na4Range(idx: Int): (UInt, UInt) = {
+    val base = Cat(io.pmpaddr(idx)(PAddrBits - 3, 0), 0.U(2.W))
+    val lower = Cat(0.U(1.W), base)
+    val upper = lower + 4.U((PAddrBits + 1).W)
+    (lower, upper)
+  }
+
+  // NAPOT decode is maintained with the PMP CSR state, following XiangShan's
+  // PMPEntry.mask. Matching both endpoints preserves overlap/containment for
+  // accesses up to 8 bytes without rebuilding the NAPOT range on this path.
+  private def napotHit(addr: UInt, idx: Int): Bool = {
+    val base = Cat(0.U(1.W), io.pmpaddr(idx)(PAddrBits - 3, 0), 0.U(2.W))
+    val mask = Cat(0.U(1.W), io.pmpmask(idx))
+    (((addr ^ base) & ~mask) === 0.U((PAddrBits + 1).W))
+  }
+
+  private def pmpAccessMatch(idx: Int): (Bool, Bool) = {
+    val (torLower, torUpper) = torRange(idx)
+    val (na4Lower, na4Upper) = na4Range(idx)
+    val napotStartHit = napotHit(accessStart, idx)
+    val napotLastHit = napotHit(accessLast, idx)
+    val mode = pmpMode(cfgByte(idx))
+    val overlap = MuxLookup(mode, false.B)(Seq(
+      1.U -> rangeOverlaps(torLower, torUpper),
+      2.U -> rangeOverlaps(na4Lower, na4Upper),
+      3.U -> (napotStartHit || napotLastHit)
+    ))
+    val contains = MuxLookup(mode, false.B)(Seq(
+      1.U -> rangeContainsAccess(torLower, torUpper),
+      2.U -> rangeContainsAccess(na4Lower, na4Upper),
+      3.U -> (napotStartHit && napotLastHit)
+    ))
+    (overlap, contains)
+  }
+
+  // PMA is still checked per byte because static PMA regions are independent
+  // of PMP's 4-byte minimum grain and an access may cross their boundaries.
   private val byteChecks = (0 until MmuConstants.maxAccessBytes).map { offset =>
     val byteAddr = Wire(UInt(PAddrBits.W))
     byteAddr := io.paddr + offset.U(PAddrBits.W)
     val active = offset.U(4.W) < accessBytes
     val (pmaAllow, cacheable, mmio) = pmaSignals(byteAddr)
-    (active, pmaAllow, cacheable, mmio, pmpMatchAt(byteAddr))
+    (active, pmaAllow, cacheable, mmio)
   }
 
-  // A PMP entry that matches any byte owns the whole access.  The access is
-  // legal only when that first matching entry also contains every active byte;
-  // a later entry cannot rescue a request that straddles two PMP regions.
-  val pmpHitAny = VecInit((0 until 8).map { idx =>
-    byteChecks.map { case (active, _, _, _, matches) => active && matches(idx) }.reduce(_ || _)
-  })
+  // The lowest-numbered PMP region that overlaps any part of the access owns
+  // it; that same region must contain the entire access.
+  private val pmpAccessMatches = (0 until 8).map(pmpAccessMatch)
+  val pmpHitAny = VecInit(pmpAccessMatches.map(_._1))
+  val pmpContainsAccess = VecInit(pmpAccessMatches.map(_._2))
   val pmpFirstMatchVec = VecInit((0 until 8).map { idx =>
     val priorMatch = if (idx == 0) false.B else pmpHitAny.take(idx).reduce(_ || _)
     pmpHitAny(idx) && !priorMatch
@@ -132,10 +145,8 @@ class PmaPmpChecker(
   val pmpMatchedCfg = Mux(pmpMatched,
     Mux1H(pmpFirstMatchVec, VecInit((0 until 8).map(cfgByte))),
     0.U(8.W))
-  val pmpMatchedAligned = Mux(pmpMatched,
-    Mux1H(pmpFirstMatchVec, VecInit((0 until 8).map { idx =>
-      byteChecks.map { case (active, _, _, _, matches) => !active || matches(idx) }.reduce(_ && _)
-    })),
+  val pmpMatchedContainsAccess = Mux(pmpMatched,
+    Mux1H(pmpFirstMatchVec, pmpContainsAccess),
     false.B)
   val pmpMatchedLocked = pmpMatched && pmpMatchedCfg(7)
   val pmpPermR = pmpMatched && pmpMatchedCfg(0)
@@ -157,14 +168,14 @@ class PmaPmpChecker(
   val isMachineMode = io.privMode === PrivMode.M
   val pmpAccessAllow = Mux(
     pmpMatched,
-    pmpMatchedAligned && Mux(isMachineMode && !pmpMatchedLocked, true.B, pmpAllow),
+    pmpMatchedContainsAccess && Mux(isMachineMode && !pmpMatchedLocked, true.B, pmpAllow),
     isMachineMode
-  )
+  ) && accessInAddressSpace
 
-  io.allow := byteChecks.map { case (active, allow, _, _, _) => !active || allow }.reduce(_ && _) &&
+  io.allow := byteChecks.map { case (active, allow, _, _) => !active || allow }.reduce(_ && _) &&
     pmpAccessAllow
   io.cacheable := byteChecks.map {
-    case (active, _, cacheable, mmio, _) => !active || (cacheable && !mmio)
+    case (active, _, cacheable, mmio) => !active || (cacheable && !mmio)
   }.reduce(_ && _)
-  io.mmio := byteChecks.map { case (active, _, _, mmio, _) => active && mmio }.reduce(_ || _)
+  io.mmio := byteChecks.map { case (active, _, _, mmio) => active && mmio }.reduce(_ || _)
 }

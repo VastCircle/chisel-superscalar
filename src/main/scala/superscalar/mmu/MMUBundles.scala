@@ -37,6 +37,22 @@ class MmuCsrContext(implicit p: Parameters) extends SSBundle {
   // for compatibility with the existing CSR interface.
   val pmpcfg = Vec(4, UInt(ssParams.xlen.W))
   val pmpaddr = Vec(8, UInt(ssParams.xlen.W))
+  // Predecoded NAPOT masks, updated with the PMP CSRs to keep decode out of
+  // the translation request path.
+  val pmpmask = Vec(8, UInt(MmuConstants.PAddrBits.W))
+}
+
+object PmpAddressMask {
+  /** Build the byte-address compare mask used by NAPOT matching. */
+  def apply(cfgByte: UInt, pmpaddr: UInt, pAddrBits: Int): UInt = {
+    val rawWidth = pAddrBits - 2
+    val encodedAddr = Cat(pmpaddr(rawWidth - 1, 0), cfgByte(3))
+    // The low one bits of the NAPOT encoding identify the ignored address
+    // bits. Keep the addition at the encoded width so an all-ones encoding
+    // wraps and produces a mask covering the complete physical address space.
+    val encodedMask = encodedAddr & ~(encodedAddr + 1.U(encodedAddr.getWidth.W))
+    Cat(encodedMask(rawWidth - 1, 0), "b11".U(2.W))
+  }
 }
 
 class SfenceReq(implicit p: Parameters) extends SSBundle {

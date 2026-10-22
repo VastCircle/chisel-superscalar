@@ -120,6 +120,29 @@ class CSRFileTest extends AnyFlatSpec with ChiselScalatestTester {
     }
   }
 
+  it should "keep predecoded PMP masks synchronized with writable CSR state" in {
+    test(new CSRFile) { dut =>
+      initInputs(dut)
+
+      // Changing the address while the entry is OFF stores a temporary mask;
+      // changing pmpcfg to NAPOT must recompute it from the new encoding.
+      writeCsr(dut, CSRAddr.pmpaddr0, BigInt("20000001", 16))
+      writeCsr(dut, CSRAddr.pmpcfg0, BigInt("19", 16))
+      dut.io.mmu.pmpmask(0).expect(15.U) // 16-byte NAPOT region
+
+      // An unlocked address write updates both the architectural address and
+      // its derived mask in the same CSR update.
+      writeCsr(dut, CSRAddr.pmpaddr0, BigInt("20000000", 16))
+      dut.io.mmu.pmpmask(0).expect(7.U) // 8-byte NAPOT region
+
+      // Locking the entry freezes the address and its corresponding mask.
+      writeCsr(dut, CSRAddr.pmpcfg0, BigInt("99", 16))
+      writeCsr(dut, CSRAddr.pmpaddr0, BigInt("20000001", 16))
+      dut.io.mmu.pmpaddr(0).expect(BigInt("20000000", 16).U)
+      dut.io.mmu.pmpmask(0).expect(7.U)
+    }
+  }
+
   it should "apply NutShell delegation and supervisor alias masks" in {
     test(new CSRFile) { dut =>
       initInputs(dut)

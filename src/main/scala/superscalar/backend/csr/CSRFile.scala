@@ -6,7 +6,7 @@ import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import freechips.rocketchip.rocket.Causes
 import difftest._
-import superscalar.mmu.MmuCsrContext
+import superscalar.mmu.{MmuCsrContext, PmpAddressMask}
 import freechips.rocketchip.tile.TileInterrupts
 
 
@@ -280,6 +280,7 @@ class CSRFile(implicit p: Parameters) extends SSModule {
 
   val reg_pmpcfg = RegInit(VecInit(Seq.fill(4)(0.U(xlen.W))))
   val reg_pmpaddr = RegInit(VecInit(Seq.fill(16)(0.U(xlen.W))))
+  val reg_pmpmask = RegInit(VecInit(Seq.fill(pmpActiveEntries)(0.U(PAddrBits.W))))
   val reg_mcycle = RegInit(0.U(xlen.W))
   val reg_time = RegInit(0.U(xlen.W))
   val reg_minstret = RegInit(0.U(xlen.W))
@@ -402,6 +403,13 @@ class CSRFile(implicit p: Parameters) extends SSModule {
             Mux(oldByte(7), cfg, overwritePmpCfgByte(cfg, idx, newByte))
         }
         reg_pmpcfg(0) := nextCfg
+        for (idx <- 0 until pmpActiveEntries) {
+          reg_pmpmask(idx) := PmpAddressMask(
+            pmpCfgByte(nextCfg, idx),
+            reg_pmpaddr(idx),
+            PAddrBits
+          )
+        }
       } .otherwise {
         // Keep the unimplemented higher PMP banks readable without allowing
         // them to affect the eight entries exposed to the MMU.
@@ -409,6 +417,9 @@ class CSRFile(implicit p: Parameters) extends SSModule {
       }
     } .elsewhen (CSRAddr.isPmpaddr(writeAddr)) {
       val idx = CSRAddr.pmpaddrIdx(writeAddr)
+      val currentCfg = MuxLookup(idx, 0.U(8.W))((0 until pmpActiveEntries).map { i =>
+        i.U -> pmpCfgByte(reg_pmpcfg(0), i)
+      })
       val currentLocked = MuxLookup(idx, true.B)((0 until pmpActiveEntries).map { i =>
         i.U -> pmpCfgByte(reg_pmpcfg(0), i)(7)
       })
@@ -417,10 +428,16 @@ class CSRFile(implicit p: Parameters) extends SSModule {
           pmpCfgByte(reg_pmpcfg(0), i + 1)(4, 3) === 1.U)
       })
       when (idx < pmpActiveEntries.U && !currentLocked && !nextTorLocked) {
-        reg_pmpaddr(idx) := maskWrite(
+        val nextAddr = maskWrite(
           reg_pmpaddr(idx),
           writeData,
           pmpaddrWriteMask
+        )
+        reg_pmpaddr(idx) := nextAddr
+        reg_pmpmask(idx(2, 0)) := PmpAddressMask(
+          currentCfg,
+          nextAddr,
+          PAddrBits
         )
       }
     } .otherwise {
@@ -673,5 +690,6 @@ class CSRFile(implicit p: Parameters) extends SSModule {
   io.mmu.pmpcfg := reg_pmpcfg
   for (idx <- io.mmu.pmpaddr.indices) {
     io.mmu.pmpaddr(idx) := reg_pmpaddr(idx)
+    io.mmu.pmpmask(idx) := reg_pmpmask(idx)
   }
 }

@@ -35,6 +35,7 @@ class PTW(implicit p: Parameters) extends SSModule {
   private val privModeReg = Reg(UInt(2.W))
   private val pmpcfgReg = Reg(Vec(4, UInt(ssParams.xlen.W)))
   private val pmpaddrReg = Reg(Vec(8, UInt(ssParams.xlen.W)))
+  private val pmpmaskReg = Reg(Vec(8, UInt(PAddrBits.W)))
 
   private val levelReg = Reg(UInt(2.W))
   private val tablePpnReg = Reg(UInt(ppnBits.W))
@@ -50,6 +51,7 @@ class PTW(implicit p: Parameters) extends SSModule {
   walkChecker.io.privMode := PrivMode.S
   walkChecker.io.pmpcfg := pmpcfgReg
   walkChecker.io.pmpaddr := pmpaddrReg
+  walkChecker.io.pmpmask := pmpmaskReg
 
   private def vpn(level: UInt, vaddr: UInt): UInt = {
     val vpn0 = vaddr(20, 12)
@@ -153,6 +155,7 @@ class PTW(implicit p: Parameters) extends SSModule {
     privModeReg := io.csr.privMode
     pmpcfgReg := io.csr.pmpcfg
     pmpaddrReg := io.csr.pmpaddr
+    pmpmaskReg := io.csr.pmpmask
     levelReg := 2.U
     tablePpnReg := io.csr.satp(ppnBits - 1, 0)
     pteAddrReg := Cat(io.csr.satp(ppnBits - 1, 0), 0.U(MmuConstants.pageOffsetBits.W)) +
