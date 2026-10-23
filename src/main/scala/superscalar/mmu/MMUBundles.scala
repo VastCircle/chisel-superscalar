@@ -42,6 +42,43 @@ class MmuCsrContext(implicit p: Parameters) extends SSBundle {
   val pmpmask = Vec(8, UInt(MmuConstants.PAddrBits.W))
 }
 
+// Compact pre-decode state for the second half of a PMP check.  The address
+// comparisons and per-entry range containment are computed before this
+// bundle is registered; S2 performs priority selection and permission checks.
+class PmpMatchInfo(implicit p: Parameters) extends SSBundle {
+  val hitVec = Vec(8, Bool())
+  val containsVec = Vec(8, Bool())
+  val cfgVec = Vec(8, UInt(8.W))
+  val access = UInt(MmuAccessType.width.W)
+  val privMode = UInt(2.W)
+  val accessInAddressSpace = Bool()
+}
+
+object PmpMatchInfo {
+  def allow(info: PmpMatchInfo): Bool = {
+    val firstMatch = VecInit((0 until 8).map { idx =>
+      val priorMatch = if (idx == 0) false.B else info.hitVec.take(idx).reduce(_ || _)
+      info.hitVec(idx) && !priorMatch
+    })
+    val matched = firstMatch.asUInt.orR
+    val matchedCfg = Mux(matched, Mux1H(firstMatch, info.cfgVec), 0.U(8.W))
+    val matchedContainsAccess = Mux(matched, Mux1H(firstMatch, info.containsVec), false.B)
+    val matchedLocked = matched && matchedCfg(7)
+    val permR = matched && matchedCfg(0)
+    val permW = matched && matchedCfg(1) && matchedCfg(0)
+    val permX = matched && matchedCfg(2)
+    val pmpPermission = MuxLookup(info.access, true.B)(Seq(
+      MmuAccessType.fetch -> permX,
+      MmuAccessType.load -> permR,
+      MmuAccessType.store -> permW
+    ))
+    val isMachineMode = info.privMode === superscalar.backend.csr.PrivMode.M
+    val matchedAllow = matchedContainsAccess &&
+      Mux(isMachineMode && !matchedLocked, true.B, pmpPermission)
+    Mux(matched, matchedAllow, isMachineMode) && info.accessInAddressSpace
+  }
+}
+
 object PmpAddressMask {
   /** Build the byte-address compare mask used by NAPOT matching. */
   def apply(cfgByte: UInt, pmpaddr: UInt, pAddrBits: Int): UInt = {
@@ -78,6 +115,12 @@ class TranslationResp(implicit p: Parameters) extends SSBundle {
   val excCause = UInt(ssParams.xlen.W)
   val cacheable = Bool()
   val mmio = Bool()
+  // Data-side PMP/PMA result.  DTLB returns this one cycle after the
+  // translation response so LSU S2 can consume it independently of S1.
+  val pmpValid = Bool()
+  val pmpException = Bool()
+  val pmpCacheable = Bool()
+  val pmpMmio = Bool()
 }
 
 class ITLBReq(implicit p: Parameters) extends SSBundle {

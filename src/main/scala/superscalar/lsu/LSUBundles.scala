@@ -300,10 +300,16 @@ class TLBReq(implicit p: Parameters) extends SSBundle {
   val resp = Input(new Bundle {
     val paddr = UInt(PAddrBits.W)
     val miss = Bool()
+    // Translation/page exceptions are available in the TLB response stage.
     val exception = Bool()
     val exc_cause = UInt(ssParams.xlen.W)
     val cacheable = Bool()
     val mmio = Bool()
+    // DTLB PMP/PMA response is aligned with the consumer's S2 stage.
+    val pmp_valid = Bool()
+    val pmp_exception = Bool()
+    val pmp_cacheable = Bool()
+    val pmp_mmio = Bool()
   })
 }
 

@@ -16,7 +16,7 @@ class TLBIO(nPorts: Int)(implicit p: Parameters) extends SSBundle {
   val sfence = Input(Valid(new SfenceReq))
 }
 
-class TLB(nEntries: Int, nPorts: Int)(implicit p: Parameters) extends SSModule {
+class TLB(nEntries: Int, nPorts: Int, delayPmp: Boolean = false)(implicit p: Parameters) extends SSModule {
   require(nEntries > 0, "TLB requires at least one entry")
 
   val io = IO(new TLBIO(nPorts))
@@ -157,12 +157,39 @@ class TLB(nEntries: Int, nPorts: Int)(implicit p: Parameters) extends SSModule {
     pmaPmpCheckers(i).io.pmpaddr := io.csr.pmpaddr
     pmaPmpCheckers(i).io.pmpmask := io.csr.pmpmask
 
+    // Data-side PMP is deliberately registered after the translated
+    // physical address is available.  This breaks the CSR -> PMP -> LSU
+    // control path while keeping the translation response in S1.  The ITLB
+    // instance passes delayPmp = false and retains its same-cycle behavior.
+    val pmpValid = if (delayPmp) RegNext(reqValid, false.B) else reqValid
+    val pmpMatch = if (delayPmp) {
+      RegEnable(pmaPmpCheckers(i).io.pmpMatch, 0.U.asTypeOf(new PmpMatchInfo), reqValid)
+    } else {
+      pmaPmpCheckers(i).io.pmpMatch
+    }
+    val pmpAllow = if (delayPmp) PmpMatchInfo.allow(pmpMatch)
+    else pmaPmpCheckers(i).io.pmpAllow
+    val pmpCacheable = if (delayPmp) {
+      RegEnable(pmaPmpCheckers(i).io.cacheable, reqValid)
+    } else {
+      pmaPmpCheckers(i).io.cacheable
+    }
+    val pmpMmio = if (delayPmp) {
+      RegEnable(pmaPmpCheckers(i).io.mmio, reqValid)
+    } else {
+      pmaPmpCheckers(i).io.mmio
+    }
+
     io.resp(i).paddr := physicalPaddr
     io.resp(i).miss := false.B
     io.resp(i).exception := false.B
     io.resp(i).excCause := 0.U
     io.resp(i).cacheable := false.B
     io.resp(i).mmio := false.B
+    io.resp(i).pmpValid := pmpValid
+    io.resp(i).pmpException := pmpValid && !pmpAllow
+    io.resp(i).pmpCacheable := pmpCacheable
+    io.resp(i).pmpMmio := pmpMmio
 
     io.missReq(i).valid := false.B
     io.missReq(i).bits.vaddr := req.vaddr
@@ -172,9 +199,16 @@ class TLB(nEntries: Int, nPorts: Int)(implicit p: Parameters) extends SSModule {
       when (!needTranslate) {
         io.resp(i).cacheable := pmaPmpCheckers(i).io.cacheable
         io.resp(i).mmio := pmaPmpCheckers(i).io.mmio
-        when (!pmaPmpCheckers(i).io.allow) {
-          io.resp(i).exception := true.B
-          io.resp(i).excCause := accessFaultCause(req.access)
+        if (delayPmp) {
+          when (!pmaPmpCheckers(i).io.pmaAllow) {
+            io.resp(i).exception := true.B
+            io.resp(i).excCause := accessFaultCause(req.access)
+          }
+        } else {
+          when (!pmaPmpCheckers(i).io.allow) {
+            io.resp(i).exception := true.B
+            io.resp(i).excCause := accessFaultCause(req.access)
+          }
         }
       } .elsewhen (!canonical(req)) {
         io.resp(i).exception := true.B
@@ -194,9 +228,16 @@ class TLB(nEntries: Int, nPorts: Int)(implicit p: Parameters) extends SSModule {
       } .otherwise {
         io.resp(i).cacheable := pmaPmpCheckers(i).io.cacheable
         io.resp(i).mmio := pmaPmpCheckers(i).io.mmio
-        when (!pmaPmpCheckers(i).io.allow) {
-          io.resp(i).exception := true.B
-          io.resp(i).excCause := accessFaultCause(req.access)
+        if (delayPmp) {
+          when (!pmaPmpCheckers(i).io.pmaAllow) {
+            io.resp(i).exception := true.B
+            io.resp(i).excCause := accessFaultCause(req.access)
+          }
+        } else {
+          when (!pmaPmpCheckers(i).io.allow) {
+            io.resp(i).exception := true.B
+            io.resp(i).excCause := accessFaultCause(req.access)
+          }
         }
       }
     }

@@ -161,6 +161,22 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   // val s1_uncache = DataHoldBypass(!io.tlb.resp.miss && !io.tlb.resp.exception && !io.tlb.resp.cacheable,RegNext(s0_fire))
   val s1_mmio_from_tlb = DataHoldBypass(io.tlb.resp.mmio, RegNext(s0_fire))
   val s1_mmio = Mux(s1_misalign_exception, false.B, s1_mmio_from_tlb)
+  // PMP normally arrives after this request enters S2. If S1 is blocked, save
+  // the early response so the shared TLB port cannot overwrite its result.
+  val s1_pmp_hold_valid = RegInit(false.B)
+  val s1_pmp_hold_exception = RegInit(false.B)
+  val s1_pmp_hold_cacheable = RegInit(false.B)
+  val s1_pmp_hold_mmio = RegInit(false.B)
+  // A response following last cycle's S1 transfer belongs to that older S2
+  // request; only an unconsumed response can be saved for the current S1.
+  val s1_pmp_for_this_req = io.tlb.resp.pmp_valid && !RegNext(s1_fire, false.B)
+  val s1_pmp_available = s1_pmp_hold_valid || s1_pmp_for_this_req
+  val s1_pmp_exception = Mux(s1_pmp_hold_valid,
+    s1_pmp_hold_exception, io.tlb.resp.pmp_exception)
+  val s1_pmp_cacheable = Mux(s1_pmp_hold_valid,
+    s1_pmp_hold_cacheable, io.tlb.resp.pmp_cacheable)
+  val s1_pmp_mmio = Mux(s1_pmp_hold_valid,
+    s1_pmp_hold_mmio, io.tlb.resp.pmp_mmio)
   val s1_uncache = Mux(
     s1_misalign_exception,
     false.B,
@@ -198,7 +214,9 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s1_store_conflict = s1_conflict_seen || s1_conflict_now
 
   val s1_dcache_kill = s1_tlb_miss || s1_has_exception || s1_flush || s1_uncache
-  val s1_forward_ready = io.storeForward.req.ready || s1_dcache_kill
+  val s1_dcache_kill_with_pmp = s1_dcache_kill ||
+    (s1_pmp_available && s1_pmp_exception)
+  val s1_forward_ready = io.storeForward.req.ready || s1_dcache_kill_with_pmp
 
   // Keep both S1 stages aligned while either the DCache data array or
   // store-forwarding SRAM prevents this request from advancing.
@@ -208,17 +226,27 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
 
   s1_fire := s1_valid && s2_ready && !s1_flush &&
     io.dcache.fromDcache.s1_ready && s1_forward_ready
+
+  when (s1_flush || s1_fire) {
+    s1_pmp_hold_valid := false.B
+  } .elsewhen (s1_valid && s1_pmp_for_this_req && !s1_fire) {
+    s1_pmp_hold_valid := true.B
+    s1_pmp_hold_exception := io.tlb.resp.pmp_exception
+    s1_pmp_hold_cacheable := io.tlb.resp.pmp_cacheable
+    s1_pmp_hold_mmio := io.tlb.resp.pmp_mmio
+  }
   
   // DCache data 访问
   io.dcache.toDcache.s1_paddr := s1_paddr
-  io.dcache.toDcache.s1_kill := s1_dcache_kill
+  io.dcache.toDcache.s1_kill := s1_dcache_kill_with_pmp
   // DCache has its own S1 register, but the request also depends on the
   // store-forwarding lookup.  Keep both pipelines on the same transfer.
   io.dcache.toDcache.s1_allow := s1_valid && s2_ready && !s1_flush && s1_forward_ready
   
   // Store 前递查询
 
-  io.storeForward.req.valid := s1_fire && !s1_uncache
+  io.storeForward.req.valid := s1_fire && !s1_uncache &&
+    !(s1_pmp_available && s1_pmp_exception)
   io.storeForward.req.bits.vaddr := s1_req.vaddr
   io.storeForward.req.bits.paddr := s1_paddr
   io.storeForward.req.bits.size := s1_req.uop.mem_size
@@ -242,10 +270,41 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s2_req = RegEnable(s1_req, s1_fire)
   val s2_paddr = RegEnable(s1_paddr, s1_fire)
   val s2_tlb_miss = RegEnable(s1_tlb_miss, s1_fire)
-  val s2_has_exception = RegEnable(s1_has_exception, s1_fire)
-  val s2_exception_cause = RegEnable(s1_exception_cause, s1_fire)
-  val s2_uncache = RegEnable(s1_uncache, false.B, s1_fire)
-  val s2_mmio = RegEnable(s1_mmio, false.B, s1_fire)
+  val s2_tlb_exception = RegEnable(s1_has_exception, false.B, s1_fire)
+
+  // DTLB translation is visible in S1, while the PMP/PMA result is the
+  // registered response produced for that same request in S2.  Hold it
+  // whenever S1/S2 stalls so a later TLB request cannot retag this load.
+  val s2_pmp_early_valid = RegEnable(s1_pmp_available, false.B, s1_fire)
+  val s2_pmp_early_exception = RegEnable(s1_pmp_exception, false.B, s1_fire)
+  val s2_pmp_early_cacheable = RegEnable(s1_pmp_cacheable, false.B, s1_fire)
+  val s2_pmp_early_mmio = RegEnable(s1_pmp_mmio, false.B, s1_fire)
+  val s2_pmp_late_valid = DataHoldBypass(io.tlb.resp.pmp_valid, RegNext(s1_fire, false.B))
+  val s2_pmp_late_exception = DataHoldBypass(io.tlb.resp.pmp_exception, RegNext(s1_fire, false.B))
+  val s2_pmp_late_cacheable = DataHoldBypass(io.tlb.resp.pmp_cacheable, RegNext(s1_fire, false.B))
+  val s2_pmp_late_mmio = DataHoldBypass(io.tlb.resp.pmp_mmio, RegNext(s1_fire, false.B))
+  val s2_pmp_valid = s2_pmp_early_valid || s2_pmp_late_valid
+  val s2_pmp_exception_raw = Mux(s2_pmp_early_valid,
+    s2_pmp_early_exception, s2_pmp_late_exception)
+  val s2_pmp_cacheable = Mux(s2_pmp_early_valid,
+    s2_pmp_early_cacheable, s2_pmp_late_cacheable)
+  val s2_pmp_mmio = Mux(s2_pmp_early_valid,
+    s2_pmp_early_mmio, s2_pmp_late_mmio)
+  // TLB exposes a PMP response for every accepted request, including a
+  // translation miss or page fault.  Those responses carry the default
+  // cacheability bits and must not turn an architectural exception into an
+  // uncache request, otherwise S3 suppresses its exception writeback.
+  val s2_pmp_usable = s2_pmp_valid && !s2_tlb_miss && !s2_tlb_exception
+  val s2_pmp_exception = s2_pmp_valid && !s2_tlb_miss && !s2_tlb_exception && s2_pmp_exception_raw
+  val s2_has_exception = s2_tlb_exception || s2_pmp_exception
+  val s2_exception_cause = Mux(
+    s2_pmp_exception,
+    freechips.rocketchip.rocket.Causes.load_access.U(ssParams.xlen.W),
+    RegEnable(s1_exception_cause, 0.U(ssParams.xlen.W), s1_fire)
+  )
+  val s2_uncache_early = RegEnable(s1_uncache, false.B, s1_fire)
+  val s2_uncache = Mux(s2_pmp_usable, !s2_pmp_cacheable || s2_pmp_mmio, s2_uncache_early)
+  val s2_mmio = Mux(s2_pmp_usable, s2_pmp_mmio, RegEnable(s1_mmio, false.B, s1_fire))
 
   val s2_forward_valid = DataHoldBypass(io.storeForward.resp.valid,RegNext(s1_fire && !s1_uncache))
   val s2_forward_data_ready = DataHoldBypass(io.storeForward.resp.bits.data_ready,RegNext(s1_fire && !s1_uncache))
@@ -371,7 +430,9 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   // dontTouch(s2_can_proceed)
 
   // io.dcache.toDcache.s2_kill := s2_raw_violation || s2_flush
-  io.dcache.toDcache.s2_kill := s2_flush
+  // S1 may already have read a tag/data row, but a denied PMP access must
+  // not produce a load response or allocate an MSHR in DCache S2.
+  io.dcache.toDcache.s2_kill := s2_flush || s2_pmp_exception
 
   dontTouch(io.dcache.fromDcache.s0_ready)
   

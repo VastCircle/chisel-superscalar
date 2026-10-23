@@ -27,8 +27,10 @@ class MMU(
   private val pendingMissQueueSize = 16
   require(isPow2(pendingMissQueueSize), "pendingMissQueueSize must be power-of-two")
 
-  private val itlb = Module(new TLB(nITLBEntries, 1))
-  private val dtlb = Module(new TLB(nDTLBEntries, numLsuPorts))
+  // The frontend keeps same-cycle PMP behavior.  Data-side PMP is retimed
+  // behind DTLB translation and consumed by LSU S2, like XiangShan.
+  private val itlb = Module(new TLB(nITLBEntries, 1, delayPmp = false))
+  private val dtlb = Module(new TLB(nDTLBEntries, numLsuPorts, delayPmp = true))
   private val ptw = Module(new PTW)
   private val ptwMemBridge = Module(new PTWMemBridge)
 
@@ -73,6 +75,10 @@ class MMU(
     io.dtlb(i).resp.exc_cause := dtlb.io.resp(i).excCause
     io.dtlb(i).resp.cacheable := dtlb.io.resp(i).cacheable
     io.dtlb(i).resp.mmio := dtlb.io.resp(i).mmio
+    io.dtlb(i).resp.pmp_valid := dtlb.io.resp(i).pmpValid
+    io.dtlb(i).resp.pmp_exception := dtlb.io.resp(i).pmpException
+    io.dtlb(i).resp.pmp_cacheable := dtlb.io.resp(i).pmpCacheable
+    io.dtlb(i).resp.pmp_mmio := dtlb.io.resp(i).pmpMmio
   }
 
   private val pendingMissPtrWidth = log2Ceil(pendingMissQueueSize)

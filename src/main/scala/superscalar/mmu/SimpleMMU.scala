@@ -58,6 +58,10 @@ class SimpleMMU(numPorts: Int, regions: Seq[PmaRegion] = PmaDefaults.regions)(im
     port.resp.exc_cause := Mux(accessDenied, accessCause, 0.U)
     port.resp.cacheable := reqValid && cacheable
     port.resp.mmio := reqValid && mmio
+    port.resp.pmp_valid := reqValid
+    port.resp.pmp_exception := false.B
+    port.resp.pmp_cacheable := reqValid && cacheable
+    port.resp.pmp_mmio := reqValid && mmio
   }
 }
 

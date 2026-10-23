@@ -22,6 +22,9 @@ class PmaPmpChecker(
     val pmpmask = Input(Vec(8, UInt(PAddrBits.W)))
 
     val allow = Output(Bool())
+    val pmpAllow = Output(Bool())
+    val pmaAllow = Output(Bool())
+    val pmpMatch = Output(new PmpMatchInfo)
     val cacheable = Output(Bool())
     val mmio = Output(Bool())
   })
@@ -133,47 +136,20 @@ class PmaPmpChecker(
   }
 
   // The lowest-numbered PMP region that overlaps any part of the access owns
-  // it; that same region must contain the entire access.
+  // it; that same region must contain the entire access.  Export this compact
+  // candidate state so callers can register it before priority/permission muxing.
   private val pmpAccessMatches = (0 until 8).map(pmpAccessMatch)
   val pmpHitAny = VecInit(pmpAccessMatches.map(_._1))
   val pmpContainsAccess = VecInit(pmpAccessMatches.map(_._2))
-  val pmpFirstMatchVec = VecInit((0 until 8).map { idx =>
-    val priorMatch = if (idx == 0) false.B else pmpHitAny.take(idx).reduce(_ || _)
-    pmpHitAny(idx) && !priorMatch
-  })
-  val pmpMatched = pmpFirstMatchVec.reduce(_ || _)
-  val pmpMatchedCfg = Mux(pmpMatched,
-    Mux1H(pmpFirstMatchVec, VecInit((0 until 8).map(cfgByte))),
-    0.U(8.W))
-  val pmpMatchedContainsAccess = Mux(pmpMatched,
-    Mux1H(pmpFirstMatchVec, pmpContainsAccess),
-    false.B)
-  val pmpMatchedLocked = pmpMatched && pmpMatchedCfg(7)
-  val pmpPermR = pmpMatched && pmpMatchedCfg(0)
-  // RISC-V reserves W=1 with R=0.  CSRFile canonicalizes this combination,
-  // and the explicit conjunction keeps the checker conservative for inputs
-  // supplied directly by a test or another implementation.
-  val pmpPermW = pmpMatched && pmpMatchedCfg(1) && pmpMatchedCfg(0)
-  val pmpPermX = pmpMatched && pmpMatchedCfg(2)
-  val pmpAllow = MuxLookup(io.access, true.B)(Seq(
-    MmuAccessType.fetch -> pmpPermX,
-    MmuAccessType.load -> pmpPermR,
-    MmuAccessType.store -> pmpPermW
-  ))
-
-  // M-mode bypasses permissions of an unlocked matching entry, but it does
-  // not bypass the requirement that a multi-byte access stay in that entry.
-  // In S/U-mode, an address not covered by any active entry is denied by the
-  // RISC-V PMP default rule.
-  val isMachineMode = io.privMode === PrivMode.M
-  val pmpAccessAllow = Mux(
-    pmpMatched,
-    pmpMatchedContainsAccess && Mux(isMachineMode && !pmpMatchedLocked, true.B, pmpAllow),
-    isMachineMode
-  ) && accessInAddressSpace
-
-  io.allow := byteChecks.map { case (active, allow, _, _) => !active || allow }.reduce(_ && _) &&
-    pmpAccessAllow
+  io.pmpMatch.hitVec := pmpHitAny
+  io.pmpMatch.containsVec := pmpContainsAccess
+  io.pmpMatch.cfgVec := VecInit((0 until 8).map(cfgByte))
+  io.pmpMatch.access := io.access
+  io.pmpMatch.privMode := io.privMode
+  io.pmpMatch.accessInAddressSpace := accessInAddressSpace
+  io.pmpAllow := PmpMatchInfo.allow(io.pmpMatch)
+  io.pmaAllow := byteChecks.map { case (active, allow, _, _) => !active || allow }.reduce(_ && _)
+  io.allow := io.pmaAllow && io.pmpAllow
   io.cacheable := byteChecks.map {
     case (active, _, cacheable, mmio) => !active || (cacheable && !mmio)
   }.reduce(_ && _)

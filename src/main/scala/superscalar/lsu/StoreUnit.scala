@@ -122,6 +122,22 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   val s1_cacheable = Mux(s1_misalign_exception, true.B, s1_cacheable_from_tlb)
   val s1_mmio_from_tlb = DataHoldBypass(io.tlb.resp.mmio, RegNext(s0_fire))
   val s1_mmio = Mux(s1_misalign_exception, false.B, s1_mmio_from_tlb)
+  // PMP normally arrives after this store enters S2. Save an early response
+  // if S1 stalls until after the single-cycle TLB response pulse.
+  val s1_pmp_hold_valid = RegInit(false.B)
+  val s1_pmp_hold_exception = RegInit(false.B)
+  val s1_pmp_hold_cacheable = RegInit(false.B)
+  val s1_pmp_hold_mmio = RegInit(false.B)
+  // A response following last cycle's S1 transfer belongs to that older S2
+  // request; only an unconsumed response can be saved for the current S1.
+  val s1_pmp_for_this_req = io.tlb.resp.pmp_valid && !RegNext(s1_fire, false.B)
+  val s1_pmp_available = s1_pmp_hold_valid || s1_pmp_for_this_req
+  val s1_pmp_exception = Mux(s1_pmp_hold_valid,
+    s1_pmp_hold_exception, io.tlb.resp.pmp_exception)
+  val s1_pmp_cacheable = Mux(s1_pmp_hold_valid,
+    s1_pmp_hold_cacheable, io.tlb.resp.pmp_cacheable)
+  val s1_pmp_mmio = Mux(s1_pmp_hold_valid,
+    s1_pmp_hold_mmio, io.tlb.resp.pmp_mmio)
 
   s1_flush := s1_req.uop.rob_ptr.needFlush(io.redirect)
  
@@ -133,38 +149,85 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
     s1_exc_cause  // TLB异常（页错误或访问违例）
   )
 
-  // Broadcast before the SQ address registers update. Keep valid during a
-  // stall: a load must not miss an older store just because SQ reads old state.
-  io.loadConflict.valid := s1_valid && !s1_tlb_miss && !s1_has_exception && !s1_flush
-  io.loadConflict.bits.sqIdx := s1_req.uop.stq_ptr
-  io.loadConflict.bits.paddr := s1_paddr
-  io.loadConflict.bits.mask := GenWriteMask(s1_req.vaddr, s1_req.uop.mem_size)
-  
-  // 更新 StoreQueue：标记地址已就绪（只在没有异常时更新）
-  io.sq.update_addr.valid := s1_fire && !s1_has_exception && !s1_flush
-  io.sq.update_addr.bits.sqIdx := s1_req.uop.stq_ptr.value
-  io.sq.update_addr.bits.vaddr := s1_req.vaddr
-  io.sq.update_addr.bits.paddr.bits := s1_paddr
-  io.sq.update_addr.bits.data := s1_req.data
-  io.sq.update_addr.bits.mask := GenWriteMask(s1_req.vaddr, s1_req.uop.mem_size)
-  io.sq.update_addr.bits.uncache := !s1_cacheable
-  io.sq.update_addr.bits.mmio := s1_mmio
-  io.sq.update_addr.bits.paddr.valid := !s1_tlb_miss 
-  
+  when (s1_flush || s1_fire) {
+    s1_pmp_hold_valid := false.B
+  } .elsewhen (s1_valid && s1_pmp_for_this_req && !s1_fire) {
+    s1_pmp_hold_valid := true.B
+    s1_pmp_hold_exception := io.tlb.resp.pmp_exception
+    s1_pmp_hold_cacheable := io.tlb.resp.pmp_cacheable
+    s1_pmp_hold_mmio := io.tlb.resp.pmp_mmio
+  }
+
   // ========== Stage 2: Update StoreQueue ==========
 
   // s2_valid/ready/fire
   s2_valid := generatePipeControl(s1_fire, s2_fire, s2_flush)
-  // s2 需要同时满足：下一级能接收 + StoreQueue update_addr ready
-  s2_ready := (!s2_valid) || (s3_ready && io.sq.update_addr.ready) || s2_flush
-  s2_fire := s2_valid && s3_ready && io.sq.update_addr.ready && !s2_flush
-
   val s2_req = RegEnable(s1_req, 0.U.asTypeOf(new MemoryRequest), s1_fire)
   val s2_paddr = RegEnable(s1_paddr, 0.U(PAddrBits.W), s1_fire)
   val s2_tlb_miss = RegEnable(s1_tlb_miss, false.B, s1_fire)
-  val s2_has_exception = RegEnable(s1_has_exception, false.B, s1_fire)
-  val s2_exception_cause = RegEnable(s1_exception_cause, 0.U(ssParams.xlen.W), s1_fire)
-  val s2_mmio = RegEnable(s1_mmio, false.B, s1_fire)
+  val s2_tlb_exception = RegEnable(s1_has_exception, false.B, s1_fire)
+
+  val s2_pmp_early_valid = RegEnable(s1_pmp_available, false.B, s1_fire)
+  val s2_pmp_early_exception = RegEnable(s1_pmp_exception, false.B, s1_fire)
+  val s2_pmp_early_cacheable = RegEnable(s1_pmp_cacheable, false.B, s1_fire)
+  val s2_pmp_early_mmio = RegEnable(s1_pmp_mmio, false.B, s1_fire)
+  val s2_pmp_late_valid = DataHoldBypass(io.tlb.resp.pmp_valid, RegNext(s1_fire, false.B))
+  val s2_pmp_late_exception = DataHoldBypass(io.tlb.resp.pmp_exception, RegNext(s1_fire, false.B))
+  val s2_pmp_late_cacheable = DataHoldBypass(io.tlb.resp.pmp_cacheable, RegNext(s1_fire, false.B))
+  val s2_pmp_late_mmio = DataHoldBypass(io.tlb.resp.pmp_mmio, RegNext(s1_fire, false.B))
+  val s2_pmp_valid = s2_pmp_early_valid || s2_pmp_late_valid
+  val s2_pmp_exception_raw = Mux(s2_pmp_early_valid,
+    s2_pmp_early_exception, s2_pmp_late_exception)
+  val s2_pmp_cacheable = Mux(s2_pmp_early_valid,
+    s2_pmp_early_cacheable, s2_pmp_late_cacheable)
+  val s2_pmp_mmio = Mux(s2_pmp_early_valid,
+    s2_pmp_early_mmio, s2_pmp_late_mmio)
+  // A TLB miss/page fault also has a pmp_valid pulse, but its cacheability
+  // fields are not meaningful until translation succeeds.
+  val s2_pmp_usable = s2_pmp_valid && !s2_tlb_miss && !s2_tlb_exception
+  val s2_pmp_exception = s2_pmp_valid && !s2_tlb_miss && !s2_tlb_exception && s2_pmp_exception_raw
+  val s2_has_exception = s2_tlb_exception || s2_pmp_exception
+  val s2_exception_cause = Mux(
+    s2_pmp_exception,
+    freechips.rocketchip.rocket.Causes.store_access.U(ssParams.xlen.W),
+    RegEnable(s1_exception_cause, 0.U(ssParams.xlen.W), s1_fire)
+  )
+  val s2_cacheable = Mux(s2_pmp_usable, s2_pmp_cacheable, RegEnable(s1_cacheable, true.B, s1_fire))
+  val s2_mmio = Mux(s2_pmp_usable, s2_pmp_mmio, RegEnable(s1_mmio, false.B, s1_fire))
+
+  s2_flush := s2_req.uop.rob_ptr.needFlush(io.redirect)
+  // A TLB miss is not an architectural exception.  Record its virtual
+  // address now, with paddr.valid left low, so the PTW wakeup can replay the
+  // store after the refill.  Only completed translations participate in
+  // conflict/RAW checks below.
+  val s2_sq_update_needed = s2_valid && (s2_tlb_miss || s2_pmp_valid) &&
+    !s2_has_exception && !s2_flush
+  val s2_pmp_pending = s2_valid && !s2_tlb_miss && !s2_tlb_exception && !s2_pmp_valid
+
+  // Exception stores bypass the SQ update port.  Legal stores wait for the
+  // SQ address update to be accepted before leaving S2.
+  s2_ready := !s2_valid || s2_flush ||
+    (s3_ready && !s2_pmp_pending && (!s2_sq_update_needed || io.sq.update_addr.ready))
+  s2_fire := s2_valid && !s2_flush && s3_ready &&
+    !s2_pmp_pending && (!s2_sq_update_needed || io.sq.update_addr.ready)
+
+  io.sq.update_addr.valid := s2_sq_update_needed
+  io.sq.update_addr.bits.sqIdx := s2_req.uop.stq_ptr.value
+  io.sq.update_addr.bits.vaddr := s2_req.vaddr
+  io.sq.update_addr.bits.paddr.bits := s2_paddr
+  io.sq.update_addr.bits.data := s2_req.data
+  io.sq.update_addr.bits.mask := GenWriteMask(s2_req.vaddr, s2_req.uop.mem_size)
+  io.sq.update_addr.bits.uncache := !s2_cacheable
+  io.sq.update_addr.bits.mmio := s2_mmio
+  io.sq.update_addr.bits.paddr.valid := !s2_tlb_miss && !s2_has_exception
+
+  // Publish the translated address in the same stage that PMP permits the
+  // StoreQueue update.  Keep it asserted through an S2 stall so younger loads
+  // cannot pass this store before the SQ address becomes visible.
+  io.loadConflict.valid := s2_sq_update_needed && !s2_tlb_miss
+  io.loadConflict.bits.sqIdx := s2_req.uop.stq_ptr
+  io.loadConflict.bits.paddr := s2_paddr
+  io.loadConflict.bits.mask := GenWriteMask(s2_req.vaddr, s2_req.uop.mem_size)
 
   // RAW 违例检查：查询 LoadQueue 中是否有更年轻的、相同地址的 Load
   // 只在没有异常时进行RAW检查
@@ -172,8 +235,6 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   io.lq_raw.check.bits.sqIdx := s2_req.uop.stq_ptr
   io.lq_raw.check.bits.paddr := s2_paddr
   io.lq_raw.check.bits.mask := GenWriteMask(s2_req.vaddr, s2_req.uop.mem_size)
-
-  s2_flush := s2_req.uop.rob_ptr.needFlush(io.redirect)
 
   // ========== Stage 3: Writeback ==========
 

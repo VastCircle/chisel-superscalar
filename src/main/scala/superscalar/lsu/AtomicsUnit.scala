@@ -33,7 +33,7 @@ class AtomicsUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(i
     val lrscHold = Output(Bool())
   })
 
-  val sIdle :: sWaitDrain :: sTlbReq :: sTlbResp :: sTlbMiss :: sDcacheReq :: sDcacheResp :: sWaitMiss :: sWb :: Nil = Enum(9)
+  val sIdle :: sWaitDrain :: sTlbReq :: sTlbResp :: sPmpResp :: sTlbMiss :: sDcacheReq :: sDcacheResp :: sWaitMiss :: sWb :: Nil = Enum(10)
   val state = RegInit(sIdle)
 
   val reqReg = Reg(new MemoryRequest)
@@ -136,12 +136,23 @@ class AtomicsUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(i
         state := sWb
       } .elsewhen (io.tlb.resp.miss) {
         state := sTlbMiss
-      } .elsewhen (!io.tlb.resp.cacheable || io.tlb.resp.mmio) {
-        wbReg := makeWriteBack(0.U, true.B, accessFaultCause, io.tlb.resp.mmio)
-        state := sWb
       } .otherwise {
         paddrReg := io.tlb.resp.paddr
-        state := sDcacheReq
+        state := sPmpResp
+      }
+    }
+
+    // XiangShan's atomic path also consumes the data-side PMP result after
+    // translation.  Do not issue an AMO/SC request until this response is
+    // valid; atomics cannot speculatively touch DCache and then be killed.
+    is (sPmpResp) {
+      when (io.tlb.resp.pmp_valid) {
+        when (io.tlb.resp.pmp_exception || !io.tlb.resp.pmp_cacheable || io.tlb.resp.pmp_mmio) {
+          wbReg := makeWriteBack(0.U, true.B, accessFaultCause, io.tlb.resp.pmp_mmio)
+          state := sWb
+        } .otherwise {
+          state := sDcacheReq
+        }
       }
     }
 
