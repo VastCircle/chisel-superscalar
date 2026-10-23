@@ -221,121 +221,151 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
     val forwardStqIdx = f0_stqIdx
     
     // ========== 1) 找出所有“地址重叠且比该 Load 老”的 Store ==========
-    val olderVec       = WireInit(VecInit(Seq.fill(size)(false.B)))
-    val dataValidVec   = WireInit(VecInit(Seq.fill(size)(false.B)))
+    val olderVec = VecInit(entries.map(_.uop.stq_ptr < forwardStqIdx))
+    val matchVec = Wire(Vec(8, Vec(size, Bool())))
 
-    for ((entry, idx) <- entries.zipWithIndex) {
-      val entryIdx = idx.U
-
-      val entryStqIdx = entry.uop.stq_ptr
-      val isOlder = entryStqIdx < forwardStqIdx
-
-      olderVec(idx)     := isOlder
-      dataValidVec(idx) := entry.data.valid
-
+    class ForwardMetaSnapshot extends Bundle {
+      val ptr = new stqPtr
+      val dataValid = Bool()
+      val byteOffset = UInt(3.W)
     }
 
+    class ForwardCandidate extends Bundle {
+      val hit = Bool()
+      val ptr = new stqPtr
+      val data = UInt(8.W)
+      val dataValid = Bool()
+      val select = UInt(size.W)
+    }
 
-    val loadByteOffset = forwardPaddr(2, 0) // Load 起始字节偏移（8B 内）
+    // Register the candidate bitmap and only the metadata that can change
+    // the selected entry or byte lane across the response edge. Store payload
+    // remains in the SQ array and is read in the response cycle.
+    val f1_match_vec = Reg(Vec(8, Vec(size, Bool())))
+    val f1_meta = Reg(Vec(size, new ForwardMetaSnapshot))
+    val f1_load_offset = Reg(UInt(3.W))
 
     val forwardDataBytes = WireInit(VecInit(Seq.fill(8)(0.U(8.W))))
     val forwardMaskBytes = WireInit(VecInit(Seq.fill(8)(false.B)))
     val dataReadyBytes = WireInit(VecInit(Seq.fill(8)(false.B)))
-    val forwardHits = WireInit(VecInit(Seq.fill(8)(false.B)))
     val readyMask = WireInit(VecInit(Seq.fill(size)(false.B)))
+    val waitingStores = Wire(Vec(8, UInt(size.W)))
 
     dontTouch(dataReadyBytes)
     dontTouch(forwardDataBytes)
     dontTouch(forwardMaskBytes)
-    dontTouch(forwardHits)
     dontTouch(readyMask)
 
-    // 对每个字节 k，选出“最近的老 Store”提供的数据
-    for (k <- 0 until 8) {
+    // First stage: perform address/age eligibility checks and register the
+    // candidate bitmap with the age/data-valid/byte-offset metadata.
+    //
+    // The load is aligned before it reaches this query in the normal scalar
+    // path.  Keep the physical-word compare shared and restrict all per-byte
+    // arithmetic to the 4-bit in-word lane.  The previous implementation
+    // formed `forwardPaddr + k.U` for every byte, which synthesized eight
+    // full-width adders and put their carry chains on the DTLB -> SQ path.
+    val loadWordAddr = forwardPaddr(PAddrBits - 1, 3)
+    val loadByteOffset = Cat(0.U(1.W), forwardPaddr(2, 0))
+    val loadBytes = MuxLookup(f0_size, 0.U(4.W))(Seq(
+      0.U -> 1.U(4.W),
+      1.U -> 2.U(4.W),
+      2.U -> 4.U(4.W),
+      3.U -> 8.U(4.W)
+    ))
+    val loadInWord = loadByteOffset + loadBytes <= 8.U(4.W)
+    val loadByteLanes = (0 until 8).map(k => loadByteOffset + k.U(4.W))
 
-      val loadByteAddr = forwardPaddr(2, 0) + k.U // Load 第 k 个字节的地址（8B 内）
-      val loadAddr = forwardPaddr + k.U
-      val loadMask = k.U < (1.U << f0_size)
-
-      dontTouch(loadMask)
-
-      // 
-      val (final_stq_ptr, final_hit) = entries.zipWithIndex.foldLeft((stqPtr(false.B, 0.U), false.B)) { case ((bestPtr, hit), (entry, idx)) =>
-
-
-        val addrMatch = byteOverlap(entry.paddr.bits, entry.mask, loadAddr)
-        val baseCanUse = addrMatch && olderVec(idx)  && loadMask && entry.valid && entry.vaddr.valid
-
-
-        dontTouch(addrMatch)
-        dontTouch(baseCanUse)
-
-        val storeByteOffset = entry.paddr.bits(2, 0)
-
-        val storeIdx = loadByteAddr - storeByteOffset
-        val temp_ptr = WireInit(bestPtr)
-
-        when (baseCanUse) {
-
-          val entryStqIdx = entry.uop.stq_ptr
-          when(!hit) {
-            temp_ptr := entryStqIdx
-            // 从该 Store 的 64 位数据中提取对应字节
-            val byteData = Mux1H((0 until 8).map(i => (storeIdx === i.U) -> entry.data.bits(8*(i+1)-1, 8*i)))
-
-            forwardDataBytes(k) := byteData
-            forwardMaskBytes(k) := true.B
-
-          }.elsewhen ((entryStqIdx > bestPtr)) {
-            temp_ptr := entryStqIdx
-
-            // 从该 Store 的 64 位数据中提取对应字节
-            val byteData = Mux1H((0 until 8).map(i => (storeIdx === i.U) -> entry.data.bits(8*(i+1)-1, 8*i)))
-
-            forwardDataBytes(k) := byteData
-            forwardMaskBytes(k) := true.B
-          }
-        }
-
-        (temp_ptr,hit | baseCanUse)
+    // These values are independent of the load byte lane, so compute them
+    // once per StoreQueue entry instead of once for every byte candidate.
+    val storeWordMatches = entries.map { entry =>
+      entry.paddr.bits(PAddrBits - 1, 3) === loadWordAddr
+    }
+    val storeByteStarts = entries.map { entry =>
+      Cat(0.U(1.W), entry.paddr.bits(2, 0))
+    }
+    val storeByteEnds = entries.zip(storeByteStarts).map { case (entry, start) =>
+      start + PopCount(entry.mask)
     }
 
-    dontTouch(final_stq_ptr)
+    for (k <- 0 until 8) {
+      val loadLane = loadByteLanes(k)
+      val loadMask = k.U(4.W) < loadBytes
+      dontTouch(loadMask)
 
-     dataReadyBytes(k) := !loadMask || entries(final_stq_ptr.value).data.valid || !final_hit // 最后的那个data没有valid 直接就让load_replay
-     // 理论上，只要前面有地址匹配上，就认为命中了
-     forwardHits(k) := final_hit
-     when (final_hit) {
-       readyMask(final_stq_ptr.value) := !entries(final_stq_ptr.value).data.valid 
-     }
+      for (((entry, idx), (storeStart, storeEnd)) <-
+        entries.zipWithIndex.zip(storeByteStarts.zip(storeByteEnds))) {
+        val laneOverlap = loadLane >= storeStart && loadLane < storeEnd
+        val addrMatch = storeWordMatches(idx) && laneOverlap
+        // Data-invalid stores must still match: the youngest one blocks older data.
+        // `loadInWord` also suppresses the optimized lane compare for an
+        // exceptional/cross-word query that should never be forwarded.
+        matchVec(k)(idx) := addrMatch && olderVec(idx) && loadMask && loadInWord &&
+          entry.valid && entry.vaddr.valid
+      }
+    }
 
-  }
+    when (f0_fire) {
+      f1_match_vec := matchVec
+      f1_load_offset := f0_paddr(2, 0)
+      for ((entry, idx) <- entries.zipWithIndex) {
+        f1_meta(idx).ptr := entry.uop.stq_ptr
+        f1_meta(idx).dataValid := entry.data.valid
+        f1_meta(idx).byteOffset := entry.paddr.bits(2, 0)
+      }
+    }
 
+    // Second stage: choose the youngest registered candidate for each byte,
+    // then select its byte data and construct the response.
+    for (k <- 0 until 8) {
+      val loadByteAddr = f1_load_offset + k.U
+      val candidates = (0 until size).map { idx =>
+        val entry = entries(idx)
+        val meta = f1_meta(idx)
+        val storeIdx = loadByteAddr - meta.byteOffset
+        val candidate = Wire(new ForwardCandidate)
+        // If a slot was reused at this edge, its live data belongs to a
+        // different Store than the registered candidate.
+        val slotGenerationMatches = entry.uop.stq_ptr.flag === meta.ptr.flag &&
+          entry.uop.stq_ptr.value === meta.ptr.value
+        candidate.hit := f1_match_vec(k)(idx) && slotGenerationMatches
+        candidate.ptr := meta.ptr
+        candidate.data := Mux1H((0 until 8).map(byte =>
+          (storeIdx === byte.U) -> entry.data.bits(8 * (byte + 1) - 1, 8 * byte)))
+        candidate.dataValid := meta.dataValid
+        candidate.select := (BigInt(1) << idx).U(size.W)
+        candidate
+      }
 
-    val hasOlderAddrMatchNoData = !dataReadyBytes.asUInt.andR
+      val selected = ParallelOperation(candidates, (left: ForwardCandidate, right: ForwardCandidate) => {
+        val takeRight = right.hit && (!left.hit || right.ptr > left.ptr)
+        val result = Wire(new ForwardCandidate)
+        result := Mux(takeRight, right, left)
+        result.hit := left.hit || right.hit
+        result
+      })
 
-    // 任意字节被前递覆盖
-    val hasForwardByte = forwardMaskBytes.asUInt.orR
+      forwardDataBytes(k) := Mux(selected.hit && selected.dataValid, selected.data, 0.U)
+      forwardMaskBytes(k) := selected.hit
+      dataReadyBytes(k) := !selected.hit || selected.dataValid
+      waitingStores(k) := Mux(selected.hit && !selected.dataValid, selected.select, 0.U)
+    }
+
+    // Carry the physical entry's one-hot selection instead of re-reading entries.
+    readyMask := ParallelOR(waitingStores.toSeq).asTypeOf(readyMask)
+
 
     // 组合 64bit 数据和 8bit 掩码（按 Load 的 8B 窗口）
     val forwardData = Cat((7 to 0 by -1).map(i => forwardDataBytes(i)))
     val forwardMask = forwardMaskBytes.asUInt
 
     val f1_valid = RegNext(f0_fire, init = false.B)
-    val f1_hit   = RegNext(forwardHits.asUInt.orR && f0_fire, init = false.B)
-    // 只要存在老的地址匹配但数据未就绪的 store，就认为 data_ready=0
-    val f1_data_ready = RegNext(dataReadyBytes, init = VecInit(Seq.fill(8)(false.B)))
-    val f1_data = RegNext(forwardData, init = 0.U)
-    
-    val f1_mask = RegNext(forwardMask, init = 0.U)
-    val f1_ready_mask = RegNext(readyMask, init = VecInit(Seq.fill(size)(false.B)))
 
     io.forward(i).resp.valid := f1_valid 
-    io.forward(i).resp.bits.hit := f1_hit
-    io.forward(i).resp.bits.data_ready := f1_data_ready
-    io.forward(i).resp.bits.data := f1_data
-    io.forward(i).resp.bits.mask := f1_mask
-    io.forward(i).resp.bits.stq_idx := PriorityEncoder(f1_ready_mask)
+    io.forward(i).resp.bits.hit := f1_valid && forwardMask.orR
+    io.forward(i).resp.bits.data_ready := Mux(f1_valid, dataReadyBytes, VecInit(Seq.fill(8)(false.B)))
+    io.forward(i).resp.bits.data := Mux(f1_valid, forwardData, 0.U)
+    io.forward(i).resp.bits.mask := Mux(f1_valid, forwardMask, 0.U)
+    io.forward(i).resp.bits.stq_idx := Mux(f1_valid, PriorityEncoder(readyMask), 0.U)
     
 
   }
