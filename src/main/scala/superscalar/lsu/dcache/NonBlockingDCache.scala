@@ -191,8 +191,9 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
 
   // In SRAM mode every data bank has one physical read/write port. MainPipe
   // reads all banks for a line, while a LoadPipe hit reads one bank. Arbitrate
-  // those requests as one transaction so the pipeline that loses the grant
-  // remains in S1. Each pipeline consumes the one-cycle SRAM result using
+  // those requests as one transaction. A LoadPipe that loses the grant
+  // reports replay in S2; MainPipe still waits for its grant. Each successful
+  // reader consumes the one-cycle SRAM result using
   // the bank/way selectors it latched when its own request fired.
   val dataReadReqWidth = indexBits + log2Ceil(nBanks) + log2Ceil(nWays)
   val dataReadArbiter = if (singlePortedDataArray) {
@@ -270,7 +271,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
       mainPipe.io.dataArray_write.valid &&
       (lp_set_idx === mainPipe.io.dataArray_write.set)
     // A stalled S1 retains its original tag/meta lookup. A refill can replace
-    // that line while the load is waiting for the data port (or LSU allow).
+    // that line while the load is waiting for LSU allow.
     // Detect the lookup change independently of req.valid: the single port
     // deliberately prevents a data read from firing in the write cycle.
     val lookupChanged =

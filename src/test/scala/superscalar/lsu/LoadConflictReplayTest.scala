@@ -170,6 +170,58 @@ class LoadConflictReplayTest extends AnyFlatSpec with ChiselScalatestTester {
     }
   }
 
+  it should "preserve a data-port conflict while S2 waits for a blocked writeback" in {
+    test(new LoadUnit) { dut =>
+      init(dut)
+      issue(dut, pc = 0x100)
+      dut.clock.step(2)
+      dut.io.writeBack.ready.poke(false.B)
+      issue(dut)
+      dut.clock.step()
+      dut.io.dcache.fromDcache.s2_data_array_conflict.poke(true.B)
+      dut.clock.step()
+      dut.io.dcache.fromDcache.s2_data_array_conflict.poke(false.B)
+      dut.clock.step(2)
+      dut.io.writeBack.ready.poke(true.B)
+      dut.clock.step()
+      // Replays only need the LQ sink; they must not wait for writeback.
+      dut.io.writeBack.ready.poke(false.B)
+      dut.io.writeBack.valid.expect(false.B)
+      dut.io.lq.update.valid.expect(true.B)
+      dut.io.lq.update.bits.need_replay.expect(true.B)
+      dut.io.lq.update.bits.replay_case.expect(LoadReplayCauses.dataArrayConflict.U)
+    }
+  }
+
+  for ((name, mask, replay) <- Seq(
+    ("full forwarding", 3, false),
+    ("partial forwarding", 1, true)
+  )) {
+    it should s"handle a denied data read with $name" in {
+      test(new LoadUnit) { dut =>
+        init(dut)
+        issue(dut)
+        dut.clock.step()
+        dut.io.dcache.fromDcache.s2_data_array_conflict.poke(true.B)
+        dut.io.storeForward.resp.valid.poke(true.B)
+        dut.io.storeForward.resp.bits.hit.poke(true.B)
+        dut.io.storeForward.resp.bits.mask.poke(mask.U)
+        dut.io.storeForward.resp.bits.data.poke(0x1234.U)
+        dut.io.storeForward.resp.bits.data_ready.foreach(_.poke(true.B))
+        dut.clock.step()
+        dut.io.writeBack.valid.expect((!replay).B)
+        dut.io.lq.update.valid.expect(true.B)
+        dut.io.lq.update.bits.need_replay.expect(replay.B)
+        dut.io.lq.update.bits.success.expect((!replay).B)
+        if (replay) {
+          dut.io.lq.update.bits.replay_case.expect(LoadReplayCauses.dataArrayConflict.U)
+        } else {
+          dut.io.writeBack.bits.data.expect(0x1234.U)
+        }
+      }
+    }
+  }
+
   it should "preserve the first DCache data response while S2 is stalled" in {
     test(new LoadUnit) { dut =>
       init(dut)

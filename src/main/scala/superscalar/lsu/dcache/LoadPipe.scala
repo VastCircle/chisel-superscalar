@@ -176,16 +176,19 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s1_hit = s1_tag_hit.reduce(_||_)
   val s1_hit_way = OHToUInt(s1_tag_hit)
 
-  io.dataArray_read.want := s1_valid && s2_ready && s1_hit && !s1_kill
-  val s1_can_advance = s2_ready && !s1_kill && io.req.toDcache.s1_allow &&
-    (!s1_hit || io.dataArray_read.ready)
+  // A denied data-port grant is a replay, not an S1 stall. Only LSU
+  // backpressure holds this lookup; the arbiter grant must not feed ready.
+  val s1_can_advance = s2_ready && !s1_kill && io.req.toDcache.s1_allow
   s1_fire := s1_valid && s1_can_advance
   s1_ready := !s1_valid || s1_can_advance || s1_kill
   io.req.fromDcache.s1_ready := s1_ready
+
+  io.dataArray_read.want := s1_fire && s1_hit
+  val s1_data_port_conflict = s1_hit && !io.dataArray_read.ready
   
   // 读取 data 数组
   val s1_data_idx = Cat(s1_hit_way,s1_idx, s1_bank_idx)
-  io.dataArray_read.req.valid := s1_fire && s1_hit
+  io.dataArray_read.req.valid := io.dataArray_read.want && io.dataArray_read.ready
   io.dataArray_read.req.bits := s1_data_idx
 
   // Remember a replaced/invalidated lookup throughout an S1 stall. Checking
@@ -217,7 +220,7 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s2_tag_hit = RegEnable(s1_tag_hit, 0.U.asTypeOf(s1_tag_hit), s1_fire)
   val s2_hit_way = RegEnable(s1_hit_way, 0.U, s1_fire)
   val s2_data_array_conflict = RegEnable(
-    s1_array_conflict || io.dataArrayConflict, false.B, s1_fire)
+    s1_array_conflict || io.dataArrayConflict || s1_data_port_conflict, false.B, s1_fire)
   
   // 输出 s2_paddr 用于 MSHR 前递查询
   io.mshr_forward.req_paddr := s2_paddr
@@ -263,12 +266,12 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   // val s3_hit_way = RegEnable(s2_hit_way, 0.U, s2_fire)
   
   // // 更新 PLRU（仅在 hit 时）
-  io.plru_update.valid := s2_valid && s2_hit
+  io.plru_update.valid := s2_fire && s2_hit && !s2_data_array_conflict
   io.plru_update.set := getIdx(s2_vaddr)
   io.plru_update.way := s2_hit_way
   
   // // ========== 性能计数器 ==========
-  io.perf.hit := s2_fire && s2_hit
+  io.perf.hit := s2_fire && s2_hit && !s2_data_array_conflict
   io.perf.miss := s2_fire && !s2_hit
   
   // ========== 调试信息 ==========

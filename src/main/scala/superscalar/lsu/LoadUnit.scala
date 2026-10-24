@@ -218,8 +218,8 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
     (s1_pmp_available && s1_pmp_exception)
   val s1_forward_ready = io.storeForward.req.ready || s1_dcache_kill_with_pmp
 
-  // Keep both S1 stages aligned while either the DCache data array or
-  // store-forwarding SRAM prevents this request from advancing.
+  // Keep both S1 stages aligned under downstream or store-forwarding
+  // backpressure. A denied DCache data read is reported as S2 replay.
   s1_ready := !s1_valid ||
     (s2_ready && io.dcache.fromDcache.s1_ready && s1_forward_ready) ||
     s1_flush

@@ -66,7 +66,11 @@ class LoadQueueRAWTest extends AnyFlatSpec with ChiselScalatestTester {
     dut.io.allocate(0).valid.poke(false.B)
   }
 
-  private def update(dut: LoadQueue, success: Boolean): Unit = {
+  private def update(
+    dut: LoadQueue,
+    success: Boolean,
+    replayCause: Int = LoadReplayCauses.storeLoadConflict
+  ): Unit = {
     val port = dut.io.update(0)
     port.valid.poke(true.B)
     port.bits.lqIdx.poke(0.U)
@@ -75,7 +79,7 @@ class LoadQueueRAWTest extends AnyFlatSpec with ChiselScalatestTester {
     port.bits.paddr.bits.poke(0x1002.U)
     port.bits.success.poke(success.B)
     port.bits.need_replay.poke((!success).B)
-    port.bits.replay_case.poke(LoadReplayCauses.storeLoadConflict.U)
+    port.bits.replay_case.poke(replayCause.U)
     dut.clock.step()
     port.valid.poke(false.B)
   }
@@ -93,6 +97,40 @@ class LoadQueueRAWTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.replay.bits.paddr_valid.expect(true.B)
       dut.io.replay.ready.poke(true.B)
       dut.clock.step()
+      dut.io.replay.valid.expect(false.B)
+    }
+  }
+
+  it should "retry repeated data-port conflicts without a refill or port-ready wakeup" in {
+    test(new LoadQueue(8)) { dut =>
+      init(dut)
+      allocate(dut)
+      update(dut, success = false, replayCause = LoadReplayCauses.dataArrayConflict)
+
+      // Keep the retry available under backpressure, with all wakeups idle.
+      for (_ <- 0 until 3) {
+        dut.io.replay.valid.expect(true.B)
+        dut.io.replay.bits.uop.pc.expect(0x2b14.U)
+        dut.io.replay.bits.paddr.expect(0x1002.U)
+        dut.io.replay.bits.paddr_valid.expect(true.B)
+        dut.clock.step()
+      }
+
+      dut.io.replay.ready.poke(true.B)
+      dut.clock.step()
+      dut.io.replay.valid.expect(false.B)
+      dut.clock.step(2)
+      dut.io.replay.valid.expect(false.B)
+
+      // A second denied read must make this same load eligible again.
+      update(dut, success = false, replayCause = LoadReplayCauses.dataArrayConflict)
+      dut.io.replay.valid.expect(true.B)
+      dut.io.replay.bits.uop.pc.expect(0x2b14.U)
+      dut.clock.step()
+      dut.io.replay.valid.expect(false.B)
+
+      update(dut, success = true)
+      dut.clock.step(2)
       dut.io.replay.valid.expect(false.B)
     }
   }
