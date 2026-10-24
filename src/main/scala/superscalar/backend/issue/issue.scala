@@ -315,15 +315,11 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
   def fuMatch(entry: IssueSlot, portMask: Vec[Bool]): Bool =
     (entry.uop.fu_code zip portMask).map { case (a, b) => a && b }.foldLeft(false.B)(_ || _)
 
-  // 使用foldLeft来传递 readyMask 的数据
-  // 这样也说明这样的组合逻辑链条是很长的
-  // 对于每一个issueWidth 进行遍历
-
-  // 两个累计值 ，一个是ready , 还有一个是选择结果的列表
+  // Reserve candidates independently of downstream ready. A blocked port
+  // retains its candidate for this cycle rather than changing later ports'
+  // selections and their physical-register read addresses.
   val grantSeqRev = (0 until params.issueWidth).foldLeft((readyMask, List.empty[UInt])) {
     case ((avail, acc), w) => // avail , 当前未被选走的slot,acc 为为前面端口生成的选择结果列表
-      val canUsePort = io.toDataPath(w).ready // 还是需要确定当前端口可以使用的
-
       val fuMatchs = VecInit((0 until depth).map {idx => fuMatch(Entries(idx),io.FromDataPath(w))})
 
       // dontTouch(fuMatchs)
@@ -333,9 +329,8 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
       }).asUInt  // portMask 标记该端口可以接受的槽位
       
       dontTouch(portMask)
-      dontTouch(canUsePort)
 
-      val selOH = Mux(canUsePort,PriorityEncoderOH(avail & portMask),0.U)  // 从可用的端口选择一个 ， 并且需要通过 avali 表示当前未被选择的槽位
+      val selOH = PriorityEncoderOH(avail & portMask)
       (avail & ~selOH, selOH :: acc) // 更新积累值
   }._2
 
@@ -353,8 +348,10 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
 
     io.toDataPath(w).valid := grant_oh.orR
     io.toDataPath(w).bits := payload
-    io.toDataPath(w).bits.iw_issued_partial_agen := Mux(grant_oh.orR, Mux1H(grant_oh, issuedAgen.asUInt), 0.U)
-    io.toDataPath(w).bits.iw_issued_partial_dgen := Mux(grant_oh.orR, Mux1H(grant_oh, issuedDgen.asUInt), 0.U)
+    // Describe the selected operation even while stalled. Only the resident
+    // entry's completion state is qualified by the actual handshake below.
+    io.toDataPath(w).bits.iw_issued_partial_agen := Mux1H(grant_oh, agen_readys)
+    io.toDataPath(w).bits.iw_issued_partial_dgen := Mux1H(grant_oh, dgen_readys)
 
   }
 
@@ -374,7 +371,9 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
   entryIssued := VecInit((0 until depth).map { idx =>
     val u = Entries(idx).uop
     val isStore = u.uses_stq
-    val anyIssued = (0 until params.issueWidth).map(w => grants_oh(w)(idx)).reduce(_||_)
+    val anyIssued = (0 until params.issueWidth).map { w =>
+      portFires(w) && grants_oh(w)(idx)
+    }.reduce(_ || _)
     val agenDoneNext = Entries(idx).iw_issued_partial_agen || issuedAgen(idx) || !u.fu_code(FC_AGEN)
     val dgenDoneNext = Entries(idx).iw_issued_partial_dgen || issuedDgen(idx) || !u.fu_code(FC_DGEN)
 

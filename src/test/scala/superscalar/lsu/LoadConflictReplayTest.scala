@@ -152,6 +152,24 @@ class LoadConflictReplayTest extends AnyFlatSpec with ChiselScalatestTester {
     }
   }
 
+  it should "replay a stale DCache hit without writing the returned data back" in {
+    test(new LoadUnit) { dut =>
+      init(dut)
+      issue(dut)
+      dut.clock.step() // S1 has advanced and the cache response belongs to S2.
+      dut.io.dcache.fromDcache.s2_data.poke(BigInt("7fca5d7f7fc0d2d0", 16).U)
+      dut.io.dcache.fromDcache.s2_data_array_conflict.poke(true.B)
+      dut.clock.step()
+      dut.io.dcache.fromDcache.s2_data_array_conflict.poke(false.B)
+      dut.io.writeBack.valid.expect(false.B)
+      dut.io.rawInFlight.valid.expect(false.B)
+      dut.io.lq.update.valid.expect(true.B)
+      dut.io.lq.update.bits.success.expect(false.B)
+      dut.io.lq.update.bits.need_replay.expect(true.B)
+      dut.io.lq.update.bits.replay_case.expect(LoadReplayCauses.dataArrayConflict.U)
+    }
+  }
+
   it should "preserve the first DCache data response while S2 is stalled" in {
     test(new LoadUnit) { dut =>
       init(dut)

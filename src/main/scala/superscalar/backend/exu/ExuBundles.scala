@@ -81,6 +81,10 @@ class ExuIO(implicit p: Parameters) extends baseExuIO {
 
 class BruExuIO(implicit p: Parameters) extends ExuIO {
   val branchPredictionPerf = Output(new BranchPredictionPerfEvents)
+  // The writeback stage is owned by BruUnit. Backend supplies the current
+  // global redirect so the unit can suppress flushed results internally.
+  val redirect = Flipped(Valid(new RedirectBundle))
+  val redirectCandidate = Valid(new RedirectBundle)
 }
 
 class MguExuIO(implicit p: Parameters) extends baseExuIO {

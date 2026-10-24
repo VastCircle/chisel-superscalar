@@ -1,0 +1,114 @@
+package superscalar.lsu.dcache
+
+import chisel3._
+import chiseltest._
+import org.chipsalliance.cde.config.Parameters
+import org.scalatest.flatspec.AnyFlatSpec
+import superscalar.common._
+
+class LoadPipeReplayTest extends AnyFlatSpec with ChiselScalatestTester {
+  implicit val p: Parameters = Parameters.empty.alterPartial {
+    case SSCoreParamsKey => SSCoreParams(enableDifftest = false)
+  }
+  private val params = NonBlockingDCacheParams()
+  private val address = BigInt("80006acc", 16)
+
+  private def init(dut: LoadPipe): Unit = {
+    dut.io.req.toDcache.s0_valid.poke(false.B)
+    dut.io.req.toDcache.s0_vaddr.poke(address.U)
+    dut.io.req.toDcache.s1_paddr.poke(address.U)
+    dut.io.req.toDcache.s1_allow.poke(true.B)
+    dut.io.req.toDcache.s1_kill.poke(false.B)
+    dut.io.req.toDcache.s2_kill.poke(false.B)
+    dut.io.tagArray_read.ready.poke(true.B)
+    dut.io.metaArray_read.ready.poke(true.B)
+    dut.io.dataArray_read.ready.poke(true.B)
+    dut.io.dataArray_read.resp.poke(0x12345678.U)
+    dut.io.dataArrayConflict.poke(false.B)
+    dut.io.mshr_alloc.ready.poke(true.B)
+    dut.io.mshr_id.poke(0.U)
+    dut.io.mshr_forward.resp_valid.poke(false.B)
+    dut.io.mshr_forward.resp_data.poke(0.U)
+    for (way <- 0 until params.nWays) {
+      dut.io.metaArray_read.resp(way).poke((if (way == 2) 2 else 0).U)
+      dut.io.tagArray_read.resp(way).poke((address >> params.untagBits).U)
+    }
+    dut.clock.step()
+  }
+
+  private def issue(dut: LoadPipe): Unit = {
+    dut.io.req.toDcache.s0_valid.poke(true.B)
+    dut.io.req.fromDcache.s0_ready.expect(true.B)
+    dut.clock.step()
+    dut.io.req.toDcache.s0_valid.poke(false.B)
+  }
+
+  behavior of "LoadPipe lookup conflict replay"
+
+  it should "remember a replacement while waiting for the single data port" in {
+    test(new LoadPipe(params)) { dut =>
+      init(dut)
+      issue(dut)
+      dut.io.dataArray_read.ready.poke(false.B)
+      dut.io.dataArrayConflict.poke(true.B)
+      dut.io.dataArray_read.req.valid.expect(false.B)
+      dut.clock.step()
+      dut.io.dataArrayConflict.poke(false.B)
+      dut.clock.step(3)
+      dut.io.dataArray_read.ready.poke(true.B)
+      dut.io.dataArray_read.req.valid.expect(true.B)
+      dut.clock.step()
+      dut.io.req.fromDcache.s2_data_array_conflict.expect(true.B)
+      dut.io.mshr_alloc.valid.expect(false.B)
+    }
+  }
+
+  it should "remember a replacement while LSU allow stalls S1" in {
+    test(new LoadPipe(params)) { dut =>
+      init(dut)
+      issue(dut)
+      dut.io.req.toDcache.s1_allow.poke(false.B)
+      dut.io.dataArrayConflict.poke(true.B)
+      dut.clock.step()
+      dut.io.dataArrayConflict.poke(false.B)
+      dut.clock.step(2)
+      dut.io.req.toDcache.s1_allow.poke(true.B)
+      dut.clock.step()
+      dut.io.req.fromDcache.s2_data_array_conflict.expect(true.B)
+    }
+  }
+
+  it should "clear the remembered conflict for a back to back new lookup" in {
+    test(new LoadPipe(params)) { dut =>
+      init(dut)
+      issue(dut)
+      dut.io.dataArray_read.ready.poke(false.B)
+      dut.io.dataArrayConflict.poke(true.B)
+      dut.clock.step()
+      dut.io.dataArrayConflict.poke(false.B)
+      dut.io.dataArray_read.ready.poke(true.B)
+      issue(dut)
+      dut.io.req.fromDcache.s2_data_array_conflict.expect(true.B)
+      dut.clock.step()
+      dut.io.req.fromDcache.s2_data_array_conflict.expect(false.B)
+    }
+  }
+
+  it should "discard a killed load and not leak its conflict to the next load" in {
+    test(new LoadPipe(params)) { dut =>
+      init(dut)
+      issue(dut)
+      dut.io.dataArray_read.ready.poke(false.B)
+      dut.io.dataArrayConflict.poke(true.B)
+      dut.clock.step()
+      dut.io.req.toDcache.s1_kill.poke(true.B)
+      dut.io.dataArrayConflict.poke(false.B)
+      dut.clock.step()
+      dut.io.req.toDcache.s1_kill.poke(false.B)
+      dut.io.dataArray_read.ready.poke(true.B)
+      issue(dut)
+      dut.clock.step()
+      dut.io.req.fromDcache.s2_data_array_conflict.expect(false.B)
+    }
+  }
+}

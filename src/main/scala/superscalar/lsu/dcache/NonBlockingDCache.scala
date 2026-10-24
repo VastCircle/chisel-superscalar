@@ -265,10 +265,21 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     dontTouch(lp_set_idx)
     dontTouch(lp_bank_idx)
 
-    loadPipes(i).io.dataArrayConflict :=
+    val dataWriteConflict =
       loadPipes(i).io.dataArray_read.req.valid &&
       mainPipe.io.dataArray_write.valid &&
       (lp_set_idx === mainPipe.io.dataArray_write.set)
+    // A stalled S1 retains its original tag/meta lookup. A refill can replace
+    // that line while the load is waiting for the data port (or LSU allow).
+    // Detect the lookup change independently of req.valid: the single port
+    // deliberately prevents a data read from firing in the write cycle.
+    val lookupChanged =
+      (mainPipe.io.tagArray_write.valid &&
+        lp_set_idx === mainPipe.io.tagArray_write.set) ||
+      (mainPipe.io.metaArray_write.valid &&
+        mainPipe.io.metaArray_write.meta === 0.U &&
+        lp_set_idx === mainPipe.io.metaArray_write.set)
+    loadPipes(i).io.dataArrayConflict := dataWriteConflict || lookupChanged
 
     val lp_hit_way_idx_reg = RegEnable(lp_hit_way_idx,loadPipes(i).io.dataArray_read.req.valid)
     val lp_set_idx_reg = RegEnable(lp_set_idx,loadPipes(i).io.dataArray_read.req.valid)

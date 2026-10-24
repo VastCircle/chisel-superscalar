@@ -82,6 +82,7 @@ class Backend(implicit p: Parameters) extends SSModule {
 
   val aluUnits = Seq.fill(backendParams.numAluExu)(Module(new AluUnit))
   val bruUnits = Seq.fill(backendParams.numBruExu)(Module(new BruUnit))
+  val bruWritebacks = bruUnits.map(_.io.writeBack)
   val aguUnits = Seq.fill(backendParams.numLsuExu)(Module(new AguUnit))  // 使用 numLsuExu
   val csrUnits = Seq.fill(backendParams.numCsrExu)(Module(new CsrUnit))
   val mguUnits = Seq.fill(backendParams.numMguExu)(Module(new MguUnit))
@@ -119,8 +120,7 @@ class Backend(implicit p: Parameters) extends SSModule {
   // 扫描所有写回数据，找到分支预测错误
   // BRU 的 redirect 已经包含了完整信息（ftqPtr、cfi_idx 等）
   for (w <- 0 until backendParams.numBruExu) {
-    redirects(w).valid := bruUnits(w).io.writeBack.bits.redirect.valid
-    redirects(w).bits := bruUnits(w).io.writeBack.bits.redirect.bits
+    redirects(w) := bruUnits(w).io.redirectCandidate
   }
 
   for (w <- 0 until backendParams.numStorePipe) {
@@ -143,7 +143,7 @@ class Backend(implicit p: Parameters) extends SSModule {
     backendRedirect := rob.io.localRedirect
   }
 
-
+  bruUnits.foreach(_.io.redirect := backendRedirect)
 
   dontTouch(oldest_external_redirect)
 
@@ -235,10 +235,9 @@ class Backend(implicit p: Parameters) extends SSModule {
   for (i <- 0 until ssParams.issueParams.length) {
     val iqParam = ssParams.issueParams(i)
     for (j <- 0 until iqParam.issueWidth) {
-      // 从发射队列到 DataPath 的连接
-      dataPath.io.fromIssueQueues(i)(j).valid := issueQueues(i).io.toDataPath(j).valid
-      dataPath.io.fromIssueQueues(i)(j).bits := issueQueues(i).io.toDataPath(j).bits
-      issueQueues(i).io.toDataPath(j).ready := dataPath.io.fromIssueQueues(i)(j).ready
+      // Candidate selection inside IQ is independent of downstream ready.
+      // Keep the original register-read boundary without an extra issue stage.
+      dataPath.io.fromIssueQueues(i)(j) <> issueQueues(i).io.toDataPath(j)
     }
   }
 
@@ -391,11 +390,11 @@ class Backend(implicit p: Parameters) extends SSModule {
   // BRU 写回
   val bruOffset = backendParams.numAluExu
   for (i <- 0 until backendParams.numBruExu) {
-    writeBackReqs(bruOffset + i).valid := bruUnits(i).io.writeBack.valid && bruUnits(i).io.writeBack.bits.uop.dst_rtype =/= RT_X && bruUnits(i).io.writeBack.bits.uop.ldst =/= 0.U
-    writeBackReqs(bruOffset + i).bits.pdest := bruUnits(i).io.writeBack.bits.uop.pdst
-    writeBackReqs(bruOffset + i).bits.data := bruUnits(i).io.writeBack.bits.data
-    writeBackReqs(bruOffset + i).bits.debug_pc := bruUnits(i).io.writeBack.bits.debug_pc
-    writeBackReqs(bruOffset + i).bits.rob_ptr := bruUnits(i).io.writeBack.bits.robPtr
+    writeBackReqs(bruOffset + i).valid := bruWritebacks(i).valid && bruWritebacks(i).bits.uop.dst_rtype =/= RT_X && bruWritebacks(i).bits.uop.ldst =/= 0.U
+    writeBackReqs(bruOffset + i).bits.pdest := bruWritebacks(i).bits.uop.pdst
+    writeBackReqs(bruOffset + i).bits.data := bruWritebacks(i).bits.data
+    writeBackReqs(bruOffset + i).bits.debug_pc := bruWritebacks(i).bits.debug_pc
+    writeBackReqs(bruOffset + i).bits.rob_ptr := bruWritebacks(i).bits.robPtr
   }
   
   // ==========  LSU Load 写回 ==========
@@ -496,7 +495,7 @@ class Backend(implicit p: Parameters) extends SSModule {
   // BRU 写回到 ROB
   for (i <- 0 until backendParams.numBruExu) {
     val wb_idx = i + backendParams.numAluExu
-    robWbReqs(wb_idx) <> bruUnits(i).io.writeBack
+    robWbReqs(wb_idx) <> bruWritebacks(i)
   }
   
   // LSU Load 写回到 ROB

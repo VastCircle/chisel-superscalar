@@ -187,6 +187,17 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s1_data_idx = Cat(s1_hit_way,s1_idx, s1_bank_idx)
   io.dataArray_read.req.valid := s1_fire && s1_hit
   io.dataArray_read.req.bits := s1_data_idx
+
+  // Remember a replaced/invalidated lookup throughout an S1 stall. Checking
+  // only the eventual read cycle misses a refill that took the port one or
+  // more cycles earlier. Replay in S2 rather than lengthening the S1 ready
+  // path or returning data selected by a stale hit-way snapshot.
+  val s1_array_conflict = RegInit(false.B)
+  when (s0_fire || s1_kill || s1_fire) {
+    s1_array_conflict := false.B
+  } .elsewhen (s1_valid && io.dataArrayConflict) {
+    s1_array_conflict := true.B
+  }
   
   // ========== Stage 2: Data Response and Miss Handling ==========
 
@@ -205,7 +216,8 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s2_vaddr = RegEnable(s1_vaddr, 0.U.asTypeOf(s1_vaddr), s1_fire)
   val s2_tag_hit = RegEnable(s1_tag_hit, 0.U.asTypeOf(s1_tag_hit), s1_fire)
   val s2_hit_way = RegEnable(s1_hit_way, 0.U, s1_fire)
-  val s2_data_array_conflict = RegEnable(io.dataArrayConflict, false.B, s1_fire)
+  val s2_data_array_conflict = RegEnable(
+    s1_array_conflict || io.dataArrayConflict, false.B, s1_fire)
   
   // 输出 s2_paddr 用于 MSHR 前递查询
   io.mshr_forward.req_paddr := s2_paddr

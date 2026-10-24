@@ -190,6 +190,34 @@ object superscalar extends ScalaModule {
       Seq(PathRef(superscalar.millSourcePath / "test" / "scala" / "superscalar" / "frontend" / "icache"))
     }
   }
+
+  // Keep current LSU regression tests independent of legacy backend tests
+  // which still refer to removed interfaces.
+  object lsuTest extends ScalaTests with TestModule.ScalaTest {
+    def ivyDeps = Agg(ivy"edu.berkeley.cs::chiseltest:6.0.0")
+    def sources = T.sources {
+      Seq(PathRef(superscalar.millSourcePath / "test" / "scala" / "superscalar" / "lsu"))
+    }
+  }
+
+  object bruTest extends ScalaTests with TestModule.ScalaTest {
+    def ivyDeps = Agg(ivy"edu.berkeley.cs::chiseltest:6.0.0")
+    def sources = T.sources {
+      val backendTests = superscalar.millSourcePath / "test" / "scala" / "superscalar" / "backend"
+      Seq(
+        PathRef(backendTests / "exu" / "BruWritebackStageTest.scala"),
+        PathRef(backendTests / "exu" / "BruUnitResultTest.scala")
+      )
+    }
+  }
+
+  object iqTest extends ScalaTests with TestModule.ScalaTest {
+    def ivyDeps = Agg(ivy"edu.berkeley.cs::chiseltest:6.0.0")
+    def sources = T.sources {
+      Seq(PathRef(superscalar.millSourcePath / "test" / "scala" / "superscalar" / "backend" / "issue" / "IssueQueueReadyTest.scala"))
+    }
+  }
+
 }
 
 object superscalarGenerator extends ScalaModule {
