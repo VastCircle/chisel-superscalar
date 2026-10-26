@@ -271,22 +271,15 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   val grantedMerge = alloc_arb.io.out.bits.merge
   val grantedFire = alloc_arb.io.out.fire
 
-  val emptyMissReq = 0.U.asTypeOf(new DcacheMissReq(params))
   for (i <- 0 until nMSHRs) {
-    entries(i).io.primary_valid := false.B
-    entries(i).io.primary_bits := emptyMissReq
-    entries(i).io.secondary_valid := false.B
-    entries(i).io.secondary_bits := emptyMissReq
+    // Payload is broadcast from the arbiter; only the per-entry valid bit
+    // selects the receiver. This keeps the 512-bit request off the late
+    // grantedIdx decode/mux cone. Payload is don't-care whenever valid is 0.
+    entries(i).io.primary_bits := grantedReq
+    entries(i).io.secondary_bits := grantedReq
+    entries(i).io.primary_valid := grantedFire && !grantedMerge && grantedIdx === i.U
+    entries(i).io.secondary_valid := grantedFire && grantedMerge && grantedIdx === i.U
 
-    when (grantedFire && grantedIdx === i.U) {
-      when (grantedMerge) {
-        entries(i).io.secondary_valid := true.B
-        entries(i).io.secondary_bits := grantedReq
-      } .otherwise {
-        entries(i).io.primary_valid := true.B
-        entries(i).io.primary_bits := grantedReq
-      }
-    }
   }
   
   // ========== 内存接口仲裁 ==========

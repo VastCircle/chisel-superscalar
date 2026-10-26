@@ -17,10 +17,9 @@ class uBTBWrapper(implicit p: Parameters) extends BasePredictor {
   val latency = 1
   val metaSize = ssParams.bankWidth * 2
   val ubtbParams = uBTBParams()
-  val mems = Seq(
-    ("uBTB_meta", ubtbParams.nSets, ssParams.bankWidth * (ssParams.vaddrBitsExtended - log2Ceil(ubtbParams.nSets) - log2Ceil(ssParams.fetchWidth) - 1 + 2 + 2 + 1)),
-    ("uBTB_btb", ubtbParams.nSets, ssParams.bankWidth * ubtbParams.offsetSz)
-  )
+  // S1 is intentionally a register-resident fast table.  Do not export it
+  // as SRAM collateral; the larger S2 L1BTB remains the macro candidate.
+  val mems = Nil
 
   val io = IO(new BasePredictorIO)
   

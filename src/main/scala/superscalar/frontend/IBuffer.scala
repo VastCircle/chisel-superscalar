@@ -212,11 +212,10 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
     val read_idx = head_ptr + i.U
     val valid = i.U < out_valid_count 
 
-    when(valid) {
-      io.out.ibuf(i).bits:= ibuffer(read_idx.value)
-    }.otherwise {
-      io.out.ibuf(i).bits := 0.U.asTypeOf(new IBufEntry)
-    }
+    // Validity is the consumption qualifier. Keep the resident payload on
+    // the output independently of the late valid/flush cone so the indexed
+    // flush does not also select every instruction bit before Decode.
+    io.out.ibuf(i).bits := ibuffer(read_idx.value)
 
     io.out.ibuf(i).valid := !empty && !flush && valid
 

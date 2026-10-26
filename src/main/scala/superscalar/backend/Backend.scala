@@ -143,6 +143,20 @@ class Backend(implicit p: Parameters) extends SSModule {
     backendRedirect := rob.io.localRedirect
   }
 
+  // The backend consumes a redirect in the cycle in which it is generated,
+  // while the decoupled frontend observes it one cycle later.  This is the
+  // same control split used by XiangShan: backend state is squashed
+  // immediately, but a registered frontend redirect cuts the ROB-head
+  // exception/commit path before it reaches FTQ, BPU, IFU, and IBuffer.
+  val frontendRedirect = Wire(Valid(new RedirectBundle))
+  frontendRedirect.valid := RegNext(backendRedirect.valid, false.B)
+  frontendRedirect.bits := RegEnable(
+    backendRedirect.bits,
+    0.U.asTypeOf(backendRedirect.bits),
+    backendRedirect.valid
+  )
+  val redirectBlock = backendRedirect.valid || frontendRedirect.valid
+
   bruUnits.foreach(_.io.redirect := backendRedirect)
 
   dontTouch(oldest_external_redirect)
@@ -180,7 +194,8 @@ class Backend(implicit p: Parameters) extends SSModule {
   }
   // 给ibuf 的 ready 加一个条件
   (0 until ssParams.decodeWidth).map { i =>
-    io.fromFrontend.ibuf(i).ready := decode.io.fromFrontend.ibuf(i).ready && !decode2rename_stall
+    io.fromFrontend.ibuf(i).ready := decode.io.fromFrontend.ibuf(i).ready &&
+      !decode2rename_stall && !redirectBlock
   }
 
   (0 until ssParams.decodeWidth).map { i => 
@@ -189,7 +204,7 @@ class Backend(implicit p: Parameters) extends SSModule {
     // 所以在清零的时候，可以使用t1_ready 来代替 t1_fire
     // val fire1 = rename.io.fromDecode(i).ready
     val fire1 = rename.io.t0_fires(i) // TODO: 先这样应付一下
-    val valid1 = generatePipeControl(fire0, fire1, backendRedirect.valid, backendRedirect.valid)
+    val valid1 = generatePipeControl(fire0, fire1, redirectBlock, redirectBlock)
     rename.io.fromDecode(i).valid := valid1
     rename.io.fromDecode(i).bits := RegEnable(decode.io.toRename(i).bits, fire0)
     decode.io.toRename(i).ready := rename.io.fromDecode(i).ready
@@ -547,7 +562,7 @@ class Backend(implicit p: Parameters) extends SSModule {
 
   // ========== 11. 控制信号连接 ==========
   // flush 信号
-  rename.io.flush := backendRedirect.valid
+  rename.io.flush := redirectBlock
 
   io.toFrontend.holdFetch := fenceActive
   io.toFrontend.fencei := false.B
@@ -589,7 +604,7 @@ class Backend(implicit p: Parameters) extends SSModule {
   // redirect 信号
   // val redirect = rob.io.flush  // 简化：flush 即为 redirect
   rename.io.redirect := backendRedirect
-  io.toFrontend.redirect := backendRedirect
+  io.toFrontend.redirect := frontendRedirect
 
   // 一个ftq 块会包含多条指令，需要等那些指令都提交了之后才能够把ftq块清除
   io.toFrontend.commit <> rob.io.commit

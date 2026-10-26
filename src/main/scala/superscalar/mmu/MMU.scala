@@ -27,9 +27,9 @@ class MMU(
   private val pendingMissQueueSize = 16
   require(isPow2(pendingMissQueueSize), "pendingMissQueueSize must be power-of-two")
 
-  // The frontend keeps same-cycle PMP behavior.  Data-side PMP is retimed
-  // behind DTLB translation and consumed by LSU S2, like XiangShan.
-  private val itlb = Module(new TLB(nITLBEntries, 1, delayPmp = false))
+  // Translation remains visible in ITLB S1. PMP returns one cycle later so
+  // ICache can consume the permission result in its response/miss stage.
+  private val itlb = Module(new TLB(nITLBEntries, 1, delayPmp = true))
   private val dtlb = Module(new TLB(nDTLBEntries, numLsuPorts, delayPmp = true))
   private val ptw = Module(new PTW)
   private val ptwMemBridge = Module(new PTWMemBridge)
@@ -58,6 +58,8 @@ class MMU(
   io.itlb.resp.excCause := itlb.io.resp(0).excCause
   io.itlb.resp.cacheable := itlb.io.resp(0).cacheable
   io.itlb.resp.mmio := itlb.io.resp(0).mmio
+  io.itlb.resp.pmpValid := itlb.io.resp(0).pmpValid
+  io.itlb.resp.pmpException := itlb.io.resp(0).pmpException
 
   for (i <- 0 until numLsuPorts) {
     dtlb.io.lookup(i).valid := io.dtlb(i).req.valid

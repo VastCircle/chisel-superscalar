@@ -272,4 +272,21 @@ class PmaPmpCheckerTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.allow.expect(false.B)
     }
   }
+
+  it should "preserve byte-wise permissions across adjacent equal-attribute PMA regions" in {
+    val adjacentDram = Seq(
+      PmaRegion.dram(BigInt("80000000", 16), 4),
+      PmaRegion.dram(BigInt("80000004", 16), 4)
+    )
+    test(new PmaPmpChecker(adjacentDram)) { dut =>
+      init(dut)
+      dut.io.paddr.poke(BigInt("80000000", 16).U)
+      dut.io.size.poke(3.U)
+      dut.io.access.poke(MmuAccessType.load)
+
+      dut.io.allow.expect(true.B)
+      dut.io.cacheable.expect(true.B)
+      dut.io.mmio.expect(false.B)
+    }
+  }
 }

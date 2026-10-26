@@ -67,27 +67,6 @@ LOGICAL_MEMORIES = [
         "instances_per_logical": 8,
     },
     {
-        "module_name": "meta_ext",
-        "depth": 256,
-        "width": 136,
-        "mask_granularity": 34,
-        "implementation": "custom_width_wrapper",
-        "physical_macros": [
-            "superscalar_sram_1rw_256x128",
-            "superscalar_sram_1rw_256x8",
-        ],
-        "wrapper": "sim/tsmc28_superscalar_custom_mems.sv",
-    },
-    {
-        "module_name": "btb_ext",
-        "depth": 256,
-        "width": 160,
-        "mask_granularity": 40,
-        "implementation": "macrocompiler_width_split",
-        "physical_macros": ["superscalar_sram_1rw_256x80"],
-        "instances_per_logical": 2,
-    },
-    {
         "module_name": "meta_0_ext",
         "depth": 256,
         "width": 128,

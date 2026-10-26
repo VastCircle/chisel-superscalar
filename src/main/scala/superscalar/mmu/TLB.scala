@@ -157,25 +157,34 @@ class TLB(nEntries: Int, nPorts: Int, delayPmp: Boolean = false)(implicit p: Par
     pmaPmpCheckers(i).io.pmpaddr := io.csr.pmpaddr
     pmaPmpCheckers(i).io.pmpmask := io.csr.pmpmask
 
-    // Data-side PMP is deliberately registered after the translated
-    // physical address is available.  This breaks the CSR -> PMP -> LSU
-    // control path while keeping the translation response in S1.  The ITLB
-    // instance passes delayPmp = false and retains its same-cycle behavior.
-    val pmpValid = if (delayPmp) RegNext(reqValid, false.B) else reqValid
+    // PMP/PMA candidate generation is registered after the translated
+    // physical address is available; permission selection follows from the
+    // compact match record in the consumer stage.  Translation misses and
+    // page/access faults do not own a meaningful PMP result, so suppress
+    // their sideband pulse instead of allowing it to be consumed by the
+    // next request in a single-entry frontend pipe.
+    val pmpCandidateValid = reqValid &&
+      (!needTranslate || (canonical(req) && hit && !entryFault && permissionOkay(req, hitEntry)))
+    val pmpValid = if (delayPmp) RegNext(pmpCandidateValid, false.B) else pmpCandidateValid
     val pmpMatch = if (delayPmp) {
-      RegEnable(pmaPmpCheckers(i).io.pmpMatch, 0.U.asTypeOf(new PmpMatchInfo), reqValid)
+      RegEnable(pmaPmpCheckers(i).io.pmpMatch, 0.U.asTypeOf(new PmpMatchInfo), pmpCandidateValid)
     } else {
       pmaPmpCheckers(i).io.pmpMatch
     }
     val pmpAllow = if (delayPmp) PmpMatchInfo.allow(pmpMatch)
     else pmaPmpCheckers(i).io.pmpAllow
+    val pmaAllow = if (delayPmp) {
+      RegEnable(pmaPmpCheckers(i).io.pmaAllow, false.B, pmpCandidateValid)
+    } else {
+      pmaPmpCheckers(i).io.pmaAllow
+    }
     val pmpCacheable = if (delayPmp) {
-      RegEnable(pmaPmpCheckers(i).io.cacheable, reqValid)
+      RegEnable(pmaPmpCheckers(i).io.cacheable, false.B, pmpCandidateValid)
     } else {
       pmaPmpCheckers(i).io.cacheable
     }
     val pmpMmio = if (delayPmp) {
-      RegEnable(pmaPmpCheckers(i).io.mmio, reqValid)
+      RegEnable(pmaPmpCheckers(i).io.mmio, false.B, pmpCandidateValid)
     } else {
       pmaPmpCheckers(i).io.mmio
     }
@@ -187,7 +196,7 @@ class TLB(nEntries: Int, nPorts: Int, delayPmp: Boolean = false)(implicit p: Par
     io.resp(i).cacheable := false.B
     io.resp(i).mmio := false.B
     io.resp(i).pmpValid := pmpValid
-    io.resp(i).pmpException := pmpValid && !pmpAllow
+    io.resp(i).pmpException := pmpValid && (!pmpAllow || !pmaAllow)
     io.resp(i).pmpCacheable := pmpCacheable
     io.resp(i).pmpMmio := pmpMmio
 
@@ -199,12 +208,7 @@ class TLB(nEntries: Int, nPorts: Int, delayPmp: Boolean = false)(implicit p: Par
       when (!needTranslate) {
         io.resp(i).cacheable := pmaPmpCheckers(i).io.cacheable
         io.resp(i).mmio := pmaPmpCheckers(i).io.mmio
-        if (delayPmp) {
-          when (!pmaPmpCheckers(i).io.pmaAllow) {
-            io.resp(i).exception := true.B
-            io.resp(i).excCause := accessFaultCause(req.access)
-          }
-        } else {
+        if (!delayPmp) {
           when (!pmaPmpCheckers(i).io.allow) {
             io.resp(i).exception := true.B
             io.resp(i).excCause := accessFaultCause(req.access)
@@ -228,12 +232,7 @@ class TLB(nEntries: Int, nPorts: Int, delayPmp: Boolean = false)(implicit p: Par
       } .otherwise {
         io.resp(i).cacheable := pmaPmpCheckers(i).io.cacheable
         io.resp(i).mmio := pmaPmpCheckers(i).io.mmio
-        if (delayPmp) {
-          when (!pmaPmpCheckers(i).io.pmaAllow) {
-            io.resp(i).exception := true.B
-            io.resp(i).excCause := accessFaultCause(req.access)
-          }
-        } else {
+        if (!delayPmp) {
           when (!pmaPmpCheckers(i).io.allow) {
             io.resp(i).exception := true.B
             io.resp(i).excCause := accessFaultCause(req.access)

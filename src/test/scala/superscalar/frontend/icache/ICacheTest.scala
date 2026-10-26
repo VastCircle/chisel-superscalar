@@ -64,6 +64,8 @@ class ICacheTest extends AnyFlatSpec with ChiselScalatestTester {
     dut.io.tlb.resp.excCause.poke(0.U)
     dut.io.tlb.resp.cacheable.poke(true.B)
     dut.io.tlb.resp.mmio.poke(false.B)
+    dut.io.tlb.resp.pmpValid.poke(false.B)
+    dut.io.tlb.resp.pmpException.poke(false.B)
   }
 
   private def pokeDefaultMemD(dut: ICache): Unit = {
@@ -112,7 +114,8 @@ class ICacheTest extends AnyFlatSpec with ChiselScalatestTester {
     paddr: BigInt,
     miss: Boolean = false,
     exception: Boolean = false,
-    excCause: BigInt = 0
+    excCause: BigInt = 0,
+    pmpValid: Boolean = true
   ): Unit = {
     stepUntil(dut) {
       dut.io.tlb.req.valid.peek().litToBoolean
@@ -125,6 +128,8 @@ class ICacheTest extends AnyFlatSpec with ChiselScalatestTester {
     dut.io.tlb.resp.excCause.poke(excCause.U)
     dut.io.tlb.resp.cacheable.poke(true.B)
     dut.io.tlb.resp.mmio.poke(false.B)
+    dut.io.tlb.resp.pmpValid.poke((pmpValid && !miss && !exception).B)
+    dut.io.tlb.resp.pmpException.poke(false.B)
     dut.clock.step()
     pokeDefaultReq(dut)
     dut.io.tlb.req.ready.poke(false.B)
@@ -237,6 +242,38 @@ class ICacheTest extends AnyFlatSpec with ChiselScalatestTester {
 
       sendRefillBeat(dut, source, beat1)
       expectFrontendResp(dut, ftqPtr = 1, startPC = vaddr, data = beat0)
+    }
+  }
+
+  it should "wait for delayed ITLB PMP before allocating or responding and retain faults under backpressure" in {
+    test(new ICache(cacheConfig)) { dut =>
+      initDut(dut)
+
+      val vaddr = BigInt("3000", 16)
+      issueFetchReq(dut, ftqPtr = 3, startPC = vaddr)
+      acceptTlbLookup(dut, expectedVaddr = vaddr, paddr = vaddr, pmpValid = false)
+
+      dut.io.mem.a.valid.expect(false.B)
+      dut.io.resp.valid.expect(false.B)
+
+      dut.io.tlb.resp.pmpValid.poke(true.B)
+      dut.io.tlb.resp.pmpException.poke(true.B)
+      dut.io.resp.ready.poke(false.B)
+      dut.clock.step()
+      dut.io.resp.valid.expect(true.B)
+      dut.io.resp.bits.ae.expect(true.B)
+      dut.io.resp.bits.pf.expect(false.B)
+
+      dut.clock.step()
+      dut.io.tlb.resp.pmpValid.poke(false.B)
+      dut.io.tlb.resp.pmpException.poke(false.B)
+      dut.io.resp.valid.expect(true.B)
+      dut.io.resp.bits.ae.expect(true.B)
+      dut.io.mem.a.valid.expect(false.B)
+
+      dut.io.resp.ready.poke(true.B)
+      dut.clock.step()
+      dut.io.resp.valid.expect(false.B)
     }
   }
 

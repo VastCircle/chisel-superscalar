@@ -29,43 +29,11 @@ class PmaPmpChecker(
     val mmio = Output(Bool())
   })
 
-  private def inRegion(addr: UInt, region: PmaRegion): Bool = { // 判断地址是否在PMA区域内
-    val base = region.base.U(PAddrBits.W)
-    val upper = region.base + region.size
-    if (upper >= (BigInt(1) << PAddrBits)) {
-      addr >= base
-    } else {
-      addr >= base && addr < upper.U(PAddrBits.W)
-    }
-  }
-
-  private def pmaSignals(addr: UInt): (Bool, Bool, Bool) = { // 并行检查区域，再选择命中区域的属性
-    val regionHits = VecInit(regions.map(region => inRegion(addr, region)))
-    val pmaHit = regionHits.reduce(_ || _)
-    val regionCacheable = Mux(pmaHit, Mux1H(regionHits, VecInit(regions.map(_.cacheable.B))), false.B)
-    val regionMmio = Mux(pmaHit, Mux1H(regionHits, VecInit(regions.map(_.mmio.B))), false.B)
-    val regionReadable = Mux(pmaHit, Mux1H(regionHits, VecInit(regions.map(_.readable.B))), false.B)
-    val regionWritable = Mux(pmaHit, Mux1H(regionHits, VecInit(regions.map(_.writable.B))), false.B)
-    val regionExecutable = pmaHit && regionReadable && !regionMmio
-    val pmaAllow = MuxLookup(io.access, false.B)(Seq(
-      MmuAccessType.fetch -> regionExecutable,
-      MmuAccessType.load -> regionReadable,
-      MmuAccessType.store -> regionWritable
-    ))
-    (pmaAllow, regionCacheable, regionMmio)
-  }
-
   // On RV64, pmpcfg0 contains the configuration byte for entries 0..7.
   private def cfgByte(idx: Int): UInt = io.pmpcfg(0)(idx * 8 + 7, idx * 8)
 
   private def pmpMode(cfg: UInt): UInt = cfg(4, 3)
 
-  private val accessBytes = MuxLookup(io.size, 1.U(4.W))(Seq(
-    0.U -> 1.U(4.W),
-    1.U -> 2.U(4.W),
-    2.U -> 4.U(4.W),
-    3.U -> 8.U(4.W)
-  ))
   private val accessLastOffset = MuxLookup(io.size, 0.U(3.W))(Seq(
     0.U -> 0.U(3.W),
     1.U -> 1.U(3.W),
@@ -125,15 +93,52 @@ class PmaPmpChecker(
     (overlap, contains)
   }
 
-  // PMA is still checked per byte because static PMA regions are independent
-  // of PMP's 4-byte minimum grain and an access may cross their boundaries.
-  private val byteChecks = (0 until MmuConstants.maxAccessBytes).map { offset =>
-    val byteAddr = Wire(UInt(PAddrBits.W))
-    byteAddr := io.paddr + offset.U(PAddrBits.W)
-    val active = offset.U(4.W) < accessBytes
-    val (pmaAllow, cacheable, mmio) = pmaSignals(byteAddr)
-    (active, pmaAllow, cacheable, mmio)
+  private val pmaAddressLimit = BigInt(1) << PAddrBits
+  private def intervalsWhere(include: PmaRegion => Boolean): Seq[(BigInt, BigInt)] = {
+    val sorted = regions.filter(include).flatMap { region =>
+      val lower = region.base.max(BigInt(0))
+      val upper = (region.base + region.size).min(pmaAddressLimit)
+      if (lower < upper) Some((lower, upper)) else None
+    }.sortBy(_._1)
+
+    sorted.foldLeft(Seq.empty[(BigInt, BigInt)]) {
+      case (acc, (lower, upper)) if acc.nonEmpty && lower <= acc.last._2 =>
+        acc.dropRight(1) :+ (acc.last._1, acc.last._2.max(upper))
+      case (acc, interval) => acc :+ interval
+    }
   }
+
+  private def intervalContainsAccess(intervals: Seq[(BigInt, BigInt)]): Bool = {
+    if (intervals.isEmpty) false.B
+    else VecInit(intervals.map { case (lower, upper) =>
+      val lowerExt = lower.U((PAddrBits + 1).W)
+      val upperExt = upper.U((PAddrBits + 1).W)
+      lowerExt <= accessStart && accessLast < upperExt
+    }).asUInt.orR
+  }
+
+  private def intervalOverlapsAccess(intervals: Seq[(BigInt, BigInt)]): Bool = {
+    if (intervals.isEmpty) false.B
+    else VecInit(intervals.map { case (lower, upper) =>
+      val lowerExt = lower.U((PAddrBits + 1).W)
+      val upperExt = upper.U((PAddrBits + 1).W)
+      accessStart < upperExt && lowerExt <= accessLast
+    }).asUInt.orR
+  }
+
+  // Merge adjacent intervals with identical per-byte attributes at elaboration
+  // time. The runtime checks then compare the access endpoints against a small
+  // set of ranges instead of adding every byte offset to the full PADDR.
+  private val readableRanges = intervalsWhere(_.readable)
+  private val writableRanges = intervalsWhere(_.writable)
+  private val executableRanges = intervalsWhere(r => r.readable && !r.mmio)
+  private val cacheableRanges = intervalsWhere(r => r.cacheable && !r.mmio)
+  private val mmioRanges = intervalsWhere(_.mmio)
+  private val pmaAllow = MuxLookup(io.access, false.B)(Seq(
+    MmuAccessType.fetch -> intervalContainsAccess(executableRanges),
+    MmuAccessType.load -> intervalContainsAccess(readableRanges),
+    MmuAccessType.store -> intervalContainsAccess(writableRanges)
+  ))
 
   // The lowest-numbered PMP region that overlaps any part of the access owns
   // it; that same region must contain the entire access.  Export this compact
@@ -148,10 +153,8 @@ class PmaPmpChecker(
   io.pmpMatch.privMode := io.privMode
   io.pmpMatch.accessInAddressSpace := accessInAddressSpace
   io.pmpAllow := PmpMatchInfo.allow(io.pmpMatch)
-  io.pmaAllow := byteChecks.map { case (active, allow, _, _) => !active || allow }.reduce(_ && _)
+  io.pmaAllow := pmaAllow && accessInAddressSpace
   io.allow := io.pmaAllow && io.pmpAllow
-  io.cacheable := byteChecks.map {
-    case (active, _, cacheable, mmio) => !active || (cacheable && !mmio)
-  }.reduce(_ && _)
-  io.mmio := byteChecks.map { case (active, _, _, mmio) => active && mmio }.reduce(_ || _)
+  io.cacheable := intervalContainsAccess(cacheableRanges) && accessInAddressSpace
+  io.mmio := intervalOverlapsAccess(mmioRanges) && accessInAddressSpace
 }

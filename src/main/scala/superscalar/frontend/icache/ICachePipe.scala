@@ -133,6 +133,21 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   val s1_tlbresp = DataHoldBypass(io.tlb.resp, s1_tlb_enable)
   val s1_tlbMiss = s1_tlbresp.miss
 
+  // ITLB translation is visible in S1 while PMP arrives a cycle later. If
+  // downstream backpressure holds this request, retain its one-cycle result.
+  val s1_pmp_hold_valid = RegInit(false.B)
+  val s1_pmp_hold_exception = RegInit(false.B)
+  val s1_pmp_needed = !s1_tlbresp.miss && !s1_tlbresp.exception
+  // The delayed PMP pulse belongs to the only valid S1 request that is still
+  // waiting for permission. TLB suppresses pulses for translation/page faults,
+  // so a completed older exception cannot be mistaken for this request.
+  val s1_pmp_for_this_req = s1_valid && s1_pmp_needed &&
+    !RegNext(s1_fire, false.B) && !s1_pmp_hold_valid && io.tlb.resp.pmpValid
+  val s1_pmp_available = s1_pmp_hold_valid || s1_pmp_for_this_req
+  val s1_pmp_usable = s1_pmp_needed && s1_pmp_available
+  val s1_pmp_exception = Mux(s1_pmp_hold_valid,
+    s1_pmp_hold_exception, io.tlb.resp.pmpException)
+
 
   val s1_refillBypassMatch = s1_refillBypassValid && s1_refillBypassSetIdx === s1_setIdx
   val s1_refillTag = VecInit((0 until numWays).map { way =>
@@ -171,7 +186,8 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   // Keep the request resident in s1 while ITLB translation is still missing.
   // Once translation succeeds, the held tag/data read can be classified and
   // forwarded to s2 without bouncing back through s0.
-  val s1_canAdvance = !s1_tlbresp.miss && s2_ready && io.readReady
+  val s1_canAdvance = !s1_tlbresp.miss && s2_ready && io.readReady &&
+    (!s1_pmp_needed || s1_pmp_usable)
   s1_fire := s1_valid && s1_canAdvance
 
 
@@ -182,7 +198,8 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
     // - tag compare uses translated physical address in s1
   val s1_paddr = s1_tlbresp.paddr
   val s1_pblock = ICacheUtils.blockAddr(cacheConfig, s1_paddr)
-  val s1_ae = s1_tlbresp.exception && !ICacheUtils.pageFault(s1_tlbresp.excCause)
+  val s1_ae = (s1_tlbresp.exception && !ICacheUtils.pageFault(s1_tlbresp.excCause)) ||
+    (s1_pmp_usable && s1_pmp_exception)
   val s1_pf = s1_tlbresp.exception && ICacheUtils.pageFault(s1_tlbresp.excCause)
   val s1_reqTag = ICacheUtils.tagOf(cacheConfig, s1_paddr)
 
@@ -256,7 +273,9 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
     s2 := s1ToS2
   }
 
-
+  // S1 owns translation/PMP classification. S2 only waits for its already
+  // aligned outcome; repeating the delayed PMP pulse here can associate an
+  // older request's pulse with a newer request under backpressure.
   val s2_canAdvance = MuxLookup(s2.action, false.B)(Seq(
     ICachePipeAction.resp -> io.resp.ready,
     ICachePipeAction.tlbResend -> true.B
@@ -267,7 +286,8 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
 
   val s2_miss_resp_hit = io.missResp.valid && io.missResp.bits.pblock === ICacheUtils.blockAddr(cacheConfig, s2.paddr)
   val s2_MissRespData = io.missResp.bits.data(s2.rowIdx)
-  io.missAlloc.valid := s2_valid && s2.action === ICachePipeAction.waitSlot && s2.needAlloc && !io.redirect && !io.fencei
+  io.missAlloc.valid := s2_valid && s2.action === ICachePipeAction.waitSlot &&
+    s2.needAlloc && !s2.ae && !io.redirect && !io.fencei
   val s2_allocFire = io.missAlloc.fire
 
   switch(s2.action) {
@@ -285,14 +305,15 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
 
     is(ICachePipeAction.waitFill) {
       // Same-block merge and self-allocated miss both wait here.
-      when(s2_miss_resp_hit && s2_valid) {
+      when(s2_miss_resp_hit && s2_valid && !s2.ae) {
         s2.action := ICachePipeAction.resp
         s2.respData := s2_MissRespData
       }
     }
   }
 
-  io.resp.valid := s2_valid && s2.action === ICachePipeAction.resp && !io.redirect && !io.fencei
+  io.resp.valid := s2_valid && s2.action === ICachePipeAction.resp &&
+    !io.redirect && !io.fencei
   io.resp.bits.ftqPtr := s2.req.ftqPtr
   io.resp.bits.epoch := s2.req.epoch
   io.resp.bits.startPC := s2.req.startPC
@@ -304,7 +325,6 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   io.resp.bits.ae := s2.ae
   io.resp.bits.pf := s2.pf
 
-
   when(io.redirect || io.fencei) {
     s1_refillPending := false.B
   }.elsewhen(s1_fire) {
@@ -312,6 +332,13 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   }.elsewhen(s1_valid && !s1_refillPending && s1_missRespHit) {
     s1_refillPending := true.B
     s1_refillData := io.missResp.bits.data(s1_rowIdx)
+  }
+
+  when(io.redirect || io.fencei || s1_fire || s1_tlbMiss || s1_tlbresp.exception) {
+    s1_pmp_hold_valid := false.B
+  } .elsewhen(s1_pmp_for_this_req && !s1_fire && !s1_flush) {
+    s1_pmp_hold_valid := true.B
+    s1_pmp_hold_exception := io.tlb.resp.pmpException
   }
 
   when(io.redirect || io.fencei) {

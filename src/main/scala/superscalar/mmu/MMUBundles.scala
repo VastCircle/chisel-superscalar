@@ -115,8 +115,9 @@ class TranslationResp(implicit p: Parameters) extends SSBundle {
   val excCause = UInt(ssParams.xlen.W)
   val cacheable = Bool()
   val mmio = Bool()
-  // Data-side PMP/PMA result.  DTLB returns this one cycle after the
-  // translation response so LSU S2 can consume it independently of S1.
+  // PMP/PMA result. The TLB may return it one cycle after translation so a
+  // consumer can keep address translation and permission checks in separate
+  // stages.
   val pmpValid = Bool()
   val pmpException = Bool()
   val pmpCacheable = Bool()
@@ -135,6 +136,8 @@ class ITLBReq(implicit p: Parameters) extends SSBundle {
     val excCause = UInt(ssParams.xlen.W)
     val cacheable = Bool()
     val mmio = Bool()
+    val pmpValid = Bool()
+    val pmpException = Bool()
   })
 }
 

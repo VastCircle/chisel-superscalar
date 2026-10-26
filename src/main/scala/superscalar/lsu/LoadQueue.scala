@@ -158,6 +158,37 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
 
 
   // ========== 多端口 RAW 违例检测逻辑 ==========
+  // Select one oldest candidate with a balanced combinational tree. The
+  // previous foldLeft made every candidate depend on the selected result of
+  // the preceding candidate, creating a linear age/mux chain.
+  def selectOldest(valids: Seq[Bool], uops: Seq[MicroOp]): (Bool, MicroOp) = {
+    require(valids.nonEmpty && valids.length == uops.length)
+    if (valids.length == 1) {
+      (valids.head, uops.head)
+    } else {
+      val next = valids.zip(uops).grouped(2).map {
+        case Seq((valid0, uop0), (valid1, uop1)) =>
+          val selectedValid = valid0 || valid1
+          val selectedUop = Wire(new MicroOp)
+          when (!valid0) {
+            selectedUop := uop1
+          } .elsewhen (!valid1) {
+            selectedUop := uop0
+          } .elsewhen (!(uop1.ldq_ptr < uop0.ldq_ptr)) {
+            // Keep the first candidate on an equal pointer, matching the
+            // old foldLeft tie-break behavior.
+            selectedUop := uop0
+          } .otherwise {
+            selectedUop := uop1
+          }
+          (selectedValid, selectedUop)
+        case Seq((valid0, uop0)) =>
+          (valid0, uop0)
+      }.toSeq
+      selectOldest(next.map(_._1), next.map(_._2))
+    }
+  }
+
   for (i <- 0 until backendParams.numLsuExu) {
     val rawCheckValid = io.raw_check(i).check.valid
     val rawCheckSqIdx = io.raw_check(i).check.bits.sqIdx
@@ -173,17 +204,12 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
     }
     // Select full metadata, not just an LQ index: an S3 candidate has not
     // necessarily updated its LQ entry yet. Duplicate LQ/S3 hits are harmless.
-    val emptyUop = 0.U.asTypeOf(new MicroOp)
-    val (hasViolation, oldest) = (completed ++ inFlight).foldLeft((false.B, emptyUop)) {
-      case ((hit, selected), (valid, uop, paddr)) =>
-        val violation = valid && (uop.stq_ptr > rawCheckSqIdx) &&
-          LoadStoreConflict.byteOverlap(rawCheckPaddr, rawCheckMask, paddr, uop.mem_size)
-        val next = WireInit(selected)
-        when (violation && (!hit || (uop.ldq_ptr < selected.ldq_ptr))) {
-          next := uop
-        }
-        (hit || violation, next)
+    val candidates = completed ++ inFlight
+    val violationVec = candidates.map { case (valid, uop, paddr) =>
+      valid && (uop.stq_ptr > rawCheckSqIdx) &&
+        LoadStoreConflict.byteOverlap(rawCheckPaddr, rawCheckMask, paddr, uop.mem_size)
     }
+    val (hasViolation, oldest) = selectOldest(violationVec, candidates.map(_._2))
 
     io.raw_check(i).check.resp.violation := rawCheckValid && hasViolation
     io.raw_check(i).check.resp.ldIdx := oldest.ldq_ptr

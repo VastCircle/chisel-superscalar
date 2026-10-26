@@ -50,6 +50,8 @@ class LoadPipeReplayTest extends AnyFlatSpec with ChiselScalatestTester {
       init(dut)
       issue(dut)
       dut.io.dataArray_read.ready.poke(false.B)
+      // The tag result is captured before S1 can launch the data lookup.
+      dut.clock.step()
       dut.io.dataArray_read.want.expect(true.B)
       dut.io.dataArray_read.req.valid.expect(false.B)
       dut.io.req.fromDcache.s1_ready.expect(true.B)
@@ -67,6 +69,7 @@ class LoadPipeReplayTest extends AnyFlatSpec with ChiselScalatestTester {
       // A later retry can read normally once it wins the SRAM port.
       dut.io.dataArray_read.ready.poke(true.B)
       issue(dut)
+      dut.clock.step()
       dut.io.dataArray_read.req.valid.expect(true.B)
       dut.clock.step()
       dut.io.req.fromDcache.s2_data_array_conflict.expect(false.B)
@@ -103,12 +106,14 @@ class LoadPipeReplayTest extends AnyFlatSpec with ChiselScalatestTester {
       // Accept the next S0 request on the same edge that the old S1
       // lookup advances with replay, even though the SRAM port is busy.
       dut.io.req.toDcache.s0_valid.poke(true.B)
+      dut.clock.step()
       dut.io.req.fromDcache.s0_ready.expect(true.B)
       dut.clock.step()
       dut.io.req.toDcache.s0_valid.poke(false.B)
       dut.io.req.fromDcache.s2_data_array_conflict.expect(true.B)
       dut.io.dataArrayConflict.poke(false.B)
       dut.io.dataArray_read.ready.poke(true.B)
+      dut.clock.step()
       dut.io.dataArray_read.req.valid.expect(true.B)
       dut.clock.step()
       dut.io.req.fromDcache.s2_data_array_conflict.expect(false.B)
@@ -163,6 +168,7 @@ class LoadPipeReplayTest extends AnyFlatSpec with ChiselScalatestTester {
       }
       issue(dut)
       dut.io.dataArray_read.ready.poke(false.B)
+      dut.clock.step()
       dut.io.req.fromDcache.s1_ready.expect(true.B)
       dut.io.dataArray_read.want.expect(false.B)
       dut.io.dataArray_read.req.valid.expect(false.B)

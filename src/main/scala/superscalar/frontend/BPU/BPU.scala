@@ -532,8 +532,10 @@ class BPU(implicit p: Parameters) extends SSModule {
     redirect = s2_redirect
   )
 
-  // The register update takes effect after the current cycle. Bypass the
-  // just-consumed S1 prediction so a simultaneous S0 request sees the next PC.
+  // The S1 prediction is the next-PC decision for a simultaneous S0 request.
+  // Keep this bypass until PC and speculative-history state are retimed as one
+  // XiangShan-style NPC snapshot; otherwise S0 re-issues the previous block
+  // while s0PcReg is still waiting for the clock edge below.
   s0_pc := Mux(startRequest, io.initPC,
     Mux(redirect_req.valid, redirect_req.bits.target,
       Mux(s2_redirect, s2_selectedPred.predicted_pc,

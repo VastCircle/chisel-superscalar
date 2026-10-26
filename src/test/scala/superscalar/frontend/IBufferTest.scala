@@ -41,7 +41,7 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
     dut.io.out.ibuf.foreach(_.ready.poke(false.B))
   }
 
-  private def pokePacket(dut: IBuffer, ftqPtr: Int, pc: Int, stride: Int = 4): Unit = {
+  private def pokePacket(dut: IBuffer, ftqPtr: Int, pc: BigInt, stride: Int = 4): Unit = {
     dut.io.in.valid.poke(true.B)
     dut.io.in.bits.validMask.poke("b1111".U)
     for (i <- 0 until p(SSCoreParamsKey).fetchWidth) {
@@ -135,7 +135,7 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.flushFromBpu.s2.valid.poke(true.B)
       dut.io.flushFromBpu.s2.bits.value.poke(4.U)
       dut.io.out.ibuf.foreach(_.ready.poke(true.B))
-      dut.io.in.ready.expect(false.B)
+      dut.io.in.ready.expect(true.B)
       dut.io.out.ibuf(0).valid.expect(true.B)
       dut.io.out.ibuf(0).bits.ftqPtr.value.expect(3.U)
       dut.io.out.ibuf(0).bits.pc.expect(0x1000.U)
@@ -159,4 +159,51 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.out.ibuf.foreach(_.valid.expect(false.B))
     }
   }
+
+  it should "truncate the correct killed suffix when the resident queue wraps" in {
+    test(new IBuffer) { dut =>
+      init(dut)
+
+      for (packet <- 0 until 8) {
+        pokePacket(dut, ftqPtr = packet, pc = BigInt(0x1000 + packet * 0x100))
+        dut.io.in.ready.expect(true.B)
+        dut.clock.step()
+      }
+
+      pokeDefaultInput(dut)
+      dut.io.out.ibuf.foreach(_.ready.poke(true.B))
+      for (_ <- 0 until 6) dut.clock.step()
+      dut.io.count.expect(20.U)
+
+      dut.io.out.ibuf.foreach(_.ready.poke(false.B))
+      for (packet <- 8 until 11) {
+        pokePacket(dut, ftqPtr = packet, pc = BigInt(0x1000 + packet * 0x100))
+        dut.io.in.ready.expect(true.B)
+        dut.clock.step()
+      }
+      dut.io.count.expect(32.U)
+
+      pokeDefaultInput(dut)
+      dut.io.out.ibuf.foreach(_.ready.poke(false.B))
+      dut.io.flushFromBpu.s2.valid.poke(true.B)
+      dut.io.flushFromBpu.s2.bits.flag.poke(false.B)
+      dut.io.flushFromBpu.s2.bits.value.poke(7.U)
+      dut.clock.step()
+
+      dut.io.flushFromBpu.s2.valid.poke(false.B)
+      dut.io.count.expect(16.U)
+      dut.io.out.ibuf(0).valid.expect(true.B)
+      dut.io.out.ibuf(0).bits.ftqPtr.value.expect(3.U)
+      dut.io.out.ibuf(0).bits.pc.expect(0x1300.U)
+      dut.io.out.ibuf(1).valid.expect(true.B)
+      dut.io.out.ibuf(1).bits.ftqPtr.value.expect(3.U)
+      dut.io.out.ibuf(1).bits.pc.expect(0x1304.U)
+    }
+  }
+
+  private def pokeDefaultInput(dut: IBuffer): Unit = {
+    dut.io.in.valid.poke(false.B)
+    dut.io.in.bits.validMask.poke(0.U)
+  }
+
 }
