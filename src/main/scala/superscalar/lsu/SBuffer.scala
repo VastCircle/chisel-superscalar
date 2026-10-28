@@ -362,6 +362,8 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   // val canEnqueue = !aliasConflict && (canMerge || (hasFree && sbuffer_state =/= x_drain_all))
   val canEnqueue = !aliasConflict && (canMerge || (hasFree))
   
+  io.enq.ready := canEnqueue
+
   // 写入数据模块：单条 64bit store 由 SbufferData 负责累积到整行
   val enqWordOffset = getWordOffset(io.enq.bits.paddr)
   val enqCacheLineOffset = getCacheLineOffset(io.enq.bits.paddr)
@@ -437,8 +439,6 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   val s1_valid = RegInit(false.B)
   val s1_idx   = Reg(UInt(SbufferIndexWidth.W))
 
-  io.enq.ready := canEnqueue
-
 
   val mergeBlocksS0Launch = io.enq.fire && canMerge && !s1_valid &&
     sbuffer_out_s0_valid && (targetIdx === sbuffer_out_s0_evictionIdx)
@@ -450,12 +450,9 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   val sbuffer_out_s0_read_fire = sbuffer_out_s0_launch && dataModule.io.evictRead.ready
 
   // 驱动 SRAM evict 读口（同步读：下一拍 data 生效）
-  // The selected address is combinationally visible even when the read is
-  // disabled. The 1RW SRAM enable, rather than the address mux, controls
-  // whether this cycle performs an operation.
-  dataModule.io.evictRead.idx := sbuffer_out_s0_evictionIdx
   when (sbuffer_out_s0_read_fire) {
     dataModule.io.evictRead.en  := true.B
+    dataModule.io.evictRead.idx := sbuffer_out_s0_evictionIdx
     stateVec(sbuffer_out_s0_evictionIdx).state_inflight := true.B
     when (replayReadyMask(sbuffer_out_s0_evictionIdx)) {
       w_timeout(sbuffer_out_s0_evictionIdx) := false.B

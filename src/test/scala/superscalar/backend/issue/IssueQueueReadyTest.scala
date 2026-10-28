@@ -13,6 +13,8 @@ class IssueQueueReadyTest extends AnyFlatSpec with ChiselScalatestTester {
 
   private val intParams = IssueParams(dispatchWidth = 2, issueWidth = 2,
     numEntries = 8, iqType = IQ_INT)
+  private val overlapParams = IssueParams(dispatchWidth = 2, issueWidth = 3,
+    numEntries = 8, iqType = IQ_INT)
   private val memParams = IssueParams(dispatchWidth = 2, issueWidth = 1,
     numEntries = 8, iqType = IQ_MEM)
 
@@ -100,6 +102,27 @@ class IssueQueueReadyTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.toDataPath(0).ready.poke(true.B)
       dut.clock.step()
       dut.io.empty.expect(true.B)
+    }
+  }
+
+  it should "reserve the next overlapping candidate while ignoring disjoint FU ports" in {
+    test(new IssueQueue(overlapParams)) { dut =>
+      init(dut)
+      dut.io.FromDataPath(2)(FC_ALU).poke(false.B)
+      dut.io.FromDataPath(2)(FC_BRU).poke(true.B)
+      input(dut, 0, 1, fu = FC_ALU)
+      input(dut, 1, 2, fu = FC_BRU)
+      dut.clock.step()
+      zero(dut.io.FromDispatch)
+
+      input(dut, 0, 3, fu = FC_ALU)
+      dut.clock.step()
+      zero(dut.io.FromDispatch)
+
+      dut.io.toDataPath(0).bits.pc.expect(0x80000004L.U)
+      dut.io.toDataPath(1).bits.pc.expect(0x8000000cL.U)
+      dut.io.toDataPath(2).bits.pc.expect(0x80000008L.U)
+      assert(dut.io.toDataPath.map(_.bits.pc.peek().litValue).distinct.size == 3)
     }
   }
 

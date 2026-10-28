@@ -170,7 +170,10 @@ class LoadPipeReplayTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.dataArray_read.ready.poke(false.B)
       dut.clock.step()
       dut.io.req.fromDcache.s1_ready.expect(true.B)
-      dut.io.dataArray_read.want.expect(false.B)
+      // Data reads are issued in parallel with tag comparison.  A miss may
+      // occupy the speculative read intent, but must not be reported as a
+      // data-port conflict or replay.
+      dut.io.dataArray_read.want.expect(true.B)
       dut.io.dataArray_read.req.valid.expect(false.B)
       dut.clock.step()
       dut.io.req.fromDcache.s2_data_array_conflict.expect(false.B)

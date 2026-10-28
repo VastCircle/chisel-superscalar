@@ -241,6 +241,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
               is_primary_atomic := false.B
               merged_load(io.primary_bits.pipe_id) := true.B
               merged_store := false.B
+              store_data_reg := 0.U
               store_mask_reg := 0.U
               store_id_reg := 0.U
           } .elsewhen (io.primary_bits.is_store) {
@@ -258,6 +259,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
               is_primary_atomic := true.B
               merged_load.foreach(_ := false.B)
               merged_store := false.B
+              store_data_reg := 0.U
               store_mask_reg := 0.U
               store_id_reg := 0.U
           }
@@ -362,6 +364,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
           merged_load.foreach(_ := false.B)
           merged_store := false.B
           refill_valid := false.B
+          store_data_reg := 0.U
           store_mask_reg := 0.U
           store_id_reg := 0.U
         }

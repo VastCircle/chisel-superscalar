@@ -27,9 +27,10 @@ class MMU(
   private val pendingMissQueueSize = 16
   require(isPow2(pendingMissQueueSize), "pendingMissQueueSize must be power-of-two")
 
-  // Translation remains visible in ITLB S1. PMP returns one cycle later so
-  // ICache can consume the permission result in its response/miss stage.
-  private val itlb = Module(new TLB(nITLBEntries, 1, delayPmp = true))
+  // Keep ITLB translation and fetch permission in the same response cycle;
+  // ICache S1 consumes both as one request. Data-side PMP remains retimed
+  // behind DTLB translation and is consumed by LSU S2.
+  private val itlb = Module(new TLB(nITLBEntries, 1, delayPmp = false))
   private val dtlb = Module(new TLB(nDTLBEntries, numLsuPorts, delayPmp = true))
   private val ptw = Module(new PTW)
   private val ptwMemBridge = Module(new PTWMemBridge)

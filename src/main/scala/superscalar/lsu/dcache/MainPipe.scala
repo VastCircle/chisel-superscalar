@@ -215,10 +215,6 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s1_valid = RegInit(false.B)
   val s2_valid = RegInit(false.B)
   val s3_valid = RegInit(false.B)
-  // A cache-hit AMO is an RMW operation.  Keep its line in S3 while the
-  // registered AMO result is produced so the SRAM write does not share the
-  // SRAM-Q -> AMOALU -> S3 setup path with ordinary stores.
-  val s3_amo_wait = RegInit(false.B)
   
   val s0_ready,s1_ready,s2_ready,s3_ready,s4_ready = WireInit(false.B)
   
@@ -423,6 +419,12 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s2_atomic_store_word = s2_atomic_storegen.data
   val s2_atomic_store_wmask = FillInterleaved(8, s2_atomic_mask)
 
+  val amoalu = Module(new AMOALU(wordBits))
+  amoalu.io.mask := s2_atomic_mask
+  amoalu.io.cmd := s2_atomic_cmd
+  amoalu.io.lhs := s2_atomic_old_word
+  amoalu.io.rhs := s2_atomic_store_word
+
   val lrscValid = RegInit(false.B)
   val lrscAddr = Reg(UInt((PAddrBits - offsetBits).W))
   val lrscCount = RegInit(0.U(log2Ceil(81).W))
@@ -446,8 +448,6 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s2_sc_fail = s2_req_type === REQ_ATOMIC && s2_atomic_cmd === M_XSC &&
     !(lrscValid && lrscAddr === getBlockAddr(s2_paddr))
   val s2_atomic_miss = s2_req_type === REQ_ATOMIC && !s2_sc_fail && !s2_hit
-  val s2_amo_exec = s2_req_type === REQ_ATOMIC && s2_hit && !s2_sc_fail &&
-    s2_atomic_cmd =/= M_XLR && s2_atomic_cmd =/= M_XSC
 
   s2_fire := s2_valid && s3_ready 
   // Store miss: 如果 MissQueue 不 ready 或 WBQ 阻塞 miss req，则走 replay 路径（不分配 MSHR，让 SBuffer 之后重发）
@@ -462,7 +462,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
     Mux(s2_atomic_miss, io.atomic_miss_alloc.ready, true.B)
   )
 
-  s3_ready := (!s3_valid || miss_ready) && !s3_amo_wait
+  s3_ready := miss_ready || !s3_valid
 
   io.toMissQueue.s2_valid := s2_valid
   io.toMissQueue.s2_mshr_id := s2_refill_mshr_id
@@ -499,9 +499,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
     val atomic_new_word = Mux(
       s2_atomic_cmd === M_XSC,
       (s2_atomic_old_word & ~s2_atomic_store_wmask) | (s2_atomic_store_word & s2_atomic_store_wmask),
-      // AMOALU executes from the registered S3 line below.  Keep the S2
-      // payload as the old line; it is replaced before the SRAM write.
-      s2_atomic_old_word
+      amoalu.io.out
     )
     atomic_line(s2_atomic_word_idx) := atomic_new_word
     s2_new_data := atomic_line
@@ -516,14 +514,8 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   // ========== Stage 3: 写入 Cache 和 Writeback ==========
   when (s2_fire) {
     s3_valid := true.B
-    s3_amo_wait := s2_amo_exec
   } .elsewhen (s3_fire) {
     s3_valid := false.B
-    s3_amo_wait := false.B
-  } .elsewhen (s3_amo_wait) {
-    // The AMO result is captured at this edge.  The following cycle may
-    // perform the S3 write and response.
-    s3_amo_wait := false.B
   }
 
   val s3_need_wb = WireInit(false.B)
@@ -531,7 +523,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   s4_ready := io.wb_req.ready || !s3_need_wb
 
   
-  s3_fire := s3_valid && s4_ready && !s3_amo_wait
+  s3_fire := s3_valid && s4_ready
   
   val s3_req_type = RegEnable(s2_req_type, 0.U, s2_fire)
   val s3_vaddr = RegEnable(s2_vaddr, 0.U(ssParams.vaddrBitsExtended.W), s2_fire)
@@ -544,8 +536,6 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s3_old_data = RegEnable(s2_old_data, 0.U.asTypeOf(s2_old_data), s2_fire)
   val s3_store_id = RegEnable(s2_store_id, 0.U, s2_fire)
   val s3_atomic_cmd = RegEnable(s2_atomic_cmd, 0.U(M_SZ.W), s2_fire)
-  val s3_atomic_size = RegEnable(s2_atomic_size, 0.U, s2_fire)
-  val s3_atomic_data = RegEnable(s2_atomic_data, 0.U, s2_fire)
   val s3_atomic_rob_ptr = RegEnable(s2_atomic_rob_ptr, 0.U.asTypeOf(new RobPtr), s2_fire)
   val s3_atomic_ret_data = RegEnable(s2_atomic_loadgen.data, 0.U, s2_fire)
   val s3_atomic_sc_fail = RegEnable(s2_sc_fail, false.B, s2_fire)
@@ -574,25 +564,6 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s3_probe_meta = Mux(s3_hit, s3_meta_vec(s3_hit_way), 0.U(2.W))
   val s3_probe_has_line = s3_hit
   val s3_probe_dirty = s3_probe_meta === 3.U
-  val s3_atomic_word_idx = s3_paddr(offsetBits - 1, 3)
-  val s3_atomic_storegen = new StoreGen(s3_atomic_size, s3_paddr(2, 0), s3_atomic_data, wordBits / 8)
-  val s3_atomic_mask = s3_atomic_storegen.mask
-  val s3_atomic_store_word = s3_atomic_storegen.data
-  val s3_amo_exec = s3_req_type === REQ_ATOMIC && s3_hit && !s3_atomic_replay &&
-    !s3_atomic_sc_fail && s3_atomic_cmd =/= M_XLR && s3_atomic_cmd =/= M_XSC
-  val s3_amoalu = Module(new AMOALU(wordBits))
-  s3_amoalu.io.mask := s3_atomic_mask
-  s3_amoalu.io.cmd := s3_atomic_cmd
-  s3_amoalu.io.lhs := s3_old_data(s3_atomic_word_idx)
-  s3_amoalu.io.rhs := s3_atomic_store_word
-  val s3_amo_result = RegInit(0.U(wordBits.W))
-  when (s3_amo_wait) {
-    s3_amo_result := s3_amoalu.io.out
-  }
-  val s3_amo_line = WireInit(s3_old_data)
-  when (s3_amo_exec) {
-    s3_amo_line(s3_atomic_word_idx) := s3_amo_result
-  }
   val s3_atomic_hit_write = s3_req_type === REQ_ATOMIC &&
     !s3_atomic_replay &&
     !s3_atomic_sc_fail &&
@@ -614,7 +585,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   io.dataArray_write.set := s3_idx
   io.dataArray_write.bank := 0.U
   io.dataArray_write.way := s3_access_way
-  io.dataArray_write.data := Mux(s3_amo_exec, s3_amo_line.asUInt, s3_new_data.asUInt)
+  io.dataArray_write.data := s3_new_data.asUInt
 
   dontTouch(io.dataArray_write)
 
