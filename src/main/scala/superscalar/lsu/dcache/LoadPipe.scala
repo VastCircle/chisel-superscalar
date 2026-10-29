@@ -148,10 +148,6 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   }
   
   val s1_vaddr = RegEnable(s0_vaddr, 0.U.asTypeOf(s0_vaddr), s0_fire)
-  // LoadUnit already holds the DTLB response for the request accepted in
-  // S0.  This value is consumed directly in S1; adding another register here
-  // would update one edge after s1_fire and let the old reset value (zero)
-  // reach the miss allocator.
   val s1_paddr = io.req.toDcache.s1_paddr
   val s1_kill = io.req.toDcache.s1_kill
 

@@ -133,21 +133,19 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   val s1_tlbresp = DataHoldBypass(io.tlb.resp, s1_tlb_enable)
   val s1_tlbMiss = s1_tlbresp.miss
 
-  // ITLB translation is visible in S1 while PMP arrives a cycle later. If
-  // downstream backpressure holds this request, retain its one-cycle result.
+  // The ITLB response bundle, including PMP, is aligned to the request held in
+  // S1 and remains stable while downstream backpressure holds that request.
   val s1_pmp_hold_valid = RegInit(false.B)
   val s1_pmp_hold_exception = RegInit(false.B)
   val s1_pmp_needed = !s1_tlbresp.miss && !s1_tlbresp.exception
-  // The delayed PMP pulse belongs to the only valid S1 request that is still
-  // waiting for permission. TLB suppresses pulses for translation/page faults,
-  // so a completed older exception cannot be mistaken for this request.
+  // Consume PMP from the bypassed TLB response so a previous S1 fire cannot
+  // suppress the permission result for a back-to-back fetch request.
   val s1_pmp_for_this_req = s1_valid && s1_pmp_needed &&
-    !RegNext(s1_fire, false.B) && !s1_pmp_hold_valid && io.tlb.resp.pmpValid
+    !s1_pmp_hold_valid && s1_tlbresp.pmpValid
   val s1_pmp_available = s1_pmp_hold_valid || s1_pmp_for_this_req
   val s1_pmp_usable = s1_pmp_needed && s1_pmp_available
   val s1_pmp_exception = Mux(s1_pmp_hold_valid,
-    s1_pmp_hold_exception, io.tlb.resp.pmpException)
-
+    s1_pmp_hold_exception, s1_tlbresp.pmpException)
 
   val s1_refillBypassMatch = s1_refillBypassValid && s1_refillBypassSetIdx === s1_setIdx
   val s1_refillTag = VecInit((0 until numWays).map { way =>
@@ -334,13 +332,6 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
     s1_refillData := io.missResp.bits.data(s1_rowIdx)
   }
 
-  when(io.redirect || io.fencei || s1_fire || s1_tlbMiss || s1_tlbresp.exception) {
-    s1_pmp_hold_valid := false.B
-  } .elsewhen(s1_pmp_for_this_req && !s1_fire && !s1_flush) {
-    s1_pmp_hold_valid := true.B
-    s1_pmp_hold_exception := io.tlb.resp.pmpException
-  }
-
   when(io.redirect || io.fencei) {
     s1_refillBypassValid := false.B
   }.elsewhen(io.refillTagWrite.valid && io.refillDataWrite.valid) {
@@ -353,6 +344,12 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
     s1_refillBypassValid := false.B
   }
 
+  when(io.redirect || io.fencei || s1_fire || s1_tlbMiss || s1_tlbresp.exception) {
+    s1_pmp_hold_valid := false.B
+  } .elsewhen(s1_pmp_for_this_req && !s1_fire && !s1_flush) {
+    s1_pmp_hold_valid := true.B
+    s1_pmp_hold_exception := s1_tlbresp.pmpException
+  }
 
 
   when(io.redirect || io.fencei) {
