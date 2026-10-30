@@ -369,6 +369,16 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s1_first_invalid_way = PriorityEncoder(s1_invalid_mask.asUInt)
   val s1_victim_way = Mux(!s1_hit && s1_has_invalid_way, s1_first_invalid_way, s1_plru_way)
 
+  // Keep a one-hot form for the data mux. The hit vector is already one-hot,
+  // so avoid the OHToUInt -> UIntToOH round trip on the tag-Q to data path.
+  val s1_first_invalid_way_oh = PriorityEncoderOH(s1_invalid_mask.asUInt)
+  val s1_plru_way_oh = UIntToOH(s1_plru_way, nWays)
+  val s1_victim_way_oh = Mux(
+    !s1_hit && s1_has_invalid_way,
+    s1_first_invalid_way_oh,
+    s1_plru_way_oh
+  )
+
   // Refill miss 的写回地址只会使用“全 ways 有效、未命中”时的 victim tag；
   // 这一路一定由 PLRU 给出。若存在 invalid way，则不会产生 victim writeback，
   // 命中时也不会使用 victim tag，因此这里不必把 tag Q 再经过 hit/invalid 优先级
@@ -380,12 +390,13 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   
   // 选择要访问的路（hit 时用 hit_way，miss 时用 victim_way）
   val s1_access_way = Mux(s1_hit, s1_hit_way, s1_victim_way)
+  val s1_access_way_oh = Mux(s1_hit, s1_tag_hit.asUInt, s1_victim_way_oh)
 
   // Data SRAM 在 S0 已经返回整行；这里的 Mux1H 只影响 S1/S2 数据选择，
   // 不再参与 data SRAM 的读使能路径。
   val s1_data_ways = DataHoldBypass(io.dataArray_read.resp, RegNext(s0_fire))
   val s1_old_data = VecInit((0 until nBanks).map { bank =>
-    Mux1H(UIntToOH(s1_access_way), s1_data_ways(bank))
+    Mux1H(s1_access_way_oh, s1_data_ways(bank))
   })
   
   // ========== Stage 2: 数据合并和 Miss 处理 ==========
