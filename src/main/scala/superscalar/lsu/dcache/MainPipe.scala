@@ -96,8 +96,8 @@ class MainPipeIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extend
     })
     
     // Data 数组读写接口
-    // 对于 MainPipe，我们希望一次性读出一个 set 下所有 bank、指定 way 的数据，
-    // 因此 read.req 需要提供 set 索引和 way 索引，resp 返回所有 bank 上该 way 的数据。
+    // S0 先按 set 预读所有 way，S1 完成 tag/victim 选择后再从返回行中选择 way。
+    // req.bits 保留 way 字段以兼容现有 dataReadArbiter 编码；预读时该字段为 0。
     val dataArray_read = new Bundle {
       val want = Output(Bool())
       val ready = Input(Bool())
@@ -106,8 +106,8 @@ class MainPipeIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extend
         // {set, way}
         val bits = UInt((params.indexBits + log2Ceil(params.nWays)).W)
       })
-      // [bank] 上选定 way 的数据
-      val resp = Input(Vec(params.nBanks, UInt(params.wordBits.W)))
+      // [bank][way] 上一整行的数据
+      val resp = Input(Vec(params.nBanks, Vec(params.nWays, UInt(params.wordBits.W))))
     }
     
     val dataArray_write = Output(new Bundle {
@@ -283,9 +283,9 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s0_set_conflict = s0_s1_conflict || s0_s2_conflict || s0_s3_conflict
   
   s0_ready := s1_ready && !s0_set_conflict &&
-    io.metaArray_read.ready && io.tagArray_read.ready
+    io.metaArray_read.ready && io.tagArray_read.ready && io.dataArray_read.ready
   s0_fire := s0_valid && s1_ready && !s0_set_conflict &&
-    io.metaArray_read.ready && io.tagArray_read.ready
+    io.metaArray_read.ready && io.tagArray_read.ready && io.dataArray_read.ready
   
   // 握手信号
   io.probe_req.ready := s0_ready && (s0_req_type === REQ_PROBE)
@@ -302,17 +302,22 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   io.metaArray_read.want := s0_valid && s1_ready && !s0_set_conflict
   io.metaArray_read.req.valid := s0_fire
   io.metaArray_read.req.bits := s0_idx
+
+  // 预读整行。way 字段只是保留给共享 arbiter 的请求编码，物理 SRAM
+  // 一次读出该 set 的所有 way，真正的 way 选择在 S1 完成。
+  io.dataArray_read.want := s0_valid && s1_ready && !s0_set_conflict
+  io.dataArray_read.req.valid := s0_fire
+  io.dataArray_read.req.bits := Cat(s0_idx, 0.U(log2Ceil(nWays).W))
   
-  // ========== Stage 1: Tag 比较和 Data 访问 ==========
+  // ========== Stage 1: Tag 比较和预读数据选择 ==========
   when (s0_fire) {
     s1_valid := true.B
   } .elsewhen (s1_fire) {
     s1_valid := false.B
   }
 
-  io.dataArray_read.want := s1_valid && s2_ready
-  s1_fire := s1_valid && s2_ready && io.dataArray_read.ready
-  s1_ready := !s1_valid || (s2_ready && io.dataArray_read.ready)
+  s1_fire := s1_valid && s2_ready
+  s1_ready := !s1_valid || s2_ready
   
   val s1_req_type = RegEnable(s0_req_type, 0.U, s0_fire)
   val s1_vaddr = RegEnable(s0_req_vaddr, 0.U(ssParams.vaddrBitsExtended.W), s0_fire)
@@ -369,11 +374,13 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   
   // 选择要访问的路（hit 时用 hit_way，miss 时用 victim_way）
   val s1_access_way = Mux(s1_hit, s1_hit_way, s1_victim_way)
-  
-  // 读取 data 数组（所有 bank）：提供 set 和选中的 way，底层会在每个 bank 上返回该 way 的数据
-  val s1_data_idx = Cat(s1_idx, s1_access_way)
-  io.dataArray_read.req.valid := s1_fire
-  io.dataArray_read.req.bits := s1_data_idx
+
+  // Data SRAM 在 S0 已经返回整行；这里的 Mux1H 只影响 S1/S2 数据选择，
+  // 不再参与 data SRAM 的读使能路径。
+  val s1_data_ways = DataHoldBypass(io.dataArray_read.resp, RegNext(s0_fire))
+  val s1_old_data = VecInit((0 until nBanks).map { bank =>
+    Mux1H(UIntToOH(s1_access_way), s1_data_ways(bank))
+  })
   
   // ========== Stage 2: 数据合并和 Miss 处理 ==========
   when (s1_fire) {
@@ -413,7 +420,11 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   s2_idx := RegEnable(s1_idx, 0.U, s1_fire)
   val s2_tag = s2_paddr(PAddrBits-1, untagBits)
   
-  val s2_old_data = DataHoldBypass(io.dataArray_read.resp,RegNext(s1_fire))
+  val s2_old_data = RegEnable(
+    s1_old_data,
+    0.U.asTypeOf(s1_old_data),
+    s1_fire
+  )
 
   val s2_atomic_word_idx = s2_paddr(offsetBits - 1, 3)
   val s2_atomic_old_word = s2_old_data(s2_atomic_word_idx)

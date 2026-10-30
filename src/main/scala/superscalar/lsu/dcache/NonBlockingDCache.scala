@@ -71,11 +71,6 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   //  - 对外接口上，根据不同使用者（LoadPipe / MainPipe）返回不同粒度的数据
   val dataArrayBanks = Seq.fill(nBanks)(SyncReadMem(nSets, Vec(nWays, UInt(wordBits.W))))
 
-  val bypassDataArray = Reg(Vec(nBanks, UInt(wordBits.W)))
-  val bypassWay = Reg(UInt(log2Ceil(nWays).W))
-  val bypassSet = Reg(UInt(indexBits.W))
-  val lastWriteValid = RegInit(false.B)
-  
   // Meta 数组（coherence state）
   // It has one write port and the same one-cycle read contract as tagArray,
   // so it can use a small SRAM row (one set contains all ways) when selected.
@@ -434,16 +429,11 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   
   // ========== 连接 MainPipe 到缓存数组 ==========
   
-  // Data 数组读接口
-  // MainPipe 需要一整行（所有 bank）、单一路的数据：
-  // read.req.bits = {set, way}，这里在每个 bank 上读出 Vec(nWays, UInt)，再根据 way 选出一个 word
-  val mp_way_idx = mainPipe.io.dataArray_read.req.bits(log2Ceil(nWays)-1, 0)
-  val mp_set_idx = mainPipe.io.dataArray_read.req.bits(indexBits + log2Ceil(nWays) - 1, log2Ceil(nWays))
-  val mp_bank_rdata_all = Wire(Vec(nBanks, UInt(wordBits.W)))
-
-  val mp_way_idx_reg = RegEnable(mp_way_idx, 0.U, mainPipe.io.dataArray_read.req.valid)
-  val mp_set_idx_reg = RegEnable(mp_set_idx, 0.U, mainPipe.io.dataArray_read.req.valid)
-  val mainpipe_bypass_valid = lastWriteValid && (bypassSet === mp_set_idx_reg) && (bypassWay === mp_way_idx_reg)
+  // MainPipe 在 S0 预读一个 set 的整行数据，S1 再根据 tag/victim 选择 way。
+  // req.bits 仍使用 {set, way} 编码，way 字段在预读请求中为 0。
+  val mp_way_bits = log2Ceil(nWays)
+  val mp_set_idx = mainPipe.io.dataArray_read.req.bits(indexBits + mp_way_bits - 1, mp_way_bits)
+  val mp_bank_rdata_all = Wire(Vec(nBanks, Vec(nWays, UInt(wordBits.W))))
 
   for (b <- 0 until nBanks) {
     val lineDataPerWay = if (singlePortedDataArray) {
@@ -454,11 +444,10 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
         mainPipe.io.dataArray_read.req.valid
       ) // Vec(nWays, UInt)
     }
-    mp_bank_rdata_all(b) := lineDataPerWay(mp_way_idx_reg)
+    mp_bank_rdata_all(b) := lineDataPerWay
   }
   
-  // mainPipe.io.dataArray_read.resp :=Mux(mainpipe_bypass_valid, bypassDataArray.asTypeOf(mainPipe.io.dataArray_read.resp), mp_bank_rdata_all.asTypeOf(mainPipe.io.dataArray_read.resp))
-  mainPipe.io.dataArray_read.resp := mp_bank_rdata_all.asTypeOf(mainPipe.io.dataArray_read.resp)
+  mainPipe.io.dataArray_read.resp := mp_bank_rdata_all
   
   if (!singlePortedDataArray) {
     when (mainPipe.io.dataArray_write.valid) {
@@ -472,14 +461,6 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     }
   }
 
-  when (mainPipe.io.dataArray_write.valid) {
-    bypassDataArray := mainPipe.io.dataArray_write.data.asTypeOf(bypassDataArray)
-    bypassWay := mainPipe.io.dataArray_write.way
-    bypassSet := mainPipe.io.dataArray_write.set
-  }
-  lastWriteValid := RegNext(mainPipe.io.dataArray_write.valid, init = false.B)
-
-  
   if (!useSramMeta) {
     val mp_meta_read_set = Reg(UInt(indexBits.W))
     when (mainPipe.io.metaArray_read.req.valid) {
