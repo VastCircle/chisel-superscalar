@@ -11,9 +11,9 @@ import utility.DataHoldBypass
  * LoadPipe - Load 访存流水线
  * 
  * 4 级流水线处理 Load 请求：
- * - Stage 0: 接收虚拟地址，发起 tag（SyncReadMem）与 meta（req）读，set = vaddr 索引
- * - Stage 1: 接收物理地址，使用 tag/meta 的 S1 返回结果比较，命中则读 data
- * - Stage 2: 获得 data 结果，如果 miss 则向 MissQueue 发送请求，返回响应
+ * - Stage 0: 接收虚拟地址，并行发起 tag、meta 和所有 way 的 data 读
+ * - Stage 1: 接收物理地址，比较 tag/meta，并从预读的 way 数据中选择命中项
+ * - Stage 2: 输出命中数据；如果 miss 则向 MissQueue 发送请求
  * - Stage 3: 更新替换算法状态
  * 
  */
@@ -41,7 +41,7 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
         val valid = Bool()
         val bits = UInt((params.indexBits + log2Ceil(params.nBanks) + log2Ceil(params.nWays)).W)
       })
-      val resp = Input(UInt(params.wordBits.W))
+      val resp = Input(Vec(params.nWays, UInt(params.wordBits.W)))
     }
 
     val dataArrayConflict = Input(Bool())
@@ -109,6 +109,10 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s2_fire = WireInit(false.B)
   val s3_fire = WireInit(false.B)
 
+  val s1_kill = io.req.toDcache.s1_kill
+  val s1_can_advance = s2_ready && !s1_kill && io.req.toDcache.s1_allow
+  val s1_data_slot_ready = !s1_valid || s1_can_advance || s1_kill
+
   dontTouch(s0_fire)
   dontTouch(s1_fire)
   dontTouch(s2_fire)
@@ -119,16 +123,26 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   
   // ========== Stage 0: Tag Access ==========
   s0_valid := io.req.toDcache.s0_valid
-  s0_fire := s0_valid && s1_ready && io.metaArray_read.ready && io.tagArray_read.ready
-  s0_ready := s1_ready && io.metaArray_read.ready && io.tagArray_read.ready
+  s0_fire := s0_valid && s1_ready && io.metaArray_read.ready &&
+    io.tagArray_read.ready && io.dataArray_read.ready
+  s0_ready := s1_ready && io.metaArray_read.ready &&
+    io.tagArray_read.ready && io.dataArray_read.ready
   io.req.fromDcache.s0_ready := s0_ready
 
   
   val s0_vaddr = io.req.toDcache.s0_vaddr
   val s0_idx = s0_vaddr(untagBits-1, offsetBits)
+  val s0_bank_idx = getBankIdx(s0_vaddr)
 
   io.metaArray_read.want := s0_valid && s1_ready
   io.tagArray_read.want := s0_valid && s1_ready
+  // Data can be granted before tag/meta. S0 remains stable until all three
+  // arrays grant the same lookup, so only the grant on s0_fire is consumed.
+  io.dataArray_read.want := s0_valid && s1_data_slot_ready
+
+  val s0_data_idx = Cat(0.U(log2Ceil(nWays).W), s0_idx, s0_bank_idx)
+  io.dataArray_read.req.valid := io.dataArray_read.want && io.dataArray_read.ready
+  io.dataArray_read.req.bits := s0_data_idx
   
   // 读取 tag 数组
   io.tagArray_read.req.valid := s0_fire
@@ -149,7 +163,6 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   
   val s1_vaddr = RegEnable(s0_vaddr, 0.U.asTypeOf(s0_vaddr), s0_fire)
   val s1_paddr = io.req.toDcache.s1_paddr
-  val s1_kill = io.req.toDcache.s1_kill
 
   // The meta SRAM is shared with MainPipe. Its response mux can change
   // while this pipe's S1 stage is stalled, so retain the response belonging
@@ -175,21 +188,17 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   
   val s1_hit = s1_tag_hit.reduce(_||_)
   val s1_hit_way = OHToUInt(s1_tag_hit)
+  val s1_data_ways = DataHoldBypass(
+    io.dataArray_read.resp,
+    RegNext(io.dataArray_read.req.valid, false.B)
+  )
+  val s1_cache_data = Mux1H(s1_tag_hit.asUInt, s1_data_ways)
 
   // A denied data-port grant is a replay, not an S1 stall. Only LSU
   // backpressure holds this lookup; the arbiter grant must not feed ready.
-  val s1_can_advance = s2_ready && !s1_kill && io.req.toDcache.s1_allow
   s1_fire := s1_valid && s1_can_advance
   s1_ready := !s1_valid || s1_can_advance || s1_kill
   io.req.fromDcache.s1_ready := s1_ready
-
-  io.dataArray_read.want := s1_fire && s1_hit
-  val s1_data_port_conflict = s1_hit && !io.dataArray_read.ready
-  
-  // 读取 data 数组
-  val s1_data_idx = Cat(s1_hit_way,s1_idx, s1_bank_idx)
-  io.dataArray_read.req.valid := io.dataArray_read.want && io.dataArray_read.ready
-  io.dataArray_read.req.bits := s1_data_idx
 
   // Remember a replaced/invalidated lookup throughout an S1 stall. Checking
   // only the eventual read cycle misses a refill that took the port one or
@@ -220,13 +229,15 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s2_tag_hit = RegEnable(s1_tag_hit, 0.U.asTypeOf(s1_tag_hit), s1_fire)
   val s2_hit_way = RegEnable(s1_hit_way, 0.U, s1_fire)
   val s2_data_array_conflict = RegEnable(
-    s1_array_conflict || io.dataArrayConflict || s1_data_port_conflict, false.B, s1_fire)
+    s1_array_conflict || io.dataArrayConflict,
+    false.B,
+    s1_fire
+  )
   
   // 输出 s2_paddr 用于 MSHR 前递查询
   io.mshr_forward.req_paddr := s2_paddr
   
-  val s2_data_rdata = DataHoldBypass(io.dataArray_read.resp, RegNext(io.dataArray_read.req.valid, false.B))
-  val s2_cache_data = s2_data_rdata
+  val s2_cache_data = RegEnable(s1_cache_data, 0.U(params.wordBits.W), s1_fire)
   
   // MSHR 前递：如果 cache miss 但 MSHR 有数据，则使用 MSHR 数据
   val s2_mshr_hit = io.mshr_forward.resp_valid

@@ -23,7 +23,6 @@ class LoadPipeReplayTest extends AnyFlatSpec with ChiselScalatestTester {
     dut.io.tagArray_read.ready.poke(true.B)
     dut.io.metaArray_read.ready.poke(true.B)
     dut.io.dataArray_read.ready.poke(true.B)
-    dut.io.dataArray_read.resp.poke(0x12345678.U)
     dut.io.dataArrayConflict.poke(false.B)
     dut.io.mshr_alloc.ready.poke(true.B)
     dut.io.mshr_id.poke(0.U)
@@ -32,6 +31,7 @@ class LoadPipeReplayTest extends AnyFlatSpec with ChiselScalatestTester {
     for (way <- 0 until params.nWays) {
       dut.io.metaArray_read.resp(way).poke((if (way == 2) 2 else 0).U)
       dut.io.tagArray_read.resp(way).poke((address >> params.untagBits).U)
+      dut.io.dataArray_read.resp(way).poke((if (way == 2) 0x12345678 else 0xfeed0000 + way).U)
     }
     dut.clock.step()
   }
@@ -43,36 +43,26 @@ class LoadPipeReplayTest extends AnyFlatSpec with ChiselScalatestTester {
     dut.io.req.toDcache.s0_valid.poke(false.B)
   }
 
-  behavior of "LoadPipe lookup conflict replay"
+  behavior of "LoadPipe pipelined data lookup"
 
-  it should "replay a denied data read without waiting for the port to become ready" in {
+  it should "hold S0 until the concurrent data read is granted" in {
     test(new LoadPipe(params)) { dut =>
       init(dut)
-      issue(dut)
       dut.io.dataArray_read.ready.poke(false.B)
-      // The tag result is captured before S1 can launch the data lookup.
-      dut.clock.step()
+      dut.io.req.toDcache.s0_valid.poke(true.B)
       dut.io.dataArray_read.want.expect(true.B)
       dut.io.dataArray_read.req.valid.expect(false.B)
-      dut.io.req.fromDcache.s1_ready.expect(true.B)
+      dut.io.req.fromDcache.s0_ready.expect(false.B)
       dut.clock.step()
-      dut.io.req.fromDcache.s2_data_array_conflict.expect(true.B)
-      dut.io.req.fromDcache.s2_miss.expect(false.B)
-      dut.io.mshr_alloc.valid.expect(false.B)
-      dut.io.plru_update.valid.expect(false.B)
-      dut.io.perf.hit.expect(false.B)
-      dut.io.dataArray_read.want.expect(false.B)
-      dut.clock.step(3)
-      dut.io.req.fromDcache.s2_data_array_conflict.expect(false.B)
-      dut.io.dataArray_read.want.expect(false.B)
-
-      // A later retry can read normally once it wins the SRAM port.
       dut.io.dataArray_read.ready.poke(true.B)
-      issue(dut)
-      dut.clock.step()
       dut.io.dataArray_read.req.valid.expect(true.B)
+      dut.io.req.fromDcache.s0_ready.expect(true.B)
+      dut.clock.step()
+      dut.io.req.toDcache.s0_valid.poke(false.B)
       dut.clock.step()
       dut.io.req.fromDcache.s2_data_array_conflict.expect(false.B)
+      dut.io.req.fromDcache.s2_miss.expect(false.B)
+      dut.io.dataArray_read.req.valid.expect(false.B)
       dut.io.req.fromDcache.s2_data.expect(0x12345678.U)
       dut.io.plru_update.valid.expect(true.B)
       dut.io.mshr_alloc.valid.expect(false.B)
@@ -101,20 +91,17 @@ class LoadPipeReplayTest extends AnyFlatSpec with ChiselScalatestTester {
     test(new LoadPipe(params)) { dut =>
       init(dut)
       issue(dut)
-      dut.io.dataArray_read.ready.poke(false.B)
       dut.io.dataArrayConflict.poke(true.B)
-      // Accept the next S0 request on the same edge that the old S1
-      // lookup advances with replay, even though the SRAM port is busy.
+      dut.io.req.toDcache.s1_allow.poke(false.B)
+      dut.clock.step()
+      dut.io.dataArrayConflict.poke(false.B)
+      dut.io.req.toDcache.s1_allow.poke(true.B)
+      // Accept a new S0 request as the older S1 lookup advances with replay.
       dut.io.req.toDcache.s0_valid.poke(true.B)
       dut.clock.step()
       dut.io.req.fromDcache.s0_ready.expect(true.B)
-      dut.clock.step()
       dut.io.req.toDcache.s0_valid.poke(false.B)
       dut.io.req.fromDcache.s2_data_array_conflict.expect(true.B)
-      dut.io.dataArrayConflict.poke(false.B)
-      dut.io.dataArray_read.ready.poke(true.B)
-      dut.clock.step()
-      dut.io.dataArray_read.req.valid.expect(true.B)
       dut.clock.step()
       dut.io.req.fromDcache.s2_data_array_conflict.expect(false.B)
       dut.io.plru_update.valid.expect(true.B)
@@ -141,7 +128,7 @@ class LoadPipeReplayTest extends AnyFlatSpec with ChiselScalatestTester {
     }
   }
 
-  it should "retain LSU backpressure but replay immediately when that stall is released" in {
+  it should "retain LSU backpressure without issuing the next S0 read" in {
     test(new LoadPipe(params)) { dut =>
       init(dut)
       issue(dut)
@@ -153,10 +140,10 @@ class LoadPipeReplayTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.req.fromDcache.s2_data_array_conflict.expect(false.B)
       dut.io.req.toDcache.s1_allow.poke(true.B)
       dut.io.req.fromDcache.s1_ready.expect(true.B)
-      dut.io.dataArray_read.want.expect(true.B)
+      dut.io.dataArray_read.want.expect(false.B)
       dut.io.dataArray_read.req.valid.expect(false.B)
       dut.clock.step()
-      dut.io.req.fromDcache.s2_data_array_conflict.expect(true.B)
+      dut.io.req.fromDcache.s2_data_array_conflict.expect(false.B)
     }
   }
 
@@ -166,16 +153,17 @@ class LoadPipeReplayTest extends AnyFlatSpec with ChiselScalatestTester {
       for (way <- 0 until params.nWays) {
         dut.io.metaArray_read.resp(way).poke(0.U)
       }
-      issue(dut)
       dut.io.dataArray_read.ready.poke(false.B)
+      dut.io.req.toDcache.s0_valid.poke(true.B)
+      dut.io.req.fromDcache.s0_ready.expect(false.B)
+      dut.clock.step()
+      dut.io.dataArray_read.ready.poke(true.B)
+      dut.io.req.fromDcache.s0_ready.expect(true.B)
+      dut.clock.step()
+      dut.io.req.toDcache.s0_valid.poke(false.B)
       dut.clock.step()
       dut.io.req.fromDcache.s1_ready.expect(true.B)
-      // Data reads are issued in parallel with tag comparison.  A miss may
-      // occupy the speculative read intent, but must not be reported as a
-      // data-port conflict or replay.
-      dut.io.dataArray_read.want.expect(true.B)
-      dut.io.dataArray_read.req.valid.expect(false.B)
-      dut.clock.step()
+      // Tag miss handling is unchanged; the speculative way read is ignored.
       dut.io.req.fromDcache.s2_data_array_conflict.expect(false.B)
       dut.io.req.fromDcache.s2_miss.expect(true.B)
       dut.io.mshr_alloc.valid.expect(true.B)

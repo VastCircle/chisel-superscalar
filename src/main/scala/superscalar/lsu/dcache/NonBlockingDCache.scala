@@ -254,60 +254,55 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     // 请求接口
     loadPipes(i).io.req <> io.load(i)
     
-    // Data 数组读接口：LoadPipe 只需要单个 bank，根据地址中的 bank 选择
+    // Data 数组读接口：LoadPipe 在 S0 读取一个 bank 的所有 way。
     val lp_bank_idx = loadPipes(i).io.dataArray_read.req.bits(log2Ceil(nBanks)-1, 0)
     val lp_set_idx  = loadPipes(i).io.dataArray_read.req.bits(log2Ceil(nBanks)+indexBits-1, log2Ceil(nBanks))
-    val lp_hit_way_idx  = loadPipes(i).io.dataArray_read.req.bits(log2Ceil(nBanks)+indexBits+log2Ceil(nWays)-1, log2Ceil(nBanks)+indexBits)
 
-    val lp_bank_rdata_all = Wire(Vec(nBanks, UInt(wordBits.W)))
+    val lp_bank_rdata_all = Wire(Vec(nBanks, Vec(nWays, UInt(wordBits.W))))
 
     dontTouch(lp_bank_rdata_all)
-    dontTouch(lp_hit_way_idx)
     dontTouch(lp_set_idx)
     dontTouch(lp_bank_idx)
 
-    val dataWriteConflict =
-      loadPipes(i).io.dataArray_read.req.valid &&
-      mainPipe.io.dataArray_write.valid &&
-      (lp_set_idx === mainPipe.io.dataArray_write.set)
     // A stalled S1 retains its original tag/meta lookup. A refill can replace
-    // that line while the load is waiting for LSU allow.
+    // that line while the load is waiting for LSU allow. The data address is
+    // now from S0, so use the held physical S1 address for this check.
     // Detect the lookup change independently of req.valid: the single port
     // deliberately prevents a data read from firing in the write cycle.
+    val s1_lookup_set = loadPipes(i).io.req.toDcache.s1_paddr(untagBits - 1, offsetBits)
     val lookupChanged =
+      (mainPipe.io.dataArray_write.valid &&
+        s1_lookup_set === mainPipe.io.dataArray_write.set) ||
       (mainPipe.io.tagArray_write.valid &&
-        lp_set_idx === mainPipe.io.tagArray_write.set) ||
+        s1_lookup_set === mainPipe.io.tagArray_write.set) ||
       (mainPipe.io.metaArray_write.valid &&
         mainPipe.io.metaArray_write.meta === 0.U &&
-        lp_set_idx === mainPipe.io.metaArray_write.set)
-    loadPipes(i).io.dataArrayConflict := dataWriteConflict || lookupChanged
-
-    val lp_hit_way_idx_reg = RegEnable(lp_hit_way_idx,loadPipes(i).io.dataArray_read.req.valid)
-    val lp_set_idx_reg = RegEnable(lp_set_idx,loadPipes(i).io.dataArray_read.req.valid)
+        s1_lookup_set === mainPipe.io.metaArray_write.set)
+    loadPipes(i).io.dataArrayConflict := lookupChanged
 
 
     // SyncReadMem data returns one cycle after the request. Only bypass the
     // write from the previous cycle; same-cycle write-through would corrupt
     // reads that are supposed to observe the old array contents.
-    val lp_bypass_valid = lastWriteValid && (bypassSet === lp_set_idx_reg) && (bypassWay === lp_hit_way_idx_reg)
-
-
     for (b <- 0 until nBanks) {
       lp_bank_rdata_all(b) := (if (singlePortedDataArray) {
-          sharedDataArrayReadData(b)(lp_hit_way_idx_reg)
+          sharedDataArrayReadData(b)
         } else {
           dataArrayBanks(b).read(
             lp_set_idx,
             loadPipes(i).io.dataArray_read.req.valid && (lp_bank_idx === b.U)
-          )(lp_hit_way_idx_reg)
+          )
         })
     }
 
     val lp_bank_idx_reg = RegEnable(lp_bank_idx,loadPipes(i).io.dataArray_read.req.valid)
 
-    // 根据 bank 选择对应读结果
-    // loadPipes(i).io.dataArray_read.resp := Mux1H(UIntToOH(lp_bank_idx_reg),Mux(lp_bypass_valid,bypassDataArray  , lp_bank_rdata_all))
-    loadPipes(i).io.dataArray_read.resp := Mux1H(UIntToOH(lp_bank_idx_reg),lp_bank_rdata_all)
+    // Select the requested bank but retain all ways for the S1 tag result.
+    loadPipes(i).io.dataArray_read.resp := VecInit((0 until nWays).map { way =>
+      Mux1H(UIntToOH(lp_bank_idx_reg), VecInit((0 until nBanks).map { bank =>
+        lp_bank_rdata_all(bank)(way)
+      }))
+    })
 
     // Meta 读：两种实现都保持 S0 请求、S1 返回，和 tagArray 对齐。
     if (!useSramMeta) {
