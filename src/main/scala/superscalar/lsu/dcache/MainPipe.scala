@@ -369,8 +369,14 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s1_first_invalid_way = PriorityEncoder(s1_invalid_mask.asUInt)
   val s1_victim_way = Mux(!s1_hit && s1_has_invalid_way, s1_first_invalid_way, s1_plru_way)
 
-  // Victim 行的 tag（refill miss 写回时 wb 地址必须用被替换行的 tag，不能用请求 paddr 上的新行 tag）
-  val s1_victim_line_tag = s1_tag_rdata(s1_victim_way)
+  // Refill miss 的写回地址只会使用“全 ways 有效、未命中”时的 victim tag；
+  // 这一路一定由 PLRU 给出。若存在 invalid way，则不会产生 victim writeback，
+  // 命中时也不会使用 victim tag，因此这里不必把 tag Q 再经过 hit/invalid 优先级
+  // 选择后才送到 S2。直接按 PLRU 选择 tag，切掉 tag Q -> victim-way 组合路径。
+  val s1_victim_line_tag = Mux1H(
+    UIntToOH(s1_plru_way, nWays),
+    s1_tag_rdata
+  )
   
   // 选择要访问的路（hit 时用 hit_way，miss 时用 victim_way）
   val s1_access_way = Mux(s1_hit, s1_hit_way, s1_victim_way)
