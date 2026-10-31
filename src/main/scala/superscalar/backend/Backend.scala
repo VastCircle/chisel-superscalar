@@ -230,14 +230,55 @@ class Backend(implicit p: Parameters) extends SSModule {
 
   // ==========  数据通路模块 (DataPath) ==========
   // DataPath 包含寄存器文件、寄存器读取控制和 Bypass 网络
+
+  /**
+   * 在 IssueQueue 和 DataPath 之间放置一个带 backpressure 的一级寄存器。
+   *
+   * IssueQueue 的选择结果先进入这个寄存器，DataPath 只看到寄存器输出，
+   * 从而把 IssueQueue 的选择/Mux 与 RegFile 的读地址隔开。寄存器满时保持
+   * 当前 uop；下游同拍消费时允许新的 uop 替换，避免额外气泡。
+   */
+  def connectIssueToDataPath(
+    issuePort: DecoupledIO[MicroOp],
+    dataPathPort: DecoupledIO[MicroOp],
+    oldestRedirect: ValidIO[RedirectBundle]
+  ): Unit = {
+    val stageBits = Reg(new MicroOp)
+    val stageValid = generatePipeControl(
+      lastFire = issuePort.valid && issuePort.ready && !issuePort.bits.rob_ptr.needFlush(oldestRedirect),
+      thisFire = dataPathPort.ready && !stageBits.rob_ptr.needFlush(oldestRedirect),
+      thisFlush = stageBits.rob_ptr.needFlush(oldestRedirect)
+    )
+
+    val flush0 = issuePort.bits.rob_ptr.needFlush(oldestRedirect)
+    val flush1 = stageBits.rob_ptr.needFlush(oldestRedirect)
+    val fire0 = issuePort.fire && !flush0
+    val fire1 = dataPathPort.ready && !flush1
+
+    when (fire0) {
+      stageBits := issuePort.bits
+    }
+
+    issuePort.ready := dataPathPort.ready || !stageValid
+    dataPathPort.valid := stageValid
+    dataPathPort.bits := stageBits
+
+    dontTouch(flush0)
+    dontTouch(flush1)
+    dontTouch(fire0)
+    dontTouch(fire1)
+    dontTouch(stageValid)
+  }
   
   // 连接发射队列到 DataPath
   for (i <- 0 until ssParams.issueParams.length) {
     val iqParam = ssParams.issueParams(i)
     for (j <- 0 until iqParam.issueWidth) {
-      // Candidate selection inside IQ is independent of downstream ready.
-      // Keep the original register-read boundary without an extra issue stage.
-      dataPath.io.fromIssueQueues(i)(j) <> issueQueues(i).io.toDataPath(j)
+      connectIssueToDataPath(
+        issuePort = issueQueues(i).io.toDataPath(j),
+        dataPathPort = dataPath.io.fromIssueQueues(i)(j),
+        oldestRedirect = backendRedirect
+      )
     }
   }
 
