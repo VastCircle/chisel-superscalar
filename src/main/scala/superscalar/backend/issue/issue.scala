@@ -355,7 +355,14 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
 
   }
 
-  val portFires = VecInit((0 until params.issueWidth).map { w => io.toDataPath(w).valid && io.toDataPath(w).ready })
+  // A redirect-killed candidate may still see ready on the registered
+  // boundary, but it is not actually accepted by that boundary.  Exclude it
+  // from the partial AGEN/DGEN bookkeeping so a killed store cannot consume
+  // one of its issue opportunities without producing an LSU request.
+  val portFires = VecInit((0 until params.issueWidth).map { w =>
+    io.toDataPath(w).valid && io.toDataPath(w).ready &&
+      !io.toDataPath(w).bits.rob_ptr.needFlush(io.redirect)
+  })
 
   // 这个cycle 会被issue 出去的指令
   // 对于每一个entry , 遍历所有issue 端口，如果issue 端口握手了，并且选择的是这个entry , 就为1
