@@ -232,48 +232,48 @@ class Backend(implicit p: Parameters) extends SSModule {
   // DataPath 包含寄存器文件、寄存器读取控制和 Bypass 网络
 
   /**
-   * 在 IssueQueue 和 DataPath 之间放置一个一拍输出的两项弹性缓冲。
+   * 在 IssueQueue 和 DataPath 之间放置一个带 backpressure 的一级寄存器。
    *
-   * IssueQueue 的选择结果先进入缓冲，DataPath 只看到寄存器输出，从而把
-   * IssueQueue 的选择/Mux 与 RegFile 的读地址隔开。第二项吸收短暂的下游阻塞；
-   * 两项占满时，即使队头同拍被消费，输入也要等下一拍才能重新 ready。
+   * IssueQueue 的选择结果先进入寄存器，DataPath 只看到寄存器输出，从而把
+   * IssueQueue 的选择/Mux 与 RegFile 的读地址隔开。下游阻塞时保持当前 uop，
+   * 下游消费当前 uop 的同一拍允许输入端替换寄存器内容。
    */
   def connectIssueToDataPath(
     issuePort: DecoupledIO[MicroOp],
     dataPathPort: DecoupledIO[MicroOp],
-    oldestRedirect: ValidIO[RedirectBundle]
+    oldestRedirect: ValidIO[RedirectBundle],
+    flushFeedback: Valid[MicroOp]
   ): Unit = {
-    // The second slot absorbs a one-cycle downstream stall while keeping
-    // input ready independent of DataPath ready. The queue output remains
-    // registered, separating issue selection from the register-file address.
-    val stage = Module(new IssueDequeueStage)
-    stage.io.in.valid := issuePort.valid
-    stage.io.in.bits := issuePort.bits
-    issuePort.ready := stage.io.in.ready
+    val flush0 = issuePort.bits.rob_ptr.needFlush(oldestRedirect)
+    val flush1 = dataPathPort.bits.rob_ptr.needFlush(oldestRedirect)
 
-    stage.io.out.ready := dataPathPort.ready
-    dataPathPort.valid := stage.io.out.valid
-    dataPathPort.bits := stage.io.out.bits
-    stage.io.redirect := oldestRedirect
+    val fire0 = issuePort.fire && !flush0
+    val fire1 = dataPathPort.ready && !flush1
+    val valid1 = generatePipeControl(fire0, fire1, flush1)
+
+    issuePort.ready := dataPathPort.ready || !valid1
+    dataPathPort.valid := valid1
+    dataPathPort.bits := RegEnable(issuePort.bits, fire0)
+    flushFeedback.valid := valid1 && flush1
+    flushFeedback.bits := dataPathPort.bits
+
+    dontTouch(flush0)
+    dontTouch(flush1)
+    dontTouch(valid1)
+    dontTouch(fire0)
+    dontTouch(fire1)
   }
   
   // 连接发射队列到 DataPath
   for (i <- 0 until ssParams.issueParams.length) {
     val iqParam = ssParams.issueParams(i)
     for (j <- 0 until iqParam.issueWidth) {
-      if (iqParam.iqType == IQ_MEM) {
-        // The LSU's store AGEN/DGEN requests share one execution pipe and
-        // depend on their original issue-to-request cadence. Keep this
-        // boundary direct; the critical IssueQueue-to-RegFile path is in the
-        // integer queue below.
-        dataPath.io.fromIssueQueues(i)(j) <> issueQueues(i).io.toDataPath(j)
-      } else {
-        connectIssueToDataPath(
-          issuePort = issueQueues(i).io.toDataPath(j),
-          dataPathPort = dataPath.io.fromIssueQueues(i)(j),
-          oldestRedirect = backendRedirect
-        )
-      }
+      connectIssueToDataPath(
+        issuePort = issueQueues(i).io.toDataPath(j),
+        dataPathPort = dataPath.io.fromIssueQueues(i)(j),
+        oldestRedirect = backendRedirect,
+        flushFeedback = issueQueues(i).io.FromDataPathFlush(j)
+      )
     }
   }
 

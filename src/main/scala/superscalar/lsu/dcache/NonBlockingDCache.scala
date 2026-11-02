@@ -118,19 +118,27 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   if (useSramMeta) {
     val arbiter = metaReadArbiter.get
     for (i <- 0 until nLoadPipes) {
-      arbiter.io.in(i).valid := loadPipes(i).io.metaArray_read.want
+      // A load consumes tag/meta and data as one S0 transaction.  When the
+      // data array is single ported, do not let the meta arbiter consume a
+      // request for which the data side is not also requesting; otherwise the
+      // two independent arbiters can accept different owners in the same
+      // cycle and permanently phase-lock in opposite directions.
+      arbiter.io.in(i).valid := loadPipes(i).io.metaArray_read.want &&
+        (if (singlePortedDataArray) loadPipes(i).io.dataArray_read.want else true.B)
       arbiter.io.in(i).bits := loadPipes(i).io.metaArray_read.req.bits
       loadPipes(i).io.metaArray_read.ready := arbiter.io.in(i).ready
       loadPipes(i).io.tagArray_read.ready := arbiter.io.in(i).ready
     }
-    arbiter.io.in(nLoadPipes).valid := mainPipe.io.metaArray_read.want
+    arbiter.io.in(nLoadPipes).valid := mainPipe.io.metaArray_read.want &&
+      (if (singlePortedDataArray) mainPipe.io.dataArray_read.want else true.B)
     arbiter.io.in(nLoadPipes).bits := mainPipe.io.metaArray_read.req.bits
     mainPipe.io.metaArray_read.ready := arbiter.io.in(nLoadPipes).ready
     mainPipe.io.tagArray_read.ready := arbiter.io.in(nLoadPipes).ready
     // Tag and meta lookups use the same S0 request and owner. In SRAM mode,
     // a tag refill takes the tag port and stalls both pipelines' next lookup.
     arbiter.io.out.ready := !metaResetting &&
-      !mainPipe.io.metaArray_write.valid && !mainPipe.io.tagArray_write.valid
+      !mainPipe.io.metaArray_write.valid && !mainPipe.io.tagArray_write.valid &&
+      (if (singlePortedDataArray) !mainPipe.io.dataArray_write.valid else true.B)
   } else {
     loadPipes.foreach(_.io.metaArray_read.ready := true.B)
     loadPipes.foreach(_.io.tagArray_read.ready := true.B)
@@ -205,13 +213,20 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
 
     for (i <- 0 until nLoadPipes) {
       val req = loadPipes(i).io.dataArray_read.req.bits
-      arbiter.io.in(i).valid := loadPipes(i).io.dataArray_read.want
+      // The metadata arbiter is the transaction owner.  Restrict the data
+      // arbiter to that owner so tag/meta and data cannot be accepted for
+      // different requests in one cycle.
+      arbiter.io.in(i).valid := loadPipes(i).io.dataArray_read.want &&
+        metaReadArbiter.get.io.out.fire &&
+        (metaReadArbiter.get.io.chosen === i.U)
       arbiter.io.in(i).bits := Cat(false.B, req)
       loadPipes(i).io.dataArray_read.ready := arbiter.io.in(i).ready
     }
 
     val mainReq = mainPipe.io.dataArray_read.req.bits
-    arbiter.io.in(nLoadPipes).valid := mainPipe.io.dataArray_read.want
+    arbiter.io.in(nLoadPipes).valid := mainPipe.io.dataArray_read.want &&
+      metaReadArbiter.get.io.out.fire &&
+      (metaReadArbiter.get.io.chosen === nLoadPipes.U)
     arbiter.io.in(nLoadPipes).bits := Cat(true.B, 0.U(bankBits.W), mainReq)
     mainPipe.io.dataArray_read.ready := arbiter.io.in(nLoadPipes).ready
     arbiter.io.out.ready := !mainPipe.io.dataArray_write.valid

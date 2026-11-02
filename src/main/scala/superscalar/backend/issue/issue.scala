@@ -36,6 +36,10 @@ class IssueQueueIO(params: IssueParams)(implicit p: Parameters) extends SSBundle
 
   val toDataPath = Vec(params.issueWidth, Decoupled(new MicroOp))
   val FromDataPath = Input(Vec(params.issueWidth, Vec(FC_SZ, Bool()))) // 告知issue 队列Fu的类型
+  // A uop accepted by an elastic IssueQueue->DataPath boundary can still be
+  // killed before DataPath consumes it. Feed that resident uop back so a
+  // store's partial AGEN/DGEN bookkeeping can be rolled back.
+  val FromDataPathFlush = Flipped(Vec(params.issueWidth, Valid(new MicroOp)))
 
   val FromWriteBack = Flipped(Vec(ssParams.writebackWidth, Valid(new ExuOutBundle)))
 
@@ -272,11 +276,20 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
     entry_next_enq(idx).uop.prs2_ready := entry.uop.prs2_ready || ps2_hit
     entry_next_enq(idx).uop.prs3_ready := entry.uop.prs3_ready || ps3_hit
 
+    val cancelAgen = io.FromDataPathFlush.map { f =>
+      f.valid && f.bits.rob_ptr === entry.uop.rob_ptr && f.bits.iw_issued_partial_agen
+    }.reduce(_ || _)
+    val cancelDgen = io.FromDataPathFlush.map { f =>
+      f.valid && f.bits.rob_ptr === entry.uop.rob_ptr && f.bits.iw_issued_partial_dgen
+    }.reduce(_ || _)
+
     // entry_next_enq(idx).uop.iw_issued_partial_agen := issuedAgen(idx) 
     // entry_next_enq(idx).uop.iw_issued_partial_dgen := issuedDgen(idx)
 
-    entry_next_enq(idx).iw_issued_partial_agen := entry.iw_issued_partial_agen || issuedAgen(idx)
-    entry_next_enq(idx).iw_issued_partial_dgen := entry.iw_issued_partial_dgen || issuedDgen(idx) 
+    entry_next_enq(idx).iw_issued_partial_agen :=
+      (entry.iw_issued_partial_agen || issuedAgen(idx)) && !cancelAgen
+    entry_next_enq(idx).iw_issued_partial_dgen :=
+      (entry.iw_issued_partial_dgen || issuedDgen(idx)) && !cancelDgen
 
   //   entry_next_enq_uops(idx) := entry.uop 
 
@@ -402,8 +415,5 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
       }
     }
   }
-
-
-
 
 }
