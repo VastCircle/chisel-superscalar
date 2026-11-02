@@ -96,6 +96,10 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
   // head_ptr 输出
   val head_ptr, tail_ptr = RegInit(IbufPtr(false.B,0.U))
 
+  // Hold one decoded-width group between the queue read and Decode.
+  val outputEntries = Reg(Vec(ssParams.decodeWidth, new IBufEntry))
+  val outputValid = RegInit(VecInit(Seq.fill(ssParams.decodeWidth)(false.B)))
+
   val rawValidEntries = distanceBetween(tail_ptr, head_ptr)
 
   // BPU overrides preserve entries older than the corrected FTQ entry. The
@@ -119,7 +123,6 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
   // val empty = ptr_match && !maybe_full
   // val full = ptr_match && maybe_full
   val full = validEntries === ssParams.IbufferSize.U
-  val empty = validEntries === 0.U
 
   // 计算当前缓冲区中的指令数
   // val count = Mux(maybe_full && ptr_match, ssParams.IbufferSize.U,
@@ -195,30 +198,42 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
   val out_valid_count = Mux(validEntries >= ssParams.decodeWidth.U,
                            ssParams.decodeWidth.U,
                            validEntries)
-  
-  val harazd = io.out.ibuf.map(i => i.valid && !i.ready).reduce(_ || _)
 
-  // 我希望在这组数据全部都成功握手的时候再deq 换成下一组
-  // TODO : 会不会出现一种情况就是前面的本来已经进入下一级流水了，然后ready 为 false 
-  // 然后即使后面的都握手成功了，但是还是没有办法deq
-  val can_deq = !empty && !harazd && !flush
+  val outputKilledByBpu = VecInit((0 until ssParams.decodeWidth).map { i =>
+    outputValid(i) && (
+      io.flushFromBpu.shouldFlushByStage2(outputEntries(i).ftqPtr) ||
+        io.flushFromBpu.shouldFlushByStage3(outputEntries(i).ftqPtr)
+    )
+  })
+  val outputVisibleValid = VecInit((0 until ssParams.decodeWidth).map { i =>
+    outputValid(i) && !outputKilledByBpu(i) && !flush
+  })
+  val outputBlocked = io.out.ibuf.zipWithIndex.map { case (port, i) =>
+    outputVisibleValid(i) && !port.ready
+  }.reduce(_ || _)
+  val outputCanReplace = !outputVisibleValid.asUInt.orR || !outputBlocked
+  val loadCount = Mux(outputCanReplace && !flush, out_valid_count, 0.U)
 
-  val actual_deq_num = Mux(can_deq, out_valid_count, 0.U)
-
-
-  // 读取指令到输出端口
-  // 可能会由于后端太强，前端跟不上
+  // The output register owns entries after they leave the circular queue.
   for (i <- 0 until ssParams.decodeWidth) {
-    val read_idx = head_ptr + i.U
-    val valid = i.U < out_valid_count 
+    io.out.ibuf(i).bits := outputEntries(i)
+    io.out.ibuf(i).valid := outputVisibleValid(i)
 
-    // Validity is the consumption qualifier. Keep the resident payload on
-    // the output independently of the late valid/flush cone so the indexed
-    // flush does not also select every instruction bit before Decode.
-    io.out.ibuf(i).bits := ibuffer(read_idx.value)
+    when(outputCanReplace && !flush && i.U < out_valid_count) {
+      outputEntries(i) := ibuffer((head_ptr + i.U).value)
+    }
+  }
 
-    io.out.ibuf(i).valid := !empty && !flush && valid
-
+  when(flush) {
+    outputValid.foreach(_ := false.B)
+  }.elsewhen(outputCanReplace) {
+    outputValid.zipWithIndex.foreach { case (valid, i) =>
+      valid := i.U < loadCount
+    }
+  }.otherwise {
+    outputValid := VecInit(outputValid.zip(outputKilledByBpu).map { case (valid, killed) =>
+      valid && !killed
+    })
   }
 
   io.out.frontendIdle := false.B
@@ -227,56 +242,33 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
 
   // ========== 指针更新 ==========
   val do_enq = can_enq && actual_enq_num > 0.U
-  val do_deq = can_deq && actual_deq_num > 0.U
 
   when(flush) {
     // Flush：重置所有指针
     head_ptr := tail_ptr
-
-    // maybe_full := false.B
-  }.elsewhen(hasIndexedFlush) {
-    // Use the truncated tail even when no enqueue/dequeue happens this cycle.
-    // This makes killed entries unreachable on the next cycle.
-    head_ptr := head_ptr + actual_deq_num
-    tail_ptr := effectiveTail + actual_enq_num
-  }.elsewhen(do_enq && do_deq) {
-    // 同时入队和出队
-    // tail_ptr := (tail_ptr + actual_enq_num) % numEntries.U
-    // head_ptr := (head_ptr + actual_deq_num) % numEntries.U
-    tail_ptr := tail_ptr + actual_enq_num
-    head_ptr := head_ptr + actual_deq_num
-
-    // maybe_full保持不变或根据数量变化更新
-    // when(actual_enq_num > actual_deq_num) {
-      // maybe_full := ((tail_ptr + actual_enq_num) % numEntries.U) === ((head_ptr + actual_deq_num) % numEntries.U)
-    // }.elsewhen(actual_enq_num < actual_deq_num) {
-      // maybe_full := false.B
-    // }
-  }.elsewhen(do_enq) {
-
-    tail_ptr := tail_ptr + actual_enq_num
-    // 只入队
-    // tail_ptr := (tail_ptr + actual_enq_num) % numEntries.U
-    // maybe_full := ((tail_ptr + actual_enq_num) % numEntries.U) === head_ptr
-  }.elsewhen(do_deq) {
-    head_ptr := head_ptr + actual_deq_num
-    // 只出队
-    // head_ptr := (head_ptr + actual_deq_num) % numEntries.U
-    // maybe_full := false.B
+  }.otherwise {
+    head_ptr := head_ptr + loadCount
+    when(hasIndexedFlush) {
+      // Use the truncated tail even when no enqueue happens this cycle.
+      // This makes killed entries unreachable on the next cycle.
+      tail_ptr := effectiveTail + actual_enq_num
+    }.elsewhen(do_enq) {
+      tail_ptr := tail_ptr + actual_enq_num
+    }
   }
 
   // ========== 状态输出 ==========
   io.full := full
-  io.empty := empty
-  io.count := validEntries
+  io.empty := validEntries === 0.U && !outputVisibleValid.asUInt.orR
+  io.count := validEntries +& PopCount(outputVisibleValid)
 
   // ========== 断言检查 ==========
   when(do_enq) {
     assert(actual_enq_num <= available_space, "IBuffer overflow!")
   }
 
-  when(do_deq) {
-    assert(actual_deq_num <= validEntries, "IBuffer underflow!")
+  when(loadCount =/= 0.U) {
+    assert(loadCount <= validEntries, "IBuffer underflow!")
   }
 }
 

@@ -78,6 +78,7 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.clock.step()
 
       dut.io.in.valid.poke(false.B)
+      dut.clock.step()
       dut.io.out.ibuf(0).valid.expect(true.B)
       dut.io.out.ibuf(0).bits.ftqPtr.value.expect(3.U)
       dut.io.out.ibuf(0).bits.ftqOffset.expect(3.U)
@@ -97,6 +98,7 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.clock.step()
 
       dut.io.in.valid.poke(false.B)
+      dut.clock.step()
       dut.io.out.ibuf(0).valid.expect(true.B)
       dut.io.out.ibuf(0).bits.pc.expect(0x80000000L.U)
       dut.io.out.ibuf(0).bits.isRVC.expect(true.B)
@@ -105,6 +107,10 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.out.ibuf(1).bits.pc.expect(0x80000002L.U)
       dut.io.out.ibuf(1).bits.isRVC.expect(true.B)
       dut.io.out.ibuf(1).bits.ftqOffset.expect(1.U)
+
+      dut.clock.step()
+      dut.io.out.ibuf(0).bits.pc.expect(0x80000000L.U)
+      dut.io.out.ibuf(1).bits.pc.expect(0x80000002L.U)
 
       dut.io.out.ibuf.foreach(_.ready.poke(true.B))
       dut.clock.step()
@@ -160,6 +166,28 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
     }
   }
 
+  it should "kill redirected instructions already held in the output register" in {
+    test(new IBuffer) { dut =>
+      init(dut)
+      pokePacket(dut, ftqPtr = 5, pc = 0x5000)
+      dut.clock.step()
+
+      dut.io.in.valid.poke(false.B)
+      dut.clock.step()
+      dut.io.out.ibuf(0).valid.expect(true.B)
+      dut.io.out.ibuf(0).bits.ftqPtr.value.expect(5.U)
+
+      dut.io.flushFromBpu.s2.valid.poke(true.B)
+      dut.io.flushFromBpu.s2.bits.value.poke(5.U)
+      dut.io.out.ibuf.foreach(_.valid.expect(false.B))
+      dut.clock.step()
+
+      dut.io.flushFromBpu.s2.valid.poke(false.B)
+      dut.io.count.expect(0.U)
+      dut.io.empty.expect(true.B)
+    }
+  }
+
   it should "truncate the correct killed suffix when the resident queue wraps" in {
     test(new IBuffer) { dut =>
       init(dut)
@@ -172,7 +200,7 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
 
       pokeDefaultInput(dut)
       dut.io.out.ibuf.foreach(_.ready.poke(true.B))
-      for (_ <- 0 until 6) dut.clock.step()
+      for (_ <- 0 until 7) dut.clock.step()
       dut.io.count.expect(20.U)
 
       dut.io.out.ibuf.foreach(_.ready.poke(false.B))
