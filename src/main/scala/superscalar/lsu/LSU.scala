@@ -95,7 +95,7 @@ class LSU(implicit p: Parameters) extends SSModule {
                       Mux(isStore && isDgen, storeQueue.io.update_data(i).ready,
                         true.B)))))
     memReq.ready := sinkReady
-      
+
   }
   
   // 聚合LoadUnit和StoreUnit的writeBack
@@ -240,6 +240,8 @@ class LSU(implicit p: Parameters) extends SSModule {
     // 优先级：StoreQueue > SBuffer
     //
     // 广播同一个 req 给 SQ/SB 两侧
+    storeQueue.io.forward(i).lookupStart := loadUnit.io.storeForward.lookupStart
+    sbuffer.io.forward(i).lookupStart := loadUnit.io.storeForward.lookupStart
     storeQueue.io.forward(i).req.valid := loadUnit.io.storeForward.req.valid
     storeQueue.io.forward(i).req.bits  := loadUnit.io.storeForward.req.bits
     sbuffer.io.forward(i).req.valid := loadUnit.io.storeForward.req.valid
@@ -254,13 +256,15 @@ class LSU(implicit p: Parameters) extends SSModule {
 
     val sq_data = storeQueue.io.forward(i).resp.bits.data
     val sb_data = sbuffer.io.forward(i).resp.bits.data
-    val sq_mask = storeQueue.io.forward(i).resp.bits.mask
-    val sb_mask = sbuffer.io.forward(i).resp.bits.mask
+    // Invalid response payloads may retain a previous request's mask.
+    // Once qualified here, each byte mask directly controls its data mux.
+    val sq_mask = Mux(sq_valid, storeQueue.io.forward(i).resp.bits.mask, 0.U(8.W))
+    val sb_mask = Mux(sb_valid, sbuffer.io.forward(i).resp.bits.mask, 0.U(8.W))
     val sq_data_ready = storeQueue.io.forward(i).resp.bits.data_ready
     val sb_data_ready = sbuffer.io.forward(i).resp.bits.data_ready
 
-    val merged_hit = sq_hit || sb_hit
-    val merged_mask = Mux(merged_hit, sq_mask | sb_mask, 0.U)  // mask 取并集：任一源有数据就标记
+    val merged_hit = (sq_valid && sq_hit) || (sb_valid && sb_hit)
+    val merged_mask = sq_mask | sb_mask
     val merged_data_ready = sq_data_ready 
 
     
@@ -268,10 +272,10 @@ class LSU(implicit p: Parameters) extends SSModule {
     // 注意：由于 mask 已经限制了范围，合并时只会在 load size 范围内有数据
     val merged_data = VecInit(Seq.fill(8)(0.U(8.W)))
     for (j <- 0 until (ssParams.xlen / 8)) {
-      when (sq_hit && sq_mask(j)) {
+      when (sq_mask(j)) {
         // StoreQueue 有该字节，优先使用（StoreQueue 中的 store 更年轻）
         merged_data(j) := sq_data(8*(j+1)-1, 8*j)
-      } .elsewhen (sb_hit && sb_mask(j)) {
+      } .elsewhen (sb_mask(j)) {
         // SBuffer 有该字节（StoreQueue 没有该字节）
         merged_data(j) := sb_data(8*(j+1)-1, 8*j)
       }

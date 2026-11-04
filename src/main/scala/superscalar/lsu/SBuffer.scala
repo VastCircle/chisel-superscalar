@@ -39,7 +39,9 @@ class SbufferData(size: Int, cacheLineBytes: Int, nFwdPorts: Int)(implicit p: Pa
   val io = IO(new Bundle {
     // 写入请求（来自 enq）
     val writeReq = Flipped(Valid(new Bundle {
+      val idx = UInt(SbufferIndexWidth.W)
       val wvec = UInt(size.W)               // 哪个 entry
+      val initMask = Bool()                 // 新 entry 替换旧 mask；merge 则累加
       val mask = UInt((cacheLineBytes/8).W) // 8bit 字节掩码（1 个 64bit store）
       val data = UInt(ssParams.xlen.W) //   64 bit
       val wordOffset = UInt(WordsWidth.W)   // 字偏移
@@ -89,40 +91,44 @@ class SbufferData(size: Int, cacheLineBytes: Int, nFwdPorts: Int)(implicit p: Pa
     VecInit(Seq.fill(CacheLineBytes)(false.B))
   )))
 
-  // 清除掩码（当 dcache 写入完成时）
-  for (line <- 0 until size) {
-    val line_mask_clean_flag = io.maskFlushReq.valid && io.maskFlushReq.bits.wvec(line)
-    when (line_mask_clean_flag) {
-      for (byte <- 0 until CacheLineBytes) {
-        mask(line)(byte) := false.B
-      }
+  // Keep mask metadata aligned with the registered physical SRAM write.
+  // A response clear is staged too, avoiding a wide response-to-mask fanout.
+  val writeEnable = RegNext(io.writeReq.valid, false.B)
+  val writeIdx = RegEnable(io.writeReq.bits.idx, io.writeReq.valid)
+  val writeInitMask = RegEnable(io.writeReq.bits.initMask, io.writeReq.valid)
+  val writeData = RegEnable(io.writeReq.bits.data, io.writeReq.valid)
+  val writeOffset = RegEnable(io.writeReq.bits.cacheLineOffset, io.writeReq.valid)
+  val maskFlushEnable = RegNext(io.maskFlushReq.valid, false.B)
+  val maskFlushWvec = RegEnable(io.maskFlushReq.bits.wvec, io.maskFlushReq.valid)
+
+  // Decode before the register so the physical SRAM WEB/BWEB paths contain
+  // only registered byte enables. Sampling invalid payloads has no effect
+  // because writeEnable qualifies the following cycle's memory operation.
+  val nextWriteByteMask = WireInit(VecInit(Seq.fill(CacheLineBytes)(false.B)))
+  for (byte <- 0 until 8) {
+    when (io.writeReq.bits.mask(byte)) {
+      nextWriteByteMask(io.writeReq.bits.cacheLineOffset + byte.U) := true.B
     }
   }
+  val writeByteMask = RegNext(nextWriteByteMask)
 
-  // Build the write row even when writeReq.valid is low.  The SRAM enable
-  // below keeps these input values from becoming an operation.
   val storeDataBytes = Wire(Vec(cacheLineBytes / 8, UInt(8.W)))
   for (b <- 0 until cacheLineBytes / 8) {
-    storeDataBytes(b) := io.writeReq.bits.data(8 * (b + 1) - 1, 8 * b)
+    storeDataBytes(b) := writeData(8 * (b + 1) - 1, 8 * b)
   }
-  val wmaskBytes = WireInit(VecInit(Seq.fill(CacheLineBytes)(false.B)))
+  val rwMaskBytes = writeByteMask
   val lineBytes = WireInit(VecInit(Seq.fill(CacheLineBytes)(0.U(8.W))))
   for (byte <- 0 until 8) {
-    val cachelineByteOffset = io.writeReq.bits.cacheLineOffset + byte.U
-    when (io.writeReq.bits.mask(byte)) {
-      wmaskBytes(cachelineByteOffset) := true.B
-    }
-    lineBytes(cachelineByteOffset) := storeDataBytes(byte)
+    lineBytes(writeOffset + byte.U) := storeDataBytes(byte)
   }
 
-  // Every physical array is a true 1RW SRAM. A write owns the port for this
-  // cycle, so all reads are held off until the following cycle.
-  val writeEnable = io.writeReq.valid && io.writeReq.bits.wvec.orR
-  val writeIdx = PriorityEncoder(io.writeReq.bits.wvec)
-  val rwData = Mux(writeEnable, lineBytes, 0.U.asTypeOf(lineBytes))
-  val rwMask = Mux(writeEnable, wmaskBytes,
-    VecInit(Seq.fill(CacheLineBytes)(false.B)))
-  val readEnable = !writeEnable
+  // Inferred masked readWrite ports also reduce the byte mask into wmode.
+  // The byte enables feeding that reduction are already registered.
+  val rwData = lineBytes
+  val rwMask = rwMaskBytes
+  // Accept one write each cycle, including while the previous write drains.
+  // Reads wait for both the incoming and the registered write to clear.
+  val readEnable = !io.writeReq.valid && !writeEnable
 
   io.evictRead.ready := readEnable
   val evictReadEnable = io.evictRead.en && io.evictRead.ready
@@ -136,8 +142,11 @@ class SbufferData(size: Int, cacheLineBytes: Int, nFwdPorts: Int)(implicit p: Pa
   io.evictRead.data := evictData
 
   for (p <- 0 until nFwdPorts) {
-    io.fwdRead(p).active.ready := readEnable
-    io.fwdRead(p).inflight.ready := readEnable
+    // Forward ports can perform speculative reads while an incoming write
+    // queues for the next cycle. SBuffer suppresses request acceptance on
+    // enq.valid, before the enqueue CAM/ready logic, to avoid a ready loop.
+    io.fwdRead(p).active.ready := !writeEnable
+    io.fwdRead(p).inflight.ready := !writeEnable
     val activeReadEnable = io.fwdRead(p).active.en && io.fwdRead(p).active.ready
     val inflightReadEnable = io.fwdRead(p).inflight.en && io.fwdRead(p).inflight.ready
     val fwdActiveData = dataFwdActive(p).readWrite(
@@ -159,14 +168,22 @@ class SbufferData(size: Int, cacheLineBytes: Int, nFwdPorts: Int)(implicit p: Pa
   }
 
   when (io.writeReq.valid) {
-    assert(PopCount(io.writeReq.bits.wvec) <= 1.U,
-      "SBuffer data write request must select at most one entry")
-    for (line <- 0 until size) {
-      when (io.writeReq.bits.wvec(line)) {
-        for (b <- 0 until CacheLineBytes) {
-          when (wmaskBytes(b)) {
-            mask(line)(b) := true.B
-          }
+    assert(PopCount(io.writeReq.bits.wvec) === 1.U,
+      "SBuffer data write request must select exactly one entry")
+  }
+
+  for (line <- 0 until size) {
+    val writeThisLine = writeEnable && writeIdx === line.U
+    val clearThisLine = maskFlushEnable && maskFlushWvec(line)
+    for (b <- 0 until CacheLineBytes) {
+      when (clearThisLine) {
+        mask(line)(b) := false.B
+      }
+      when (writeThisLine) {
+        when (writeInitMask) {
+          mask(line)(b) := rwMaskBytes(b)
+        } .elsewhen (rwMaskBytes(b)) {
+          mask(line)(b) := true.B
         }
       }
     }
@@ -190,7 +207,6 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   val EvictCycles = 1 << 20
   // Replay/backoff parameters (store miss alloc blocked / WBQ blocked)
   val ReplayBackoffCycles = 16 
-  val MissqReplayThreshold = 8
   val io = IO(new Bundle {
     // 输入：来自 StoreQueue 的 Store（单条 store 请求）
     val enq = Flipped(Decoupled(new SBufferEnqReq))
@@ -221,8 +237,6 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   val dataModule = Module(new SbufferData(size, cacheLineBytes, nFwdPorts))
   dataModule.io.writeReq := DontCare
   dataModule.io.maskFlushReq := DontCare
-  dataModule.io.evictRead.en := false.B
-  dataModule.io.evictRead.idx := 0.U
   for (p <- 0 until nFwdPorts) {
     dataModule.io.fwdRead(p).active.en := false.B
     dataModule.io.fwdRead(p).active.idx := 0.U
@@ -235,6 +249,7 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   val vtag = Reg(Vec(size, UInt(VTagWidth.W)))
   val stateVec = RegInit(VecInit(Seq.fill(size)(0.U.asTypeOf(new SbufferEntryState))))
   val cohCount = RegInit(VecInit(Seq.fill(size)(0.U(log2Ceil(EvictCycles+1).W))))
+  val replaceStartIdx = RegInit(0.U(SbufferIndexWidth.W))
   val waitInflightMask = Reg(Vec(size, UInt(size.W)))
 
   // replay handling
@@ -242,13 +257,19 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   val replayBackoff = RegInit(VecInit(Seq.fill(size)(0.U(log2Ceil(ReplayBackoffCycles + 1).W))))
   val missqReplayCount = RegInit(VecInit(Seq.fill(size)(0.U(8.W))))
   val replayReadyMask = VecInit((0 until size).map(i =>
-    w_timeout(i) && stateVec(i).state_valid && stateVec(i).state_inflight && (replayBackoff(i) === 0.U)
+    w_timeout(i) && stateVec(i).state_valid && stateVec(i).state_inflight &&
+      !stateVec(i).w_sameblock_inflight && (replayBackoff(i) === 0.U) &&
+      !(io.dcacheResp.valid && io.dcacheResp.bits.id === i.U)
   ))
   
   val mask = dataModule.io.maskOut
   val dcacheRespSuccess = io.dcacheResp.valid &&
     !io.dcacheResp.bits.replay &&
     (io.dcacheResp.bits.hit || io.dcacheResp.bits.refill_success)
+  // Release younger same-block entries after the completion is registered.
+  // The completed entry itself is retired immediately by the response logic.
+  val completedValid = RegNext(dcacheRespSuccess, false.B)
+  val completedIdx = RegNext(io.dcacheResp.bits.id)
   
   // ========== 状态机 ==========
   val x_idle :: x_replace :: x_drain_all :: Nil = Enum(3)
@@ -283,33 +304,26 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   accessIdx(0) := DontCare
   accessIdx(1) := DontCare
   
-  val candidateVec = VecInit((0 until size).map(i =>
-    stateVec(i).state_valid &&
-      !stateVec(i).w_sameblock_inflight &&
-      (!stateVec(i).state_inflight || replayReadyMask(i))
-  ))
+  // Replayed entries remain inflight and use the registered replay selector.
+  // Keep the backoff comparison out of the normal age/replacement tree.
+  val candidateVec = VecInit(stateVec.map(_.isDcacheReqCandidate()))
   
   // 优先选择无效的 entry
   val invalidVec = VecInit(stateVec.map(s => s.isInvalid()))
   val hasInvalid = invalidVec.asUInt.orR
   val invalidIdx = PriorityEncoder(invalidVec)
   
-  // 在候选集合中选择年龄最大的 entry
+  // Round-robin replacement keeps fairness without putting the wide age
+  // counters on the eviction-index register path.
   val candidateHas = candidateVec.asUInt.orR
-  val ages = cohCount
-  val ageMasked = Wire(Vec(size, UInt(ages.head.getWidth.W)))
-  for (i <- 0 until size) {
-    ageMasked(i) := Mux(candidateVec(i), ages(i), 0.U)
-  }
-  val maxAge = ageMasked.reduce((a, b) => Mux(a > b, a, b))
-  val oldestVec = VecInit((0 until size).map(i => 
-    candidateVec(i) && (cohCount(i) === maxAge)
+  val rrCandidates = VecInit((0 until size).map(i =>
+    candidateVec(i) && (i.U(SbufferIndexWidth.W) >= replaceStartIdx)
   ))
-  val oldestIdx = PriorityEncoder(oldestVec)
-  
-  // 有 invalid 就选 invalid，否则在候选集合中选最老者
+  val rrHasCandidateAfterStart = rrCandidates.asUInt.orR
+  val rrPickVec = Mux(rrHasCandidateAfterStart, rrCandidates, candidateVec)
+  val rrIdx = PriorityEncoder(rrPickVec)
   val replaceIdx = Mux(hasInvalid, invalidIdx,
-                   Mux(candidateHas, oldestIdx, 0.U))
+    Mux(candidateHas, rrIdx, 0.U))
 
   val replaceAlgoNotDcacheCandidate = !candidateVec(replaceIdx)
   
@@ -321,15 +335,12 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   val cohTimeOutMask = VecInit((0 until size).map(i => 
     cohCount(i)(log2Ceil(EvictCycles+1) - 1) && stateVec(i).isActive()
   ))
-  val (cohTimeOutIdx, cohHasTimeOut) = PriorityEncoderWithFlag(cohTimeOutMask)
-  val cohTimeOutOH = PriorityEncoderOH(cohTimeOutMask)
-
-  // ========== replay 优先 eviction ==========
-  val replayUrgentMask = VecInit((0 until size).map(i =>
-    candidateVec(i) && w_timeout(i) && (missqReplayCount(i) >= MissqReplayThreshold.U)
+  val cohTimeOutCandidates = VecInit((0 until size).map(i =>
+    cohTimeOutMask(i) && candidateVec(i)
   ))
-  val (replayUrgentIdx, replayHasUrgent) = PriorityEncoderWithFlag(replayUrgentMask)
-  
+  val (cohTimeOutIdx, cohHasTimeOut) = PriorityEncoderWithFlag(cohTimeOutCandidates)
+  val cohTimeOutOH = PriorityEncoderOH(cohTimeOutCandidates)
+
   // ========== 入队逻辑 ==========
   val activeMask = VecInit(stateVec.map(s => s.isActive()))
   val validMask = VecInit(stateVec.map(s => s.isValid()))
@@ -356,6 +367,7 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   // 查找空闲 entry（插入）
   val hasFree = invalidMask.asUInt.orR
   val freeIdx = PriorityEncoder(invalidMask)
+  val freeOH = PriorityEncoderOH(invalidMask.asUInt)
   
   // 选择目标 entry
   val targetIdx = Mux(canMerge, mergeIdx, freeIdx)
@@ -368,36 +380,41 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   val enqWordOffset = getWordOffset(io.enq.bits.paddr)
   val enqCacheLineOffset = getCacheLineOffset(io.enq.bits.paddr)
   dataModule.io.writeReq.valid := io.enq.fire
+  dataModule.io.writeReq.bits.idx := targetIdx
   dataModule.io.writeReq.bits.wvec := UIntToOH(targetIdx)
+  dataModule.io.writeReq.bits.initMask := !canMerge
   dataModule.io.writeReq.bits.mask := io.enq.bits.mask
   dataModule.io.writeReq.bits.data := io.enq.bits.data
   dataModule.io.writeReq.bits.wordOffset := enqWordOffset
   dataModule.io.writeReq.bits.cacheLineOffset := enqCacheLineOffset
   dataModule.io.writeReq.bits.wline := false.B
   
-  // 输入握手
+  // A newly allocated row is selected only by the free-entry one-hot mask.
+  // Keep the merge/free index mux out of its metadata write enables.
+  val sameBlockInflightMask = genSameBlockInflightMask(enqPTag)
   when (io.enq.fire) {
-    val sameBlockInflightMask = genSameBlockInflightMask(enqPTag)
-    
     when (canMerge) {
       // 合并到现有 entry
       cohCount(targetIdx) := 0.U
-    } .otherwise {
-      // 分配新 entry
-      stateVec(targetIdx).state_valid := true.B
-      stateVec(targetIdx).w_sameblock_inflight := sameBlockInflightMask.orR
-      when (sameBlockInflightMask.orR) {
-        waitInflightMask(targetIdx) := sameBlockInflightMask
-      } .otherwise {
-        waitInflightMask(targetIdx) := 0.U
-      }
-      cohCount(targetIdx) := 0.U
-      ptag(targetIdx) := enqPTag
-      vtag(targetIdx) := enqVTag
     }
     
     accessIdx(0).valid := true.B
     accessIdx(0).bits := targetIdx
+  }
+  for (i <- 0 until size) {
+    // An invalid row has no owner. Sample dependency metadata independently
+    // of enqueue ready/fire; on allocation this captures the same pre-edge
+    // inflight set as the new tags, without the CAM/handshake enable chain.
+    when (invalidMask(i)) {
+      stateVec(i).w_sameblock_inflight := sameBlockInflightMask.orR
+      waitInflightMask(i) := sameBlockInflightMask
+    }
+    when (io.enq.fire && !canMerge && freeOH(i)) {
+      stateVec(i).state_valid := true.B
+      cohCount(i) := 0.U
+      ptag(i) := enqPTag
+      vtag(i) := enqVTag
+    }
   }
   
   // ========== 替换逻辑 ==========
@@ -414,49 +431,85 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   dontTouch(validMask)
   
   val drainIdx = PriorityEncoder(activeMask)
-  val (replayTimeoutIdx, replayTimeoutHas) = PriorityEncoderWithFlag(replayReadyMask)
+  val (replayTimeoutIdxGen, replayTimeoutHasGen) = PriorityEncoderWithFlag(replayReadyMask)
+  val replayTimeoutValid = RegNext(replayTimeoutHasGen, false.B)
+  val replayTimeoutIdx = RegEnable(replayTimeoutIdxGen, replayTimeoutHasGen)
+  // A preselection may outlive a launch or DCache response. Recheck ownership
+  // without bringing the backoff zero comparison back into the SRAM cycle.
+  val replayTimeoutHas = replayTimeoutValid &&
+    w_timeout(replayTimeoutIdx) && stateVec(replayTimeoutIdx).state_valid &&
+    stateVec(replayTimeoutIdx).state_inflight &&
+    !stateVec(replayTimeoutIdx).w_sameblock_inflight &&
+    !(io.dcacheResp.valid && io.dcacheResp.bits.id === replayTimeoutIdx)
 
   dontTouch(drainIdx)
   
-  val sbuffer_out_s0_evictionIdx = Mux(
-    replayTimeoutHas,
-    replayTimeoutIdx,
-    Mux(
-      needDrain(sbuffer_state),
-      drainIdx,
-      Mux(replayHasUrgent, replayUrgentIdx, Mux(cohHasTimeOut, cohTimeOutIdx, replaceIdx))
-    )
+  val ordinaryEvictionIdx = Mux(
+    needDrain(sbuffer_state),
+    drainIdx,
+    Mux(cohHasTimeOut, cohTimeOutIdx, replaceIdx)
   )
+  val ordinaryEvictionValid = Mux(
+    needDrain(sbuffer_state),
+    candidateVec(drainIdx),
+    Mux(cohHasTimeOut, true.B, !hasInvalid && candidateHas)
+  )
+  val sbuffer_out_s0_selectIdx = Mux(replayTimeoutHas, replayTimeoutIdx, ordinaryEvictionIdx)
+  val sbuffer_out_s0_selectValid = replayTimeoutHas || ordinaryEvictionValid
   
-  val sbuffer_out_s0_valid = replayTimeoutHas ||
-    (candidateVec(sbuffer_out_s0_evictionIdx) &&
-      (needDrain(sbuffer_state) || cohHasTimeOut || do_eviction))
-  
-  assert(!(candidateVec(sbuffer_out_s0_evictionIdx) &&
-    !noSameBlockInflight(sbuffer_out_s0_evictionIdx)))
+  assert(!(candidateVec(sbuffer_out_s0_selectIdx) &&
+    !noSameBlockInflight(sbuffer_out_s0_selectIdx)))
+
+  // Preselect all eviction sources before the SRAM cycle. The SRAM address
+  // and enable then depend on registered state, not the age/eligibility tree.
+  val sbuffer_out_s0_evictionIdx = RegEnable(
+    sbuffer_out_s0_selectIdx,
+    sbuffer_out_s0_selectValid
+  )
+  val sbuffer_out_s0_valid = RegInit(false.B)
 
   // S1: 挂起一个正在等待发送的 entry，配合同步读 SRAM
   val s1_valid = RegInit(false.B)
   val s1_idx   = Reg(UInt(SbufferIndexWidth.W))
 
 
-  val mergeBlocksS0Launch = io.enq.fire && canMerge && !s1_valid &&
-    sbuffer_out_s0_valid && (targetIdx === sbuffer_out_s0_evictionIdx)
-  val mergeBlocksS1Send = io.enq.fire && canMerge && s1_valid &&
-    (targetIdx === s1_idx)
+  // Launch marks the selected entry inflight before S1 becomes visible.
+  // Enqueue merges only into active entries, so it cannot modify this row.
+  when (s1_valid) {
+    assert(stateVec(s1_idx).isInflight(),
+      "SBuffer S1 row must remain inflight and unavailable for merging")
+  }
 
-  // 只有当 S1 空闲且这一拍没有同块 merge 时，S0 才能发起新的读请求
-  val sbuffer_out_s0_launch = sbuffer_out_s0_valid && !s1_valid && !mergeBlocksS0Launch
+  val sbuffer_out_s0_responseKill = io.dcacheResp.valid &&
+    (io.dcacheResp.bits.id === sbuffer_out_s0_evictionIdx)
+  // A write owns the single-port SRAM and deasserts evictRead.ready.
+  val sbuffer_out_s0_launch = sbuffer_out_s0_valid &&
+    !sbuffer_out_s0_responseKill && !s1_valid
   val sbuffer_out_s0_read_fire = sbuffer_out_s0_launch && dataModule.io.evictRead.ready
+
+  val advanceReplace = RegNext(
+    sbuffer_out_s0_read_fire && !w_timeout(sbuffer_out_s0_evictionIdx), false.B)
+  val launchedReplaceIdx = RegNext(sbuffer_out_s0_evictionIdx)
+  when (advanceReplace) {
+    replaceStartIdx := Mux(
+      launchedReplaceIdx === (size - 1).U,
+      0.U,
+      launchedReplaceIdx + 1.U
+    )
+  }
+
+  // The selector sees pre-edge state on a launch cycle. Clear the parked
+  // selection after any launch; the next cycle selects from updated state.
+  sbuffer_out_s0_valid := sbuffer_out_s0_selectValid && !sbuffer_out_s0_read_fire
+
+  // SRAM address is the registered preselection; enable qualifies the read.
+  dataModule.io.evictRead.idx := sbuffer_out_s0_evictionIdx
+  dataModule.io.evictRead.en := sbuffer_out_s0_read_fire
 
   // 驱动 SRAM evict 读口（同步读：下一拍 data 生效）
   when (sbuffer_out_s0_read_fire) {
-    dataModule.io.evictRead.en  := true.B
-    dataModule.io.evictRead.idx := sbuffer_out_s0_evictionIdx
     stateVec(sbuffer_out_s0_evictionIdx).state_inflight := true.B
-    when (replayReadyMask(sbuffer_out_s0_evictionIdx)) {
-      w_timeout(sbuffer_out_s0_evictionIdx) := false.B
-    }
+    w_timeout(sbuffer_out_s0_evictionIdx) := false.B
     s1_valid := true.B
     s1_idx   := sbuffer_out_s0_evictionIdx
   }
@@ -466,7 +519,7 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
 
 
   // DCache 写请求（S1 阶段）
-  io.dcache.valid := s1_valid && !mergeBlocksS1Send
+  io.dcache.valid := s1_valid
   io.dcache.bits.vaddr := getAddr(vtag(s1_idx))
   io.dcache.bits.paddr := getAddr(ptag(s1_idx))
   io.dcache.bits.data := s1_data
@@ -477,17 +530,11 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   val sbuffer_out_s1_fire = io.dcache.fire
   
   when (sbuffer_out_s1_fire) {
-    // sending again: clear backoff counter (keep w_timeout flag for priority until success)
-    replayBackoff(s1_idx) := 0.U
     accessIdx(1).valid := true.B
     accessIdx(1).bits := s1_idx
     s1_valid := false.B
   }
 
-  when (mergeBlocksS1Send) {
-    s1_valid := false.B
-  }
-  
   // DCache响应处理：区分 hit / miss_success / replay
   dataModule.io.maskFlushReq.valid := false.B
   dataModule.io.maskFlushReq.bits.wvec := 0.U
@@ -497,14 +544,12 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
       val resp_hit = io.dcacheResp.bits.hit
       val resp_refill_success = io.dcacheResp.bits.refill_success
       val resp_replay = io.dcacheResp.bits.replay
-      val respOH = UIntToOH(resp_id, size)
 
       when (resp_replay) {
         stateVec(resp_id).state_inflight := true.B
         w_timeout(resp_id) := true.B
         replayBackoff(resp_id) := (ReplayBackoffCycles - 1).U
       missqReplayCount(resp_id) := 0.U
-      cohCount(resp_id) := 0.U
     } .elsewhen (resp_hit || resp_refill_success) {
       stateVec(resp_id).state_inflight := false.B
       stateVec(resp_id).w_sameblock_inflight := false.B
@@ -512,34 +557,35 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
       stateVec(resp_id).state_valid := false.B
       dataModule.io.maskFlushReq.valid := true.B
       dataModule.io.maskFlushReq.bits.wvec := UIntToOH(resp_id)
-      cohCount(resp_id) := 0.U
       w_timeout(resp_id) := false.B
       replayBackoff(resp_id) := 0.U
       missqReplayCount(resp_id) := 0.U
       
 
-      // 更新w_sameblock_inflight标志：仅在真正完成时解除等待
-      for (i <- 0 until size) {
-        val waitMaskHit = (waitInflightMask(i) & respOH).orR
-        val nextWaitMask = waitInflightMask(i) & ~respOH
-        when (stateVec(i).w_sameblock_inflight && stateVec(i).state_valid && waitMaskHit) {
-          waitInflightMask(i) := nextWaitMask
-          stateVec(i).w_sameblock_inflight := nextWaitMask.orR
-        }
-      }
     } .otherwise {
 
     }
   }
 
-  // replay backoff timer: after timeout, allow resend and increase replayCount for priority
+  val completedOH = UIntToOH(completedIdx, size)
+  for (i <- 0 until size) {
+    val waitMaskHit = (waitInflightMask(i) & completedOH).orR
+    val nextWaitMask = waitInflightMask(i) & ~completedOH
+    when (completedValid && stateVec(i).w_sameblock_inflight &&
+      stateVec(i).state_valid && waitMaskHit) {
+      waitInflightMask(i) := nextWaitMask
+      stateVec(i).w_sameblock_inflight := nextWaitMask.orR
+    }
+  }
+
+  // Replay backoff timer; retain the expiry count for debug snapshots.
   for (i <- 0 until size) {
     when (w_timeout(i) && stateVec(i).state_valid && stateVec(i).state_inflight && (replayBackoff(i) =/= 0.U)) {
       replayBackoff(i) := replayBackoff(i) - 1.U
       when (replayBackoff(i) === 1.U) {
         // Keep the entry logically inflight to preserve same-block ordering
-        // and forward uniqueness; candidateVec will reopen selection once the
-        // backoff expires.
+        // and forward uniqueness; the registered replay selector will retry
+        // the entry once the backoff expires.
         missqReplayCount(i) := Mux(missqReplayCount(i) === "hFF".U, missqReplayCount(i), missqReplayCount(i) + 1.U)
       }
     }
@@ -592,23 +638,12 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   }
   
   // ========== Store-to-Load 前递逻辑（多端口 + SRAM 同步读） ==========
-  // 字节级地址重叠检查
-  def byteOverlap(storePaddr: UInt, storeMask: Vec[Bool],
-                  loadPaddr: UInt, loadSize: UInt): Bool = {
-    val cacheLineMatch = getPTag(storePaddr) === getPTag(loadPaddr)
-    dontTouch(storeMask)
-    val maskWidth = storeMask.getWidth 
-    val loadStart = loadPaddr(OffsetWidth-1, 0)
-    val loadLen   = 1.U << loadSize 
-    val ones = 1.U(maskWidth.W)
-    val loadMask = (((ones << loadLen) - 1.U(maskWidth.W)) << loadStart)(maskWidth-1,0)
-    val byteOverlap = (storeMask.asUInt & loadMask) =/= 0.U
-    dontTouch(byteOverlap)
-    dontTouch(cacheLineMatch)
-    dontTouch(loadMask)
-    cacheLineMatch && byteOverlap
-  }
-
+  // A CAM preselection is reusable only if no ownership/tag update occurred
+  // at the preceding edge. Reads already wait for queued physical writes.
+  val forwardCamChanged = RegNext(
+    io.enq.fire || io.dcacheResp.valid || sbuffer_out_s0_read_fire,
+    true.B
+  )
   for (p <- 0 until nFwdPorts) {
     val forwardPaddr = io.forward(p).req.bits.paddr
     val forwardVaddr = io.forward(p).req.bits.vaddr
@@ -620,65 +655,82 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
     dontTouch(forwardPTag)
     dontTouch(forwardVTag)
 
-    val activeTagMatches = VecInit((0 until size).map(i =>
-      vtag(i) === forwardVTag && activeMask(i)
+    val virtualTagMatches = VecInit((0 until size).map(i =>
+      vtag(i) === forwardVTag
     ))
-    val inflightTagMatches = VecInit((0 until size).map(i =>
-      vtag(i) === forwardVTag && stateVec(i).isInflight()
+    // Resolve the line CAM before accepting the request. The producer may
+    // present bits before valid (LoadUnit valid depends on the joined ready),
+    // so precompute continuously. lookupStart identifies the first S1 cycle;
+    // the following cycle uses its registered CAM without a late address
+    // comparison on the ready path.
+    val activeForwardReadVec = VecInit((0 until size).map(i =>
+      activeMask(i) && ptag(i) === forwardPTag
     ))
-    // ptag 匹配（备用）
-    val ptag_matches = VecInit((0 until size).map(i =>
-      ptag(i) === forwardPTag && (activeMask(i) || stateVec(i).isInflight())
+    val inflightForwardReadVec = VecInit((0 until size).map(i =>
+      stateVec(i).isInflight() && ptag(i) === forwardPTag
     ))
-
-    val activeForwardMatchVec = VecInit((0 until size).map(i =>
-      activeTagMatches(i) && byteOverlap(
-        getAddr(ptag(i)), mask(i),
-        forwardPaddr, forwardSize 
-      )
-    ))
-    val inflightForwardMatchVec = VecInit((0 until size).map(i =>
-      inflightTagMatches(i) && byteOverlap(
-        getAddr(ptag(i)), mask(i),
-        forwardPaddr, forwardSize 
-      )
-    ))
-
-    val hasActiveForwardMatch = activeForwardMatchVec.asUInt.orR
-    val hasInflightForwardMatch = inflightForwardMatchVec.asUInt.orR
-    val hasForwardMatch = hasActiveForwardMatch || hasInflightForwardMatch
-    assert(PopCount(activeForwardMatchVec) <= 1.U, "active forward match should be unique")
-    assert(PopCount(inflightForwardMatchVec) <= 1.U, "inflight forward match should be unique")
-    val activeForwardMatchIdx = PriorityEncoder(activeForwardMatchVec)
-    val inflightForwardMatchIdx = PriorityEncoder(inflightForwardMatchVec)
-    dontTouch(activeForwardMatchIdx)
-    dontTouch(inflightForwardMatchIdx)
-    dontTouch(ptag_matches)
+    assert(PopCount(activeForwardReadVec) <= 1.U,
+      "active forward cache-line candidate should be unique")
+    assert(PopCount(inflightForwardReadVec) <= 1.U,
+      "inflight forward cache-line candidate should be unique")
+    // Register physical and virtual comparisons in parallel. Join them in
+    // the mask-select cycle, so late translated PADDR does not also traverse
+    // virtual-tag/state qualification before reaching the lookup registers.
+    val lookupActiveReadVec = RegNext(activeForwardReadVec)
+    val lookupInflightReadVec = RegNext(inflightForwardReadVec)
+    val lookupVirtualTagMatches = RegNext(virtualTagMatches)
+    val lookupActiveMaskVec = VecInit((0 until size).map(i =>
+      lookupActiveReadVec(i) && lookupVirtualTagMatches(i)))
+    val lookupInflightMaskVec = VecInit((0 until size).map(i =>
+      lookupInflightReadVec(i) && lookupVirtualTagMatches(i)))
+    val activeForwardReadIdx = RegNext(OHToUInt(activeForwardReadVec.asUInt))
+    val inflightForwardReadIdx = RegNext(OHToUInt(inflightForwardReadVec.asUInt))
+    val lookupPTag = RegNext(forwardPTag)
+    val lookupVTag = RegNext(forwardVTag)
+    val lookupValid = RegNext(true.B, false.B)
+    val lookupMatches = lookupValid && !forwardCamChanged && !io.forward(p).lookupStart
+    val activeForwardMaskSelected = Mux1H(lookupActiveMaskVec,
+      (0 until size).map(i => mask(i).asUInt))
+    val inflightForwardMaskSelected = Mux1H(lookupInflightMaskVec,
+      (0 until size).map(i => mask(i).asUInt))
 
     // SBufferData gives writes priority on its single RW ports.
-    io.forward(p).req.ready := dataModule.io.fwdRead(p).active.ready &&
+    io.forward(p).req.ready := lookupMatches && !io.enq.valid && dataModule.io.fwdRead(p).active.ready &&
       dataModule.io.fwdRead(p).inflight.ready
     val f0_fire = io.forward(p).req.fire
+    when (f0_fire) {
+      assert(lookupPTag === forwardPTag && lookupVTag === forwardVTag,
+        "SBuffer forwarding address changed without a lookupStart cycle")
+    }
 
-    // F1: 打拍 index / paddr / size
+    // Select and clip the byte masks before the existing F1 edge. The SRAM
+    // data arrives in F1; its byte-source controls must not repeat a 64-byte
+    // mask selection followed by hit reduction in that response cycle.
+    val expectedForwardMask = MuxLookup(forwardSize, 0.U(8.W))(Seq(
+      0.U -> "h01".U(8.W),
+      1.U -> "h03".U(8.W),
+      2.U -> "h0f".U(8.W),
+      3.U -> "hff".U(8.W)
+    ))
+    val activeForwardWindow =
+      (activeForwardMaskSelected >> forwardPaddr(OffsetWidth - 1, 0))(7, 0) & expectedForwardMask
+    val inflightForwardWindow =
+      (inflightForwardMaskSelected >> forwardPaddr(OffsetWidth - 1, 0))(7, 0) & expectedForwardMask
+
+    // Response latency remains one cycle after req.fire.
     val f1_valid = RegNext(f0_fire, init = false.B)
-    val f1_hit   = RegNext(hasForwardMatch && f0_fire, init = false.B)
     val f1_paddr = RegNext(forwardPaddr)
-    val f1_size  = RegNext(forwardSize)
-    val f1_active_idx = RegNext(activeForwardMatchIdx)
-    val f1_inflight_idx = RegNext(inflightForwardMatchIdx)
-    val f1_has_active_match = RegNext(hasActiveForwardMatch && f0_fire, init = false.B)
-    val f1_has_inflight_match = RegNext(hasInflightForwardMatch && f0_fire, init = false.B)
-    val activeForwardMaskSnapshot = RegEnable(mask(activeForwardMatchIdx), f0_fire && hasActiveForwardMatch)
-    val inflightForwardMaskSnapshot = RegEnable(mask(inflightForwardMatchIdx), f0_fire && hasInflightForwardMatch)
+    val activeForwardMaskSnapshot = RegNext(activeForwardWindow)
+    val inflightForwardMaskSnapshot = RegNext(inflightForwardWindow)
+    val f1_hit = RegNext((activeForwardWindow | inflightForwardWindow).orR)
 
     dontTouch(f0_fire)
-    dontTouch(hasForwardMatch)
     // 发起同步读：active / inflight 两个候选各读一路
-    dataModule.io.fwdRead(p).active.en  := f0_fire && hasActiveForwardMatch
-    dataModule.io.fwdRead(p).active.idx := activeForwardMatchIdx
-    dataModule.io.fwdRead(p).inflight.en  := f0_fire && hasInflightForwardMatch
-    dataModule.io.fwdRead(p).inflight.idx := inflightForwardMatchIdx
+    dataModule.io.fwdRead(p).active.en := activeMask.asUInt.orR
+    dataModule.io.fwdRead(p).active.idx := activeForwardReadIdx
+    dataModule.io.fwdRead(p).inflight.en :=
+      VecInit(stateVec.map(_.isInflight())).asUInt.orR
+    dataModule.io.fwdRead(p).inflight.idx := inflightForwardReadIdx
 
     val fwdActiveLineBytes = dataModule.io.fwdRead(p).active.data
     val fwdInflightLineBytes = dataModule.io.fwdRead(p).inflight.data
@@ -697,8 +749,8 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
     dontTouch(forwardReadyBytes)
     for (i <- 0 until 8) {
       val byteIdx = offset + i.U
-      val activeByteCovered = byteIdx < cacheLineBytes.U && f1_has_active_match && activeForwardMaskSnapshot(byteIdx)
-      val inflightByteCovered = byteIdx < cacheLineBytes.U && f1_has_inflight_match && inflightForwardMaskSnapshot(byteIdx)
+      val activeByteCovered = activeForwardMaskSnapshot(i)
+      val inflightByteCovered = inflightForwardMaskSnapshot(i)
       forwardMaskBytes(i) := activeByteCovered || inflightByteCovered
       forwardReadyBytes(i) := true.B
 
@@ -711,26 +763,11 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
       }
     }
 
-    val forwardData = MuxLookup(f1_size, 0.U)(Seq(
-      0.U -> Cat(0.U(56.W), forwardDataBytes(0)),
-      1.U -> Cat(0.U(48.W), forwardDataBytes(1), forwardDataBytes(0)),
-      2.U -> Cat(0.U(32.W), forwardDataBytes(3), forwardDataBytes(2),
-                forwardDataBytes(1), forwardDataBytes(0)),
-      3.U -> Cat(forwardDataBytes(7), forwardDataBytes(6), forwardDataBytes(5), forwardDataBytes(4),
-                forwardDataBytes(3), forwardDataBytes(2), forwardDataBytes(1), forwardDataBytes(0))
-    ))
-
-    val forwardMask = MuxLookup(f1_size, 0.U)(Seq(
-      0.U -> Cat(0.U(7.W), forwardMaskBytes(0)),  // Byte: 只标记第 0 字节
-      1.U -> Cat(0.U(6.W), forwardMaskBytes(1), forwardMaskBytes(0)),  // Half: 标记第 0-1 字节
-      2.U -> Cat(0.U(4.W), forwardMaskBytes(3), forwardMaskBytes(2), 
-                 forwardMaskBytes(1), forwardMaskBytes(0)),  // Word: 标记第 0-3 字节
-      3.U -> Cat(forwardMaskBytes(7), forwardMaskBytes(6), forwardMaskBytes(5), forwardMaskBytes(4),
-                 forwardMaskBytes(3), forwardMaskBytes(2), forwardMaskBytes(1), forwardMaskBytes(0))  // Double: 标记第 0-7 字节
-    ))
+    val forwardData = Cat(forwardDataBytes.reverse)
+    val forwardMask = forwardMaskBytes.asUInt
 
     io.forward(p).resp.valid := f1_valid 
-    io.forward(p).resp.bits.hit := f1_hit  
+    io.forward(p).resp.bits.hit := f1_hit
     io.forward(p).resp.bits.data_ready := forwardReadyBytes
     io.forward(p).resp.bits.data := forwardData
     io.forward(p).resp.bits.mask := forwardMask

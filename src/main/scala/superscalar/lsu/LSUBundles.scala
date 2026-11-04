@@ -129,6 +129,10 @@ class StoreForwardIO(implicit p: Parameters) extends SSBundle {
   private val backendParams = BackendParams()
   
   // LoadUnit -> (StoreQueue/SBuffer)
+  // High during the first S1 cycle of a new lookup, independently of req.valid.
+  // Address tags remain stable after this cycle until the request leaves S1.
+  // SRAM-backed responders use this cycle to register the line CAM result.
+  val lookupStart = Input(Bool())
   val req = Flipped(Decoupled(new Bundle {
     val vaddr = UInt(ssParams.vaddrBitsExtended.W)
     val paddr = UInt(PAddrBits.W)

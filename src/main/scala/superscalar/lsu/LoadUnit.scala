@@ -245,6 +245,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   
   // Store 前递查询
 
+  io.storeForward.lookupStart := RegNext(s0_fire, false.B)
   io.storeForward.req.valid := s1_fire && !s1_uncache &&
     !(s1_pmp_available && s1_pmp_exception)
   io.storeForward.req.bits.vaddr := s1_req.vaddr
@@ -408,8 +409,9 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   s2_merged_data := (s2_dcache_data >> (offset << 3)).asTypeOf(s2_merged_data)  // 默认使用 dcache 数据
 
   
-  // forward_Hit 代表地址是匹配的，但是有地址不一定有data
-  when (s2_forward_hit && s2_forward_data_ready.asUInt.andR) {
+  // Byte masks already encode source hits. Keep the overall hit/coverage
+  // reductions on replay control rather than feeding them back into data.
+  when (s2_forward_valid && s2_forward_data_ready.asUInt.andR) {
     for (i <- 0 until 8) {
       when (s2_forward_mask_u8(i)) {
         s2_merged_data(i) := s2_forward_data(8*(i+1)-1, 8*i)
@@ -417,10 +419,9 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
     }
   }
 
-  val s2_data_raw = Mux(s2_forward_data_ready.asUInt.andR && s2_forward_full_coverage,
-    s2_forward_data,
-    s2_merged_data.asUInt
-  )
+  // Full and partial forwarding use the same byte merge. Bytes outside the
+  // requested load width are discarded by LoadDataGen in S3.
+  val s2_data_raw = s2_merged_data.asUInt
   
 
   dontTouch(s2_need_replay)

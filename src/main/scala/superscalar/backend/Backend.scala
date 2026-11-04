@@ -109,6 +109,7 @@ class Backend(implicit p: Parameters) extends SSModule {
   val flush = rob.io.flush
   val fenceReqReg = RegInit(0.U.asTypeOf(new FenceReq))
   val fenceActive = RegInit(false.B)
+  val fenceDrained = RegInit(false.B)
   val fenceDone = WireInit(false.B)
 
   val robWbReqs = Wire(Vec(ssParams.writebackWidth, Valid(new ExuOutBundle)))
@@ -594,19 +595,28 @@ class Backend(implicit p: Parameters) extends SSModule {
 
   when (!fenceActive && rob.io.fenceReq.valid) {
     fenceActive := true.B
+    fenceDrained := false.B
     fenceReqReg := rob.io.fenceReq.bits
   }
 
-  when (fenceActive) {
-    when (fenceReqReg.isSfence && lsuModule.io.storeDrainEmpty) {
+  // Record drain completion before publishing fenceDone/invalidations.
+  // This separates SBuffer empty from ROB redirect and frontend controls.
+  // The fence remains at the ROB head and holdFetch stays asserted until
+  // the following cycle issues the action and completes this fence.
+  when (fenceActive && !fenceDrained && lsuModule.io.storeDrainEmpty) {
+    fenceDrained := true.B
+  }
+
+  when (fenceActive && fenceDrained) {
+    when (fenceReqReg.isSfence) {
       io.sfence.valid := true.B
       io.sfence.bits := fenceReqReg.sfence
       fenceDone := true.B
     }
-    when (fenceReqReg.isFence && lsuModule.io.storeDrainEmpty) {
+    when (fenceReqReg.isFence) {
       fenceDone := true.B
     }
-    when (fenceReqReg.isFenceI && lsuModule.io.storeDrainEmpty) {
+    when (fenceReqReg.isFenceI) {
       io.toFrontend.fencei := true.B
       io.fencei := true.B
       fenceDone := true.B
@@ -615,6 +625,7 @@ class Backend(implicit p: Parameters) extends SSModule {
 
   when (fenceDone) {
     fenceActive := false.B
+    fenceDrained := false.B
     fenceReqReg := 0.U.asTypeOf(new FenceReq)
   }
   dataPath.io.redirect := backendRedirect
