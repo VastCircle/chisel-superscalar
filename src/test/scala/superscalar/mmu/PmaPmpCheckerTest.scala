@@ -149,6 +149,23 @@ class PmaPmpCheckerTest extends AnyFlatSpec with ChiselScalatestTester {
     }
   }
 
+  it should "detect an NA4 overlap when the access endpoints are both outside the region" in {
+    val pma = Seq(PmaRegion.dram(BigInt("80000000", 16), BigInt("100000", 16)))
+    test(new PmaPmpChecker(pma)) { dut =>
+      init(dut)
+      dut.io.paddr.poke(BigInt("80005ffe", 16).U)
+      dut.io.size.poke(3.U) // [0x80005ffe, 0x80006006) covers the NA4 region.
+      dut.io.access.poke(MmuAccessType.load)
+      dut.io.privMode.poke(PrivMode.S)
+      dut.io.pmpcfg(0).poke(BigInt("11", 16).U) // NA4 at 0x80006000, readable.
+      dut.io.pmpaddr(0).poke(BigInt("20001800", 16).U)
+
+      dut.io.pmpMatch.hitVec(0).expect(true.B)
+      dut.io.pmpMatch.containsVec(0).expect(false.B)
+      dut.io.allow.expect(false.B)
+    }
+  }
+
   it should "not combine permissions from two PMP entries" in {
     val pma = Seq(PmaRegion.dram(BigInt("80000000", 16), BigInt("100000", 16)))
     test(new PmaPmpChecker(pma)) { dut =>

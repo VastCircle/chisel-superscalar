@@ -58,11 +58,21 @@ class PmaPmpChecker(
     (Cat(0.U(1.W), lower), Cat(0.U(1.W), upper))
   }
 
-  private def na4Range(idx: Int): (UInt, UInt) = {
-    val base = Cat(io.pmpaddr(idx)(PAddrBits - 3, 0), 0.U(2.W))
-    val lower = Cat(0.U(1.W), base)
-    val upper = lower + 4.U((PAddrBits + 1).W)
-    (lower, upper)
+  // NA4 is one 4-byte PMP block; compare block indices without forming its upper bound.
+  private val accessStartPmpBlock = accessStart(PAddrBits, 2)
+  private val accessLastPmpBlock = accessLast(PAddrBits, 2)
+
+  private def na4Block(idx: Int): UInt =
+    Cat(0.U(1.W), io.pmpaddr(idx)(PAddrBits - 3, 0))
+
+  private def na4Overlaps(idx: Int): Bool = {
+    val block = na4Block(idx)
+    accessStartPmpBlock <= block && block <= accessLastPmpBlock
+  }
+
+  private def na4ContainsAccess(idx: Int): Bool = {
+    val block = na4Block(idx)
+    accessStartPmpBlock === block && accessLastPmpBlock === block
   }
 
   // NAPOT decode is maintained with the PMP CSR state, following XiangShan's
@@ -76,18 +86,17 @@ class PmaPmpChecker(
 
   private def pmpAccessMatch(idx: Int): (Bool, Bool) = {
     val (torLower, torUpper) = torRange(idx)
-    val (na4Lower, na4Upper) = na4Range(idx)
     val napotStartHit = napotHit(accessStart, idx)
     val napotLastHit = napotHit(accessLast, idx)
     val mode = pmpMode(cfgByte(idx))
     val overlap = MuxLookup(mode, false.B)(Seq(
       1.U -> rangeOverlaps(torLower, torUpper),
-      2.U -> rangeOverlaps(na4Lower, na4Upper),
+      2.U -> na4Overlaps(idx),
       3.U -> (napotStartHit || napotLastHit)
     ))
     val contains = MuxLookup(mode, false.B)(Seq(
       1.U -> rangeContainsAccess(torLower, torUpper),
-      2.U -> rangeContainsAccess(na4Lower, na4Upper),
+      2.U -> na4ContainsAccess(idx),
       3.U -> (napotStartHit && napotLastHit)
     ))
     (overlap, contains)
