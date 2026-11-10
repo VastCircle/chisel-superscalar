@@ -699,13 +699,9 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   // 反转一下，先写入
   when (io.fromBackend.redirect.valid) {
     val cfi_idx = io.fromBackend.redirect.bits.cfi_idx
-    // 生成掩码：将 cfi_idx 之后的位置都置1
-    // 如果 cfi_idx + 1 >= bankWidth，则所有位都是0（没有位置需要置1）
-    val next_idx = cfi_idx + 1.U
-    val mask_low = Mux(next_idx >= ssParams.bankWidth.U, 
-                       Fill(ssParams.bankWidth, 1.U),
-                       ((1.U << next_idx) - 1.U)(ssParams.bankWidth - 1, 0))
-    val mask = (~mask_low)(ssParams.bankWidth - 1, 0)
+    // Only younger slots are discarded. Compare fixed slot indices directly
+    // so the last slot cannot wrap cfi_idx + 1 and mark the whole entry done.
+    val mask = VecInit((0 until ssParams.bankWidth).map(i => i.U > cfi_idx)).asUInt
     // 将掩码转换为 Vec[Bool] 格式
     when (io.fromBackend.redirect.bits.flushItself) {
 
@@ -802,9 +798,17 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
     }
   }
 
-  when(commitqueue(commitPtr.value).reduce(_&_)) {
+  // Redirects leave completion bits behind outside the surviving interval.
+  // Retire only an allocated head, and let redirects settle before testing
+  // that interval. In particular, an empty queue must not consume stale bits
+  // while BPU allocates a new entry at the same physical index.
+  val canRetire = commitPtr =/= bpuPtr && !s0_backend_redirect &&
+    !bpu_stage2_override && commitqueue(commitPtr.value).reduce(_&_)
+  when(canRetire) {
     commitPtr := commitPtr + 1.U
   }
+
+  assert(validEntries <= ssParams.ftqSize.U, "FTQ pointers exceed allocated capacity")
 
   // 当 IFU 接受请求后，ifuPtr 前进
 

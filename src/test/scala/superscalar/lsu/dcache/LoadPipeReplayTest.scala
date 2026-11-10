@@ -31,7 +31,7 @@ class LoadPipeReplayTest extends AnyFlatSpec with ChiselScalatestTester {
     for (way <- 0 until params.nWays) {
       dut.io.metaArray_read.resp(way).poke((if (way == 2) 2 else 0).U)
       dut.io.tagArray_read.resp(way).poke((address >> params.untagBits).U)
-      dut.io.dataArray_read.resp(way).poke((if (way == 2) 0x12345678 else 0xfeed0000 + way).U)
+      dut.io.dataArray_read.resp(way).poke((if (way == 2) 0x12345678L else 0xfeed0000L + way).U)
     }
     dut.clock.step()
   }
@@ -84,6 +84,37 @@ class LoadPipeReplayTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.req.toDcache.s1_allow.poke(true.B)
       dut.clock.step()
       dut.io.req.fromDcache.s2_data_array_conflict.expect(true.B)
+    }
+  }
+
+  it should "replay a stale miss after a refill while S1 is stalled" in {
+    test(new LoadPipe(params)) { dut =>
+      init(dut)
+      for (way <- 0 until params.nWays) {
+        dut.io.metaArray_read.resp(way).poke(0.U)
+      }
+      issue(dut)
+      dut.io.req.toDcache.s1_allow.poke(false.B)
+      dut.io.dataArrayConflict.poke(true.B)
+      dut.clock.step()
+      // The refill completes and its MSHR stops forwarding before S1 resumes.
+      // The held invalid tag/meta response must be retried from S0.
+      dut.io.dataArrayConflict.poke(false.B)
+      dut.clock.step(2)
+      dut.io.req.toDcache.s1_allow.poke(true.B)
+      dut.clock.step()
+      dut.io.req.fromDcache.s2_miss.expect(true.B)
+      dut.io.req.fromDcache.s2_data_array_conflict.expect(true.B)
+      dut.io.mshr_alloc.valid.expect(false.B)
+      dut.io.plru_update.valid.expect(false.B)
+      dut.clock.step()
+      // A fresh lookup may now observe the refilled line normally.
+      dut.io.metaArray_read.resp(2).poke(3.U)
+      issue(dut)
+      dut.clock.step()
+      dut.io.req.fromDcache.s2_data_array_conflict.expect(false.B)
+      dut.io.req.fromDcache.s2_miss.expect(false.B)
+      dut.io.req.fromDcache.s2_data.expect(0x12345678.U)
     }
   }
 

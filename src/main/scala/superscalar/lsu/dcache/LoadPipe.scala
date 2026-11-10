@@ -250,11 +250,13 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   io.req.fromDcache.s2_data := s2_data
   io.req.fromDcache.s2_mshr_id := io.mshr_id
   io.req.fromDcache.s2_replay := s2_fire && !s2_hit && !s2_mshr_hit && !io.mshr_alloc.ready
-  io.req.fromDcache.s2_data_array_conflict := s2_fire && s2_hit && s2_data_array_conflict
+  // A refill during an S1 stall invalidates a miss snapshot too. Replaying
+  // that lookup must not launch a second miss that can overwrite dirty data.
+  io.req.fromDcache.s2_data_array_conflict := s2_fire && s2_data_array_conflict
   
   // Miss 处理：向 MissQueue 分配 MSHR
   // 只有在 cache miss 且 MSHR 也 miss 时才分配新的 MSHR
-  io.mshr_alloc.valid := s2_fire && !s2_hit && !s2_mshr_hit 
+  io.mshr_alloc.valid := s2_fire && !s2_hit && !s2_mshr_hit && !s2_data_array_conflict
   io.mshr_alloc.bits.paddr := s2_paddr
   io.mshr_alloc.bits.vaddr := s2_vaddr
 
