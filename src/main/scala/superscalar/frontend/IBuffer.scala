@@ -105,15 +105,17 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
   // BPU overrides preserve entries older than the corrected FTQ entry. The
   // FIFO is represented by [head_ptr, tail_ptr), so discard the killed suffix
   // by moving its logical tail to the first killed resident entry.
-  val residentKilled = VecInit((0 until ssParams.IbufferSize).map { i =>
-    val readPtr = head_ptr + i.U
-    val killedByBpu =
-      io.flushFromBpu.shouldFlushByStage2(ibuffer(readPtr.value).ftqPtr) ||
-        io.flushFromBpu.shouldFlushByStage3(ibuffer(readPtr.value).ftqPtr)
-    i.U < rawValidEntries && killedByBpu
-  })
-  val hasIndexedFlush = residentKilled.asUInt.orR
-  val firstKilledOffset = PriorityEncoder(residentKilled.asUInt)
+  // Compare each physical slot directly, then rotate only the one-bit kill
+  // map into queue order. Stale slots outside [head_ptr, tail_ptr) are masked.
+  val killedBySlot = VecInit((0 until ssParams.IbufferSize).map { slot =>
+    io.flushFromBpu.shouldFlushByStage2(ibuffer(slot).ftqPtr) ||
+      io.flushFromBpu.shouldFlushByStage3(ibuffer(slot).ftqPtr)
+  }).asUInt
+  val orderedKilled = (Cat(killedBySlot, killedBySlot) >> head_ptr.value)(ssParams.IbufferSize - 1, 0)
+  val residentMask = VecInit((0 until ssParams.IbufferSize).map(i => i.U < rawValidEntries)).asUInt
+  val residentKilled = orderedKilled & residentMask
+  val hasIndexedFlush = residentKilled.orR
+  val firstKilledOffset = PriorityEncoder(residentKilled)
   val effectiveTail = Mux(hasIndexedFlush, head_ptr + firstKilledOffset, tail_ptr)
   val validEntries = distanceBetween(effectiveTail, head_ptr)
 
@@ -144,48 +146,41 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
   // TODO: 目前希望保证数据能一次性全部塞进来
   val can_enq = io.in.valid && !full && !flush &&
     in_valid_count <= available_space
-  val actual_enq_num = Mux(can_enq,
-    Mux(in_valid_count > available_space, available_space, in_valid_count),
-    0.U)
+  val actual_enq_num = Mux(can_enq, in_valid_count, 0.U)
 
-  // 将IFU输出的指令写入IBuffer
-  // 这个就是写入一连串的inst
+  // A packet is accepted in full, so each lane's rank depends only on the
+  // preceding valid bits, not on capacity or a serial conditional increment.
+  val enqCountWidth = log2Ceil(ssParams.fetchWidth + 1)
+  val enqOffsets = Wire(Vec(ssParams.fetchWidth, UInt(enqCountWidth.W)))
+  for (i <- 0 until ssParams.fetchWidth) {
+    enqOffsets(i) := (if (i == 0) 0.U(enqCountWidth.W)
+      else PopCount(inputValidMask.take(i)))
+  }
+  val enqIndices = (0 until ssParams.fetchWidth).map(i => (effectiveTail + enqOffsets(i)).value)
+  val enqData = Wire(Vec(ssParams.fetchWidth, new IBufEntry))
+  for (i <- 0 until ssParams.fetchWidth) {
+    enqData(i).valid := true.B
+    enqData(i).inst := io.in.bits.insts(i)
+    enqData(i).isRVC := io.in.bits.isRVC(i)
+    enqData(i).pc := io.in.bits.pc(i)
+    enqData(i).ftqPtr := io.in.bits.ftqPtr(i)
+    enqData(i).ftqOffset := io.in.bits.ftqOffset(i)
+    enqData(i).exception := io.in.bits.exception(i)
+    enqData(i).exceptionCause := io.in.bits.exceptionCause(i)
+    enqData(i).exceptionVaddr := io.in.bits.exceptionVaddr(i)
+    enqData(i).mmio := io.in.bits.mmio(i)
+    enqData(i).predTaken := io.in.bits.predTaken(i)
+    enqData(i).predTarget := io.in.bits.predTarget(i)
+  }
 
-  // 理论上var 也是可以用的
-  when(can_enq) {
-    // The prefix count must represent every slot in a fetch packet.  The
-    // former untyped 0.U seed inferred a one-bit accumulator, so a packet of
-    // four consecutive compressed instructions produced 0, 1, 0, 1 and let
-    // later slots overwrite the first two FIFO entries.
-    val enqCountWidth = log2Ceil(ssParams.fetchWidth + 1)
-    val enq_counts = (0 until ssParams.fetchWidth).scanLeft(0.U(enqCountWidth.W))((cnt, i) =>
-      Mux(
-        inputValidMask(i) && cnt < actual_enq_num,
-        cnt + 1.U(enqCountWidth.W),
-        cnt
-      )
-    )
-
-    for (i <- 0 until ssParams.fetchWidth) {
-      val should_write = inputValidMask(i) && (enq_counts(i) < actual_enq_num)
-
-      when(should_write) {
-        val write_idx = effectiveTail + enq_counts(i)
-
-        ibuffer(write_idx.value).valid := true.B 
-        ibuffer(write_idx.value).inst := io.in.bits.insts(i)
-        ibuffer(write_idx.value).isRVC := io.in.bits.isRVC(i)
-        ibuffer(write_idx.value).pc := io.in.bits.pc(i)
-        ibuffer(write_idx.value).ftqPtr := io.in.bits.ftqPtr(i)
-        ibuffer(write_idx.value).ftqOffset := io.in.bits.ftqOffset(i)
-        ibuffer(write_idx.value).exception := io.in.bits.exception(i)
-        ibuffer(write_idx.value).exceptionCause := io.in.bits.exceptionCause(i)
-        ibuffer(write_idx.value).exceptionVaddr := io.in.bits.exceptionVaddr(i)
-        ibuffer(write_idx.value).mmio := io.in.bits.mmio(i)
-
-        ibuffer(write_idx.value).predTaken := io.in.bits.predTaken(i)
-        ibuffer(write_idx.value).predTarget := io.in.bits.predTarget(i)
-      }
+  // Accepted lanes have distinct compacted addresses. Make the one-hot
+  // choice explicit at each fixed physical slot instead of dynamic writes.
+  for (slot <- 0 until ssParams.IbufferSize) {
+    val writeOH = VecInit((0 until ssParams.fetchWidth).map { i =>
+      inputValidMask(i) && enqIndices(i) === slot.U
+    })
+    when(can_enq && writeOH.asUInt.orR) {
+      ibuffer(slot) := Mux1H(writeOH, enqData)
     }
   }
 
