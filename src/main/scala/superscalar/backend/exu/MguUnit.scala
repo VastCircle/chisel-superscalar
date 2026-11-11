@@ -241,14 +241,8 @@ class MguUnit(implicit p: Parameters) extends SSModule
   wbArbiter.io.in(2).bits := zeroWb
   wbArbiter.io.out.ready := true.B
 
-  // Publish RF/ROB completion, wakeup and bypass from the same registered
-  // result. The arbiter can still accept one completion every cycle.
-  val wbValid = RegNext(wbArbiter.io.out.fire, false.B)
-  val wbResult = RegEnable(wbArbiter.io.out.bits, wbArbiter.io.out.fire)
-  val wbFlush = wbResult.robPtr.needFlush(io.redirect)
-
-  // Candidates were checked for flush before capture. A new redirect may
-  // also kill the result while it resides in this final writeback stage.
-  io.writeBack.valid := wbValid && !wbFlush
-  io.writeBack.bits := wbResult
+  // Candidates are already filtered by the current redirect. DataPath and
+  // Backend register the selected result at the final RF/completion boundary.
+  io.writeBack.valid := wbArbiter.io.out.valid
+  io.writeBack.bits := wbArbiter.io.out.bits
 }

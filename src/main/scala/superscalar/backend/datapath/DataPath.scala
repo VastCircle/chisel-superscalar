@@ -159,6 +159,19 @@ class DataPath(implicit p: Parameters) extends SSModule {
     })
   })
 
+  // Qualify the final RF port before registering it. A result accepted here
+  // drains into the speculative physical RF next cycle, even if a new redirect
+  // arrives then. Backend delays completion/wakeup to this write stage and
+  // cancels those notifications separately; recovered allocation cannot reuse
+  // the destination before this one-cycle pending write has drained.
+  val rfWriteBack = Wire(Vec(totalWritePorts, Valid(new WriteBackReqBundle)))
+  for (i <- 0 until totalWritePorts) {
+    val wb = io.writeBack(i)
+    val accepted = wb.valid && !wb.bits.rob_ptr.needFlush(io.redirect)
+    rfWriteBack(i).valid := RegNext(accepted, false.B)
+    rfWriteBack(i).bits := RegEnable(wb.bits, accepted)
+  }
+
   // ========== Bypass 网络核心逻辑 ==========
   
   /**
@@ -210,10 +223,11 @@ class DataPath(implicit p: Parameters) extends SSModule {
   
   // WriteBack Bypass（优先级高）
   for (i <- 0 until totalWritePorts) {
-    val flush = io.redirect.valid && io.redirect.bits.robPtr < io.writeBack(i).bits.rob_ptr
-    bypassSources(i).valid := io.writeBack(i).valid && !flush
-    bypassSources(i).bits.pdest := io.writeBack(i).bits.pdest
-    bypassSources(i).bits.data := io.writeBack(i).bits.data
+    val wb = rfWriteBack(i)
+    val flush = wb.bits.rob_ptr.needFlush(io.redirect)
+    bypassSources(i).valid := wb.valid && !flush
+    bypassSources(i).bits.pdest := wb.bits.pdest
+    bypassSources(i).bits.data := wb.bits.data
   }
   
   // ========== 实例化 RegFile 子模块 ==========
@@ -344,10 +358,9 @@ class DataPath(implicit p: Parameters) extends SSModule {
 
   
   for (i <- 0 until totalWritePorts) {
-    val flush = io.writeBack(i).bits.rob_ptr.needFlush(io.redirect)
-    regFile.io.writePorts(i).valid := io.writeBack(i).valid && !flush
-    regFile.io.writePorts(i).addr := io.writeBack(i).bits.pdest
-    regFile.io.writePorts(i).data := io.writeBack(i).bits.data
+    regFile.io.writePorts(i).valid := rfWriteBack(i).valid
+    regFile.io.writePorts(i).addr := rfWriteBack(i).bits.pdest
+    regFile.io.writePorts(i).data := rfWriteBack(i).bits.data
   }
   
   

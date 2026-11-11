@@ -113,6 +113,7 @@ class Backend(implicit p: Parameters) extends SSModule {
   val fenceDone = WireInit(false.B)
 
   val robWbReqs = Wire(Vec(ssParams.writebackWidth, Valid(new ExuOutBundle)))
+  val completedWbReqs = Wire(Vec(ssParams.writebackWidth, Valid(new ExuOutBundle)))
 
   // 检测是否有分支预测错误
   val redirects = WireInit(VecInit(Seq.fill(backendParams.numBruExu + backendParams.numStorePipe)(0.U.asTypeOf(Valid(new RedirectBundle())))))
@@ -201,8 +202,14 @@ class Backend(implicit p: Parameters) extends SSModule {
   val writeback_busytable = Wire(Vec(backendParams.numExu,Valid(new BusyTableWbReq)))
 
   writeback_busytable.zipWithIndex.map{ case (wb, i) =>
-    wb.valid := writeBackReqs(i).valid  
-    wb.bits.pdest := writeBackReqs(i).bits.pdest
+    // Match DataPath's final RF write-port stage. A new redirect may cancel
+    // notification of a pending speculative write without gating the RF port.
+    val source = writeBackReqs(i)
+    val accepted = source.valid && !source.bits.rob_ptr.needFlush(backendRedirect)
+    val pendingValid = RegNext(accepted, false.B)
+    val pendingBits = RegEnable(source.bits, accepted)
+    wb.valid := pendingValid && !pendingBits.rob_ptr.needFlush(backendRedirect)
+    wb.bits.pdest := pendingBits.pdest
   }
 
   rename.io.commit <> DontCare 
@@ -561,7 +568,19 @@ class Backend(implicit p: Parameters) extends SSModule {
   }
 
   
-  rob.io.wb_res <> robWbReqs
+  // RF writes now take one extra cycle. Publish completion and IQ wakeup in
+  // that same stage, so commit and dependent reads cannot outrun the RF write.
+  // Check both capture-time and resident-time redirects on the control path.
+  for (i <- 0 until ssParams.writebackWidth) {
+    val source = robWbReqs(i)
+    val accepted = source.valid && !source.bits.robPtr.needFlush(backendRedirect)
+    val pendingValid = RegNext(accepted, false.B)
+    val pendingBits = RegEnable(source.bits, accepted)
+    completedWbReqs(i).valid := pendingValid && !pendingBits.robPtr.needFlush(backendRedirect)
+    completedWbReqs(i).bits := pendingBits
+  }
+
+  rob.io.wb_res <> completedWbReqs
 
   dontTouch(rob.io.wb_res)
 
@@ -653,8 +672,8 @@ for (i <- 0 until ssParams.commitWidth) {
   // 连接写回信号到发射队列（用于唤醒等待的指令）
   val issueQueueWbReqs = Wire(Vec(ssParams.writebackWidth, Valid(new ExuOutBundle)))
 
-  issueQueueWbReqs := robWbReqs
-  issueQueueWbReqs.zip(robWbReqs).map{case (a,b) => a.valid := b.valid && b.bits.rfWen && b.bits.uop.ldst =/= 0.U}
+  issueQueueWbReqs := completedWbReqs
+  issueQueueWbReqs.zip(completedWbReqs).map{case (a,b) => a.valid := b.valid && b.bits.rfWen && b.bits.uop.ldst =/= 0.U}
   
   for (i <- 0 until ssParams.issueParams.length) {
     issueQueues(i).io.FromWriteBack <> issueQueueWbReqs

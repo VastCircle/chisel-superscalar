@@ -163,16 +163,14 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
 
   it should "sign-extend remuw divide-by-zero results from the low 32 bits" in {
     test(new MguUnit) { dut =>
-      issueDiv(
-        dut,
-        BigInt("ffffffff80000000", 16),
-        BigInt("0000000000000000", 16),
-        FN_REMU,
-        DW_32
-      )
-
-      waitForWriteBack(dut)
-      dut.io.writeBack.bits.data.expect(BigInt("ffffffff80000000", 16).U)
+      initDut(dut)
+      request(dut, 1, BigInt("ffffffff80000000", 16), 0, FN_REMU)
+      dut.io.req.bits.uop.fcn_dw.poke(DW_32)
+      dut.io.req.ready.expect(true.B)
+      expectResult(dut, 1, BigInt("ffffffff80000000", 16))
+      dut.clock.step()
+      dut.io.req.valid.poke(false.B)
+      dut.io.writeBack.valid.expect(false.B)
     }
   }
 
@@ -191,84 +189,98 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
     }
   }
 
-  it should "register divide-by-zero results and sustain one completion per cycle" in {
+  it should "publish divide-by-zero results without a local stage and sustain one completion per cycle" in {
     test(new MguUnit) { dut =>
       initDut(dut)
       for (idx <- 1 to 8) {
         request(dut, idx, 100 + idx, 0, FN_REMU)
         dut.io.req.ready.expect(true.B)
-        if (idx == 1) dut.io.writeBack.valid.expect(false.B)
-        else expectResult(dut, idx - 1, 100 + idx - 1)
+        expectResult(dut, idx, 100 + idx)
         dut.clock.step()
       }
       dut.io.req.valid.poke(false.B)
-      expectResult(dut, 8, 108)
-      dut.clock.step()
       dut.io.writeBack.valid.expect(false.B)
     }
   }
 
-  it should "discard capture-time and resident redirect victims without replaying their writeback" in {
+  it should "discard redirected zero-divide and in-flight multiply/divide results without replaying writeback" in {
     test(new MguUnit) { dut =>
       initDut(dut)
       request(dut, 10, 110, 0, FN_REMU)
       redirect(dut, 5)
+      dut.io.writeBack.valid.expect(false.B)
       dut.clock.step()
       dut.io.req.valid.poke(false.B)
       dut.io.redirect.valid.poke(false.B)
       dut.io.writeBack.valid.expect(false.B)
 
-      request(dut, 10, 110, 0, FN_REMU)
+      request(dut, 10, 110, 7, FN_DIVU)
+      dut.io.req.ready.expect(true.B)
       dut.clock.step()
       dut.io.req.valid.poke(false.B)
-      expectResult(dut, 10, 110)
+      dut.clock.step(3)
       redirect(dut, 5)
       dut.io.writeBack.valid.expect(false.B)
       dut.clock.step()
       dut.io.redirect.valid.poke(false.B)
-      dut.io.writeBack.valid.expect(false.B)
+      for (_ <- 0 until 40) {
+        dut.io.writeBack.valid.expect(false.B)
+        dut.clock.step()
+      }
+
+      request(dut, 10, 110, 3, FN_MUL, multiply = true)
+      dut.io.req.ready.expect(true.B)
+      dut.clock.step()
+      dut.io.req.valid.poke(false.B)
+      redirect(dut, 5)
+      dut.clock.step()
+      dut.io.redirect.valid.poke(false.B)
+      for (_ <- 0 until 5) {
+        dut.io.writeBack.valid.expect(false.B)
+        dut.clock.step()
+      }
 
       // An older operation can still complete during a younger redirect.
       request(dut, 4, 104, 0, FN_REMU)
       redirect(dut, 5)
+      expectResult(dut, 4, 104)
       dut.clock.step()
       dut.io.req.valid.poke(false.B)
-      expectResult(dut, 4, 104)
       dut.io.redirect.valid.poke(false.B)
       dut.clock.step()
       dut.io.writeBack.valid.expect(false.B)
     }
   }
 
-  it should "honor flush-itself and ROB wrap at the registered writeback stage" in {
+  it should "honor flush-itself and ROB wrap before writeback arbitration" in {
     test(new MguUnit) { dut =>
       initDut(dut)
       request(dut, 5, 105, 0, FN_REMU)
-      dut.clock.step()
-      dut.io.req.valid.poke(false.B)
       redirect(dut, 5)
       expectResult(dut, 5, 105)
       dut.io.redirect.bits.flushItself.poke(true.B)
       dut.io.writeBack.valid.expect(false.B)
       dut.clock.step()
+      dut.io.req.valid.poke(false.B)
       dut.io.redirect.valid.poke(false.B)
       dut.io.writeBack.valid.expect(false.B)
 
       request(dut, 1, 101, 0, FN_REMU, flag = true)
-      dut.clock.step()
-      dut.io.req.valid.poke(false.B)
       redirect(dut, p(SSCoreParamsKey).robSize - 2)
       dut.io.writeBack.valid.expect(false.B)
       dut.clock.step()
+      dut.io.req.valid.poke(false.B)
       dut.io.redirect.valid.poke(false.B)
       dut.io.writeBack.valid.expect(false.B)
 
       val olderIdx = p(SSCoreParamsKey).robSize - 3
       request(dut, olderIdx, 129, 0, FN_REMU)
-      dut.clock.step()
-      dut.io.req.valid.poke(false.B)
       redirect(dut, 1, flag = true)
       expectResult(dut, olderIdx, 129)
+      dut.clock.step()
+      dut.io.req.valid.poke(false.B)
+      dut.io.redirect.valid.poke(false.B)
+      dut.io.writeBack.valid.expect(false.B)
     }
   }
 
@@ -307,7 +319,7 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
       }
 
       // The zero-divide request must wait behind multiply and completed
-      // divide, then publish exactly once from the new register.
+      // divide, then publish exactly once through the arbiter.
       request(dut, 8, 108, 0, FN_REMU)
       while (!dut.io.req.ready.peek().litToBoolean && cycle < 100) {
         zeroBlocked = true
