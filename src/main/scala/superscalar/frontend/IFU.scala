@@ -120,12 +120,15 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
     io.fromFtq.flushFromBpu.shouldFlushByStage2(f1_req.ftqPtr) ||
       io.fromFtq.flushFromBpu.shouldFlushByStage3(f1_req.ftqPtr)
   )
-  f1_flush := redirectFlush || f1_flush_from_bpu
+  when (!redirectFlush) {
+    assert(!f1_flush_from_bpu, "BPU correction reached an accepted IFU F1 request")
+  }
+  // S2 completion is independent of FTQ allocation backpressure. A newly
+  // allocated block can reach F0 in its S2 cycle, but not F1. Enforce that
+  // contract above instead of propagating BPU corrections through the pipe.
+  f1_flush := redirectFlush
 
-  // A flushed F1 request and all younger F0 requests belong to the killed
-  // path. Keep the F0 acceptance condition explicit so pipe control can
-  // distinguish a real replacement from a request that must be discarded.
-  f0_flush := redirectFlush || f0_flush_from_bpu || f1_flush
+  f0_flush := redirectFlush || f0_flush_from_bpu
   f1_fire := f1_valid && !f1_flush && io.toIcache.ready
   f1_ready := !f1_valid || f1_fire || f1_flush
 
@@ -149,10 +152,8 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   io.toIcache.bits := f1_req
   assert(io.toIcache.fire === f1_fire)
 
-  // F1 follows XiangShan's IFU priority: kill the resident first, then accept
-  // a non-flushed F0 request, then clear an un-replaced request on fire.
-  // `f0_flush` includes `f1_flush`, so a killed F1 cannot be replaced by its
-  // younger F0 request in this cycle.
+  // Backend redirects cancel both stages. BPU overrides cancel only F0;
+  // the FTQ rewrites and reissues the corrected entry on the next cycle.
   f1_valid := generatePipeControl(f0_fire, f1_fire, f1_flush, f0_flush)
   when (f0_accept) {
     f1_req := f0_req
@@ -178,6 +179,10 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
 
   val f2_current_flushed = flushedByBpu(f2_resp.ftqPtr)
   val pendingHalfFlushed = pendingHalfValid && flushedByBpu(pendingFtqPtr)
+  when (!redirectFlush) {
+    assert(!(f2_valid && f2_current_flushed), "BPU correction reached IFU F2")
+    assert(!pendingHalfFlushed, "BPU correction reached a saved RVC half")
+  }
   val icacheRespData = f2_resp.data
   val f2_base_exception = f2_resp.ae || f2_resp.pf
   val f2_parcels = Wire(Vec(ssParams.fetchWidth, UInt(16.W)))
@@ -204,7 +209,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
     }
   })
   val f2_save_trailing_half = f2_valid && !f2_base_exception &&
-    !f2_current_flushed && f2_predecode.io.out.trailingRVI
+    f2_predecode.io.out.trailingRVI
   val f2_inst_mask = VecInit((0 until ssParams.fetchWidth).map { i =>
     val decoded = Mux(f2_base_exception, f2_base_exception_mask(i), f2_predecode.io.out.instMask(i))
     if (i == ssParams.fetchWidth - 1) decoded && !f2_save_trailing_half else decoded
@@ -240,18 +245,11 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
     if (i == 0) Mux(pendingHalfValid, pendingPredTarget, f2_resp.predTarget)
     else f2_resp.predTarget
   })
-  val f2_slot_flushed = VecInit((0 until ssParams.fetchWidth).map(i =>
-    flushedByBpu(f2_ftq_ptrs(i))
-  ))
-  val f2_surviving_mask = VecInit((0 until ssParams.fetchWidth).map(i =>
-    f2_inst_mask(i) && !f2_slot_flushed(i)
-  ))
-  val f2_has_surviving_slot = f2_surviving_mask.asUInt.orR
   // Saving a final low parcel is a state transition, not an empty packet to
   // discard. Let it fire once so the pending record is committed; F3 sees the
   // masked-off bubble and drops it without reaching IBuffer.
   f2_flush := redirectFlush ||
-    (f2_valid && !f2_has_surviving_slot && !f2_save_trailing_half)
+    (f2_valid && !f2_inst_mask.asUInt.orR && !f2_save_trailing_half)
 
   val f3_ftq_ptrs = Reg(Vec(ssParams.fetchWidth, new FtqPtr))
   val f3_ftq_offsets = Reg(Vec(ssParams.fetchWidth, UInt(log2Ceil(ssParams.fetchWidth).W)))
@@ -268,11 +266,11 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   val f3_slot_flushed = VecInit((0 until ssParams.fetchWidth).map(i =>
     flushedByBpu(f3_ftq_ptrs(i))
   ))
-  val f3_final_valid_mask = VecInit((0 until ssParams.fetchWidth).map(i =>
-    f3_inst_mask(i) && !f3_slot_flushed(i)
-  ))
-  val f3_has_surviving_slot = f3_final_valid_mask.asUInt.orR
-  f3_flush := redirectFlush || (f3_valid && !f3_has_surviving_slot)
+  when (f3_valid && !redirectFlush) {
+    assert(!(f3_inst_mask.asUInt & f3_slot_flushed.asUInt).orR,
+      "BPU correction reached IFU F3")
+  }
+  f3_flush := redirectFlush || (f3_valid && !f3_inst_mask.asUInt.orR)
   f3_ready := !f3_valid || f3_fire || f3_flush
   f3_fire := f3_valid && io.toIBuffer.ready && !f3_flush
 
@@ -280,12 +278,11 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   f2_ready := !f2_valid || f2_fire || f2_flush
 
   val respCurrent = io.fromIcache.bits.epoch === currentEpoch
-  val incomingRespFlushed = flushedByBpu(io.fromIcache.bits.ftqPtr)
-  // The first parcel of a flushed successor still completes an older saved
-  // half. Keep that response when the saved instruction itself survives.
-  val incomingCompletesSurvivingHalf = pendingHalfValid && !pendingHalfFlushed
-  val dropIncomingResp = !respCurrent || redirectFlush ||
-    (incomingRespFlushed && !incomingCompletesSurvivingHalf)
+  when (io.fromIcache.valid && respCurrent && !redirectFlush) {
+    assert(!flushedByBpu(io.fromIcache.bits.ftqPtr),
+      "BPU correction reached an outstanding ICache response")
+  }
+  val dropIncomingResp = !respCurrent || redirectFlush
   io.fromIcache.ready := dropIncomingResp || f2_ready
   val takeResp = io.fromIcache.fire && !dropIncomingResp
 
@@ -296,7 +293,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
     f2_resp := io.fromIcache.bits
   }
 
-  when (redirectFlush || pendingHalfFlushed) {
+  when (redirectFlush) {
     pendingHalfValid := false.B
   }.elsewhen (f2_fire) {
     pendingHalfValid := f2_save_trailing_half
@@ -366,7 +363,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   io.toIBuffer.bits.insts := f3_expanded_inst
   io.toIBuffer.bits.isRVC := f3_isRVC
   io.toIBuffer.bits.ftqOffset := f3_ftq_offsets
-  io.toIBuffer.bits.validMask := f3_final_valid_mask.asUInt
+  io.toIBuffer.bits.validMask := f3_inst_mask.asUInt
   io.toIBuffer.bits.predTaken := f3_pred_taken
   io.toIBuffer.bits.predTarget := f3_pred_target
   io.toIBuffer.bits.exception := f3_exception
@@ -374,8 +371,8 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   io.toIBuffer.bits.exceptionVaddr := f3_exceptionVaddr
   io.toIBuffer.bits.mmio := f3_instMMIO
   io.toIBuffer.bits.crossPageIPFFix := false.B
-  // BPU S2/S3 corrections are FTQ-indexed and are handled by IBuffer's
-  // indexed truncation. Only backend/fence flushes clear the whole buffer.
+  // BPU corrections are resolved at F0. Only backend/fence redirects flush
+  // instructions that have already reached the buffer.
   io.toIBuffer.bits.flush := redirectFlush
 
   f3_valid := generatePipeControl(f2_fire, f3_fire, f3_flush)
@@ -387,7 +384,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
    */
   val wb_enable = RegNext(f2_fire && !f2_flush, init = false.B) && !f3_flush
   val wb_valid = RegNext(wb_enable, init = false.B)
-  val wb_inst_mask = RegEnable(f3_final_valid_mask.asUInt, wb_enable)
+  val wb_inst_mask = RegEnable(f3_inst_mask.asUInt, wb_enable)
   val wb_pcs = RegEnable(f3_pcs, wb_enable)
   val wb_brInfo = RegEnable(f3_brsigs, wb_enable)
   val wb_ftq_ptrs = RegEnable(f3_ftq_ptrs, 0.U.asTypeOf(f3_ftq_ptrs), wb_enable)

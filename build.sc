@@ -198,6 +198,15 @@ object superscalar extends ScalaModule {
     }
   }
 
+  object frontendTest extends ScalaTests with TestModule.ScalaTest {
+    def ivyDeps = Agg(ivy"edu.berkeley.cs::chiseltest:6.0.0")
+    def sources = T.sources {
+      val frontendTests = superscalar.millSourcePath / "test" / "scala" / "superscalar" / "frontend"
+      Seq("IBufferTest.scala", "IFUTest.scala", "FTQRetirementTest.scala", "FrontendBpuTimingTest.scala")
+        .map(name => PathRef(frontendTests / name))
+    }
+  }
+
   // Keep current LSU regression tests independent of legacy backend tests
   // which still refer to removed interfaces.
   object lsuTest extends ScalaTests with TestModule.ScalaTest {

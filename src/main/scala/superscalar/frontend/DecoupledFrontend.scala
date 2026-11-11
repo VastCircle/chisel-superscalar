@@ -91,7 +91,6 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
   ifu.io.holdFetch := io.fromBackend.holdFetch
   ifu.io.fencei := io.fromBackend.fencei
   ifuBuffer.io.flush := io.fromBackend.redirect.valid || io.fromBackend.fencei
-  ifuBuffer.io.flushFromBpu := ftq.io.toIfu.flushFromBpu
   io.toBackend.frontendIdle := ifu.io.idle && ifuBuffer.io.empty && icache.io.idle
 
   // IFU 到 IFU Buffer
@@ -99,6 +98,16 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
   
   // ========== 连接 IFU Buffer ==========
   io.toBackend.ibuf <> ifuBuffer.io.out.ibuf
+
+  // BPU corrections must be resolved at IFU F0, before instructions can
+  // enter this FIFO. Keep the contract checked even while Decode is stalled.
+  for (port <- ifuBuffer.io.out.ibuf) {
+    when (port.valid) {
+      assert(!ftq.io.toIfu.flushFromBpu.shouldFlushByStage2(port.bits.ftqPtr) &&
+        !ftq.io.toIfu.flushFromBpu.shouldFlushByStage3(port.bits.ftqPtr),
+        "BPU correction reached an instruction already in IBuffer")
+    }
+  }
   
   // ========== 调试输出 ==========
   

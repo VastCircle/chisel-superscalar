@@ -2,6 +2,7 @@ package superscalar.frontend
 
 import chisel3._
 import chiseltest._
+import firrtl2.options.TargetDirAnnotation
 import org.chipsalliance.cde.config.Parameters
 import org.scalatest.flatspec.AnyFlatSpec
 import superscalar.common._
@@ -13,12 +14,6 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
 
   private def init(dut: IBuffer): Unit = {
     dut.io.flush.poke(false.B)
-    dut.io.flushFromBpu.s2.valid.poke(false.B)
-    dut.io.flushFromBpu.s2.bits.flag.poke(false.B)
-    dut.io.flushFromBpu.s2.bits.value.poke(0.U)
-    dut.io.flushFromBpu.s3.valid.poke(false.B)
-    dut.io.flushFromBpu.s3.bits.flag.poke(false.B)
-    dut.io.flushFromBpu.s3.bits.value.poke(0.U)
 
     dut.io.in.valid.poke(false.B)
     dut.io.in.bits.validMask.poke(0.U)
@@ -55,7 +50,9 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   it should "preserve each slot's FTQ owner across a mixed edge packet" in {
-    test(new IBuffer) { dut =>
+    test(new IBuffer).withAnnotations(Seq(
+      TargetDirAnnotation("build/ibuffer-early-bpu-20261111/unit/ibuffer-owner")
+    )) { dut =>
       init(dut)
       dut.io.in.valid.poke(true.B)
       dut.io.in.bits.validMask.poke("b0011".U)
@@ -91,7 +88,9 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   it should "preserve every slot in a consecutive compressed packet" in {
-    test(new IBuffer) { dut =>
+    test(new IBuffer).withAnnotations(Seq(
+      TargetDirAnnotation("build/ibuffer-early-bpu-20261111/unit/ibuffer-rvc")
+    )) { dut =>
       init(dut)
       pokePacket(dut, ftqPtr = 2, pc = 0x80000000L, stride = 2)
       dut.io.in.ready.expect(true.B)
@@ -124,167 +123,83 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
     }
   }
 
-  "IBuffer" should "truncate only the S2-killed FTQ suffix" in {
-    test(new IBuffer) { dut =>
-      init(dut)
-      pokePacket(dut, ftqPtr = 3, pc = 0x1000)
-      dut.io.in.ready.expect(true.B)
-      dut.clock.step()
-
-      pokePacket(dut, ftqPtr = 4, pc = 0x2000)
-      dut.io.in.ready.expect(true.B)
-      dut.clock.step()
-
-      // The older ptr-3 packet remains visible. The resident ptr-4 suffix
-      // and an incoming ptr-4 replay are both killed in this cycle.
-      pokePacket(dut, ftqPtr = 4, pc = 0x2000)
-      dut.io.flushFromBpu.s2.valid.poke(true.B)
-      dut.io.flushFromBpu.s2.bits.value.poke(4.U)
-      dut.io.out.ibuf.foreach(_.ready.poke(true.B))
-      dut.io.in.ready.expect(true.B)
-      dut.io.out.ibuf(0).valid.expect(true.B)
-      dut.io.out.ibuf(0).bits.ftqPtr.value.expect(3.U)
-      dut.io.out.ibuf(0).bits.pc.expect(0x1000.U)
-      dut.io.out.ibuf(1).valid.expect(true.B)
-      dut.io.out.ibuf(1).bits.ftqPtr.value.expect(3.U)
-      dut.io.out.ibuf(1).bits.pc.expect(0x1004.U)
-      dut.clock.step()
-
-      dut.io.flushFromBpu.s2.valid.poke(false.B)
-      dut.io.in.valid.poke(false.B)
-      dut.io.count.expect(2.U)
-      dut.io.out.ibuf(0).valid.expect(true.B)
-      dut.io.out.ibuf(0).bits.ftqPtr.value.expect(3.U)
-      dut.io.out.ibuf(0).bits.pc.expect(0x1008.U)
-      dut.io.out.ibuf(1).valid.expect(true.B)
-      dut.io.out.ibuf(1).bits.ftqPtr.value.expect(3.U)
-      dut.io.out.ibuf(1).bits.pc.expect(0x100c.U)
-      dut.clock.step()
-
-      dut.io.empty.expect(true.B)
-      dut.io.out.ibuf.foreach(_.valid.expect(false.B))
-    }
-  }
-
-  it should "kill redirected instructions already held in the output register" in {
-    test(new IBuffer) { dut =>
-      init(dut)
-      pokePacket(dut, ftqPtr = 5, pc = 0x5000)
-      dut.clock.step()
-
-      dut.io.in.valid.poke(false.B)
-      dut.clock.step()
-      dut.io.out.ibuf(0).valid.expect(true.B)
-      dut.io.out.ibuf(0).bits.ftqPtr.value.expect(5.U)
-
-      dut.io.flushFromBpu.s2.valid.poke(true.B)
-      dut.io.flushFromBpu.s2.bits.value.poke(5.U)
-      dut.io.out.ibuf.foreach(_.valid.expect(false.B))
-      dut.clock.step()
-
-      dut.io.flushFromBpu.s2.valid.poke(false.B)
-      dut.io.count.expect(0.U)
-      dut.io.empty.expect(true.B)
-    }
-  }
-
-  it should "truncate the correct killed suffix when the resident queue wraps" in {
-    test(new IBuffer) { dut =>
-      init(dut)
-
-      for (packet <- 0 until 8) {
-        pokePacket(dut, ftqPtr = packet, pc = BigInt(0x1000 + packet * 0x100))
-        dut.io.in.ready.expect(true.B)
-        dut.clock.step()
-      }
-
-      pokeDefaultInput(dut)
-      dut.io.out.ibuf.foreach(_.ready.poke(true.B))
-      // Six two-wide transfers consume 12 of the 32 queued instructions.
-      for (_ <- 0 until 6) dut.clock.step()
-      dut.io.count.expect(20.U)
-
-      dut.io.out.ibuf.foreach(_.ready.poke(false.B))
-      for (packet <- 8 until 11) {
-        pokePacket(dut, ftqPtr = packet, pc = BigInt(0x1000 + packet * 0x100))
-        dut.io.in.ready.expect(true.B)
-        dut.clock.step()
-      }
-      dut.io.count.expect(32.U)
-
-      pokeDefaultInput(dut)
-      dut.io.out.ibuf.foreach(_.ready.poke(false.B))
-      dut.io.flushFromBpu.s2.valid.poke(true.B)
-      dut.io.flushFromBpu.s2.bits.flag.poke(false.B)
-      dut.io.flushFromBpu.s2.bits.value.poke(7.U)
-      dut.clock.step()
-
-      dut.io.flushFromBpu.s2.valid.poke(false.B)
-      dut.io.count.expect(16.U)
-      dut.io.out.ibuf(0).valid.expect(true.B)
-      dut.io.out.ibuf(0).bits.ftqPtr.value.expect(3.U)
-      dut.io.out.ibuf(0).bits.pc.expect(0x1300.U)
-      dut.io.out.ibuf(1).valid.expect(true.B)
-      dut.io.out.ibuf(1).bits.ftqPtr.value.expect(3.U)
-      dut.io.out.ibuf(1).bits.pc.expect(0x1304.U)
-    }
-  }
-
-  private def pokeDefaultInput(dut: IBuffer): Unit = {
-    dut.io.in.valid.poke(false.B)
-    dut.io.in.bits.validMask.poke(0.U)
-  }
-
-  it should "compact surviving input lanes into space reclaimed by an indexed flush" in {
-    test(new IBuffer) { dut =>
+  it should "flush both resident and stalled output instructions before accepting a new packet" in {
+    test(new IBuffer).withAnnotations(Seq(
+      TargetDirAnnotation("build/ibuffer-early-bpu-20261111/unit/ibuffer-flush")
+    )) { dut =>
       init(dut)
       pokePacket(dut, ftqPtr = 3, pc = 0x1000)
       dut.clock.step()
       pokePacket(dut, ftqPtr = 4, pc = 0x2000)
       dut.clock.step()
+      dut.io.out.ibuf(0).valid.expect(true.B)
+      dut.io.count.expect(8.U)
 
-      // Keep the older output stalled and overwrite only the killed suffix.
-      // Lane 1 is a hole; lane 2 is killed, leaving lanes 0 and 3 to compact.
-      pokePacket(dut, ftqPtr = 3, pc = 0x3000)
-      dut.io.in.bits.validMask.poke("b1101".U)
-      dut.io.in.bits.ftqPtr(2).value.poke(4.U)
-      dut.io.flushFromBpu.s2.valid.poke(true.B)
-      dut.io.flushFromBpu.s2.bits.value.poke(4.U)
-      dut.io.in.ready.expect(true.B)
-      dut.clock.step()
-
-      dut.io.flushFromBpu.s2.valid.poke(false.B)
-      pokeDefaultInput(dut)
-      dut.io.count.expect(6.U)
-      dut.io.out.ibuf.foreach(_.ready.poke(true.B))
-      for (pcs <- Seq(Seq(0x1000, 0x1004), Seq(0x1008, 0x100c), Seq(0x3000, 0x300c))) {
-        for (lane <- pcs.indices) {
-          dut.io.out.ibuf(lane).valid.expect(true.B)
-          dut.io.out.ibuf(lane).bits.pc.expect(pcs(lane).U)
-          dut.io.out.ibuf(lane).bits.ftqPtr.value.expect(3.U)
-        }
+      for (packetFlush <- Seq(false, true)) {
+        dut.io.flush.poke((!packetFlush).B)
+        dut.io.in.bits.flush.poke(packetFlush.B)
+        dut.io.in.ready.expect(false.B)
+        dut.io.out.ibuf.foreach(_.valid.expect(false.B))
         dut.clock.step()
+        dut.io.flush.poke(false.B)
+        dut.io.in.bits.flush.poke(false.B)
+        dut.io.in.valid.poke(false.B)
+        dut.io.count.expect(0.U)
+        dut.io.empty.expect(true.B)
+        dut.io.in.ready.expect(true.B)
+        pokePacket(dut, ftqPtr = 5, pc = 0x3000)
+        dut.clock.step(2)
       }
-      dut.io.empty.expect(true.B)
     }
   }
 
-  it should "match a FIFO model through sparse packets, stalls and overlapping BPU flushes" in {
+  it should "reserve a complete packet when generating registered ready" in {
+    val testParams = p.alterPartial {
+      case SSCoreParamsKey => p(SSCoreParamsKey).copy(IbufferSize = 8)
+    }
+    test(new IBuffer()(testParams)).withAnnotations(Seq(
+      TargetDirAnnotation("build/ibuffer-early-bpu-20261111/unit/ibuffer-capacity")
+    )) { dut =>
+      init(dut)
+      pokePacket(dut, ftqPtr = 0, pc = 0x1000)
+      dut.io.in.ready.expect(true.B)
+      dut.clock.step()
+      pokePacket(dut, ftqPtr = 1, pc = 0x2000)
+      dut.io.in.ready.expect(true.B)
+      dut.clock.step()
+
+      // Two free resident slots can fit a short packet, but ready reserves
+      // the worst-case four slots and is independent of the current mask.
+      dut.io.in.bits.validMask.poke(1.U)
+      dut.io.in.ready.expect(false.B)
+      dut.clock.step(2)
+      dut.io.count.expect(8.U)
+      dut.io.in.valid.poke(false.B)
+      dut.io.out.ibuf.foreach(_.ready.poke(true.B))
+      dut.clock.step()
+      dut.io.in.ready.expect(true.B)
+    }
+  }
+
+  it should "match a FIFO model through sparse packets, stalls, flushes and pointer wraps" in {
     val params = p(SSCoreParamsKey).copy(IbufferSize = 8)
     val testParams = p.alterPartial { case SSCoreParamsKey => params }
-    test(new IBuffer()(testParams)) { dut =>
+    test(new IBuffer()(testParams)).withAnnotations(Seq(
+      TargetDirAnnotation("build/ibuffer-early-bpu-20261111/unit/ibuffer-random")
+    )) { dut =>
       init(dut)
       val random = new scala.util.Random(0x1b0f)
       case class Entry(id: Int, owner: Int, lane: Int)
       var resident = Vector.empty[Entry]
       var output = Vector.empty[Entry]
+      var pending = Option.empty[(Vector[Entry], Int)]
+      var allowEnq = true
       var nextOwner = 0
       var nextId = 1
       var blockedPackets = 0
       var sparsePackets = 0
-      var indexedFlushes = 0
-      var simultaneousFlushes = 0
       var wrappedOwners = 0
+      var acceptedEntries = 0
 
       def pokeEntry(lane: Int, entry: Entry): Unit = {
         dut.io.in.bits.ftqPtr(lane).flag.poke(((entry.owner / params.ftqSize) % 2 != 0).B)
@@ -319,74 +234,66 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
       }
 
       for (cycle <- 0 until 700) {
-        val draining = cycle >= 680
-        val allOwners = (output ++ resident).map(_.owner).distinct
-        val s2 = if (!draining && allOwners.nonEmpty && random.nextInt(9) == 0)
-          Some(allOwners(random.nextInt(allOwners.size))) else None
-        val s3 = if (!draining && allOwners.nonEmpty && random.nextInt(11) == 0)
-          Some(allOwners(random.nextInt(allOwners.size))) else None
-        val cut = (s2.toSeq ++ s3.toSeq).reduceOption(_ min _)
+        val draining = cycle >= 660
         val globalFlush = !draining && cycle % 137 == 136
-        val inputValid = !draining && random.nextInt(5) != 0
-        val mask = if (draining) 0 else random.nextInt(1 << params.fetchWidth)
+        if (!draining && pending.isEmpty && random.nextInt(5) != 0) {
+          pending = Some(Vector.tabulate(params.fetchWidth)(i => Entry(nextId + i, nextOwner, i)) ->
+            random.nextInt(1 << params.fetchWidth))
+          nextId += params.fetchWidth
+          nextOwner += 1
+        }
         val ready = draining || random.nextInt(3) == 0
-        val packet = Vector.tabulate(params.fetchWidth)(i => Entry(nextId + i, nextOwner, i))
-        nextId += params.fetchWidth
-
+        val inputValid = pending.nonEmpty
+        val mask = pending.map(_._2).getOrElse(0)
+        val incoming = pending.toVector.flatMap { case (entries, validMask) =>
+          entries.filter(entry => (validMask & (1 << entry.lane)) != 0)
+        }
         dut.io.flush.poke(globalFlush.B)
         dut.io.in.valid.poke(inputValid.B)
         dut.io.in.bits.validMask.poke(mask.U)
         dut.io.out.ibuf.foreach(_.ready.poke(ready.B))
-        for ((flush, owner) <- Seq(dut.io.flushFromBpu.s2 -> s2, dut.io.flushFromBpu.s3 -> s3)) {
-          flush.valid.poke(owner.nonEmpty.B)
-          flush.bits.flag.poke(owner.exists(o => (o / params.ftqSize) % 2 != 0).B)
-          flush.bits.value.poke(owner.map(_ % params.ftqSize).getOrElse(0).U)
+        pending.foreach { case (entries, _) =>
+          entries.zipWithIndex.foreach { case (entry, lane) => pokeEntry(lane, entry) }
         }
-        packet.zipWithIndex.foreach { case (entry, lane) => pokeEntry(lane, entry) }
 
-        // The model stores ordered transactions, with no physical slots or
-        // encoded pointers. BPU correction removes the younger suffix.
-        val surviving = resident.filter(entry => cut.forall(entry.owner < _))
-        val visible = if (globalFlush) Vector.empty else output.filter(entry => cut.forall(entry.owner < _))
-        val incoming = packet.filter(entry => (mask & (1 << entry.lane)) != 0 && cut.forall(entry.owner < _))
-        val canAccept = !globalFlush && surviving.size < params.IbufferSize &&
-          incoming.size <= params.IbufferSize - surviving.size
+        // Model ordered transactions, without physical slots or ring pointers.
+        val visible = if (globalFlush) Vector.empty else output
+        val canAccept = allowEnq && !globalFlush
         val canReplace = visible.isEmpty || ready
-
         withClue(s"cycle $cycle: ") {
           dut.io.in.ready.expect(canAccept.B)
-          dut.io.full.expect((surviving.size == params.IbufferSize).B)
-          dut.io.empty.expect((surviving.isEmpty && visible.isEmpty).B)
-          dut.io.count.expect((surviving.size + visible.size).U)
+          dut.io.full.expect((resident.size == params.IbufferSize).B)
+          dut.io.empty.expect((resident.isEmpty && visible.isEmpty).B)
+          dut.io.count.expect((resident.size + visible.size).U)
           for (lane <- 0 until params.decodeWidth) {
             dut.io.out.ibuf(lane).valid.expect((lane < visible.size).B)
             if (lane < visible.size) expectEntry(lane, visible(lane))
           }
         }
-
         if (inputValid && !canAccept) blockedPackets += 1
         if (inputValid && canAccept && incoming.nonEmpty && incoming.size < params.fetchWidth) sparsePackets += 1
-        if (cut.nonEmpty) indexedFlushes += 1
-        if (s2.nonEmpty && s3.nonEmpty) simultaneousFlushes += 1
-        if (inputValid && canAccept && incoming.nonEmpty && nextOwner >= params.ftqSize) wrappedOwners += 1
+        if (inputValid && canAccept && incoming.exists(_.owner >= params.ftqSize)) wrappedOwners += 1
 
         if (globalFlush) {
           resident = Vector.empty
           output = Vector.empty
+          pending = None
+          allowEnq = true
         } else {
-          output = if (canReplace) surviving.take(params.decodeWidth) else visible
-          resident = (if (canReplace) surviving.drop(params.decodeWidth) else surviving) ++
+          output = if (canReplace) resident.take(params.decodeWidth) else visible
+          resident = (if (canReplace) resident.drop(params.decodeWidth) else resident) ++
             (if (inputValid && canAccept) incoming else Vector.empty)
+          allowEnq = resident.size <= params.IbufferSize - params.fetchWidth
+          if (inputValid && canAccept) {
+            acceptedEntries += incoming.size
+            pending = None
+          }
         }
-        if (cut.nonEmpty) nextOwner = cut.get
-        else if (inputValid && canAccept && incoming.nonEmpty) nextOwner += 1
         dut.clock.step()
       }
-
       dut.io.empty.expect(true.B)
-      assert(blockedPackets > 0 && sparsePackets > 0 && indexedFlushes > 0)
-      assert(simultaneousFlushes > 0 && wrappedOwners > 0)
+      assert(blockedPackets > 0 && sparsePackets > 0 && wrappedOwners > 0)
+      assert(acceptedEntries > 10 * params.IbufferSize)
     }
   }
-
 }

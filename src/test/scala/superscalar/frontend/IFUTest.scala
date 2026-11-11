@@ -2,14 +2,18 @@ package superscalar.frontend
 
 import chisel3._
 import chiseltest._
+import firrtl2.options.TargetDirAnnotation
+import freechips.rocketchip.tile.TileKey
 import org.chipsalliance.cde.config.Parameters
 import org.scalatest.flatspec.AnyFlatSpec
 import superscalar._
 import superscalar.common._
+import superscalar.tile.SuperscalarTileParams
 
 class IFUTest extends AnyFlatSpec with ChiselScalatestTester {
   implicit val p: Parameters = Parameters.empty.alterPartial {
     case SSCoreParamsKey => SSCoreParams()
+    case TileKey => SuperscalarTileParams()
   }
 
   private val fetchMask = ((1 << p(SSCoreParamsKey).fetchWidth) - 1).U
@@ -81,7 +85,9 @@ class IFUTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   "IFU F0" should "hold a killed request out of the ICache request stage" in {
-    test(new IFU) { dut =>
+    test(new IFU).withAnnotations(Seq(
+      TargetDirAnnotation("build/ibuffer-early-bpu-20261111/unit/ifu-f0")
+    )) { dut =>
       init(dut)
       pokeRequest(dut, ptr = 3)
 
@@ -91,12 +97,6 @@ class IFUTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.clock.step()
 
       dut.io.toIcache.ready.poke(true.B)
-      dut.io.fromFtq.req.ready.expect(true.B)
-      dut.io.toIcache.valid.expect(false.B)
-      dut.io.debug.f0_fire.expect(true.B)
-      dut.clock.step()
-      dut.io.fromFtq.req.valid.poke(false.B)
-
       dut.io.fromFtq.flushFromBpu.s2.valid.poke(true.B)
       dut.io.fromFtq.flushFromBpu.s2.bits.flag.poke(false.B)
       dut.io.fromFtq.flushFromBpu.s2.bits.value.poke(3.U)
@@ -105,11 +105,21 @@ class IFUTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.debug.f1_fire.expect(false.B)
       dut.clock.step()
       dut.io.toIcache.valid.expect(false.B)
+
+      dut.io.fromFtq.flushFromBpu.s2.valid.poke(false.B)
+      dut.io.fromFtq.req.bits.predTarget.poke(0x3000.U)
+      dut.io.fromFtq.req.ready.expect(true.B)
+      dut.clock.step()
+      dut.io.fromFtq.req.valid.poke(false.B)
+      dut.io.toIcache.valid.expect(true.B)
+      dut.io.toIcache.bits.predTarget.expect(0x3000.U)
     }
   }
 
   "IFU F1" should "hold its request stable until the ICache accepts it" in {
-    test(new IFU) { dut =>
+    test(new IFU).withAnnotations(Seq(
+      TargetDirAnnotation("build/ibuffer-early-bpu-20261111/unit/ifu-f1")
+    )) { dut =>
       init(dut)
       pokeRequest(dut, ptr = 1)
       dut.io.toIcache.ready.poke(true.B)
@@ -137,7 +147,9 @@ class IFUTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   "IFU F3" should "hold a response stable while the instruction buffer is stalled" in {
-    test(new IFU) { dut =>
+    test(new IFU).withAnnotations(Seq(
+      TargetDirAnnotation("build/ibuffer-early-bpu-20261111/unit/ifu-f3")
+    )) { dut =>
       init(dut)
       pokeResponse(dut, ptr = 1, pc = 0x1000)
       dut.io.fromIcache.ready.expect(true.B)
