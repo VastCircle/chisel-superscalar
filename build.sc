@@ -248,6 +248,13 @@ object superscalar extends ScalaModule {
     }
   }
 
+  object memReadTest extends ScalaTests with TestModule.ScalaTest {
+    def ivyDeps = Agg(ivy"edu.berkeley.cs::chiseltest:6.0.0")
+    def sources = T.sources {
+      Seq(PathRef(superscalar.millSourcePath / "test" / "scala" / "superscalar" / "backend" / "datapath" / "MemRegisterReadStageTest.scala"))
+    }
+  }
+
 }
 
 object superscalarGenerator extends ScalaModule {

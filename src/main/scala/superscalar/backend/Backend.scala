@@ -315,24 +315,27 @@ class Backend(implicit p: Parameters) extends SSModule {
     issueQueuePortIdx: Int,
     oldestRedirect: ValidIO[RedirectBundle]
   ): Unit = {
-    val flush0 = dataPathPort.bits.uop.rob_ptr.needFlush(oldestRedirect)
-    val flush1 = exuReqIO.bits.uop.rob_ptr.needFlush(oldestRedirect)
+    if (ssParams.issueParams(issueQueueIdx).iqType == IQ_MEM) {
+      MemRegisterReadStage.connect(dataPathPort, exuReqIO, oldestRedirect)
+    } else {
+      val flush0 = dataPathPort.bits.uop.rob_ptr.needFlush(oldestRedirect)
+      val flush1 = exuReqIO.bits.uop.rob_ptr.needFlush(oldestRedirect)
 
-    val fire0 = dataPathPort.fire && !flush0
-    val fire1 = dataPathPort.ready && !flush1
+      val fire0 = dataPathPort.fire && !flush0
+      val fire1 = dataPathPort.ready && !flush1
 
-    val valid1 = generatePipeControl(fire0, fire1, flush1)
+      val valid1 = generatePipeControl(fire0, fire1, flush1)
 
+      dontTouch(flush0)
+      dontTouch(flush1)
+      dontTouch(valid1)
+      dontTouch(fire0)
+      dontTouch(fire1)
 
-    dontTouch(flush0)
-    dontTouch(flush1)
-    dontTouch(valid1)
-    dontTouch(fire0)
-    dontTouch(fire1)
-    
-    exuReqIO.valid := valid1
-    exuReqIO.bits := RegEnable(dataPathPort.bits, fire0)
-    dataPathPort.ready := exuReqIO.ready || !valid1
+      exuReqIO.valid := valid1
+      exuReqIO.bits := RegEnable(dataPathPort.bits, fire0)
+      dataPathPort.ready := exuReqIO.ready || !valid1
+    }
     issueQueues(issueQueueIdx).io.FromDataPath(issueQueuePortIdx) := exuFuTypeIO
     // exuFlushIO := flush1
   }
