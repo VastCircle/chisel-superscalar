@@ -17,6 +17,10 @@ class IssueQueueReadyTest extends AnyFlatSpec with ChiselScalatestTester {
     numEntries = 8, iqType = IQ_INT)
   private val memParams = IssueParams(dispatchWidth = 2, issueWidth = 1,
     numEntries = 8, iqType = IQ_MEM)
+  private val fullIntParams = IssueParams(dispatchWidth = 2, issueWidth = 5,
+    numEntries = 16, iqType = IQ_INT)
+  private val splitMemParams = IssueParams(dispatchWidth = 2, issueWidth = 2,
+    numEntries = 8, iqType = IQ_MEM)
 
   private def zero(data: Data): Unit = data match {
     case value: Bool => value.poke(false.B)
@@ -31,6 +35,7 @@ class IssueQueueReadyTest extends AnyFlatSpec with ChiselScalatestTester {
     zero(dut.io.FromWriteBack)
     zero(dut.io.redirect)
     zero(dut.io.FromDataPath)
+    zero(dut.io.FromDataPathFlush)
     for (port <- dut.io.toDataPath.indices) {
       dut.io.toDataPath(port).ready.poke(false.B)
       if (store) {
@@ -169,6 +174,90 @@ class IssueQueueReadyTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.toDataPath(0).bits.iw_issued_partial_agen.expect(true.B)
       dut.io.toDataPath(0).bits.iw_issued_partial_dgen.expect(true.B)
       dut.clock.step()
+      dut.io.empty.expect(true.B)
+    }
+  }
+
+  it should "exclude a multi-FU store even when port capability masks are disjoint" in {
+    test(new IssueQueue(splitMemParams)) { dut =>
+      init(dut, store = true)
+      dut.io.FromDataPath(0)(FC_DGEN).poke(false.B)
+      dut.io.FromDataPath(1)(FC_AGEN).poke(false.B)
+      input(dut, 0, 1, fu = FC_AGEN, store = true)
+      dut.clock.step()
+      zero(dut.io.FromDispatch)
+
+      dut.io.toDataPath(0).valid.expect(true.B)
+      dut.io.toDataPath(0).bits.pc.expect(0x80000004L.U)
+      dut.io.toDataPath(1).valid.expect(false.B)
+      dut.clock.step(3)
+      dut.io.toDataPath(1).valid.expect(false.B)
+    }
+  }
+
+  it should "preserve oldest-first grants across four groups and five integer ports" in {
+    test(new IssueQueue(fullIntParams)) { dut =>
+      init(dut)
+      val capabilities = Seq(Set(FC_ALU), Set(FC_ALU), Set(FC_BRU),
+        Set(FC_CSR), Set(FC_MUL, FC_DIV))
+      zero(dut.io.FromDataPath)
+      for ((fus, port) <- capabilities.zipWithIndex; fu <- fus) {
+        dut.io.FromDataPath(port)(fu).poke(true.B)
+      }
+      val random = new scala.util.Random(0x49513136)
+      val pending = scala.collection.mutable.Map.empty[Int, Int]
+      val fuTypes = Seq(FC_ALU, FC_BRU, FC_CSR, FC_MUL, FC_DIV)
+      var nextId = 1
+      var issued = 0
+      for (cycle <- 0 until 100) {
+        zero(dut.io.FromDispatch)
+        val capacity = dut.io.toDispatch.peek().litValue.toInt
+        // Fill all 16 entries before draining, exercising each local group.
+        val count = if (cycle < 8) math.min(capacity, 2)
+          else if (cycle < 75) math.min(capacity, random.nextInt(3)) else 0
+        val incoming = (0 until count).map { port =>
+          val id = nextId
+          nextId += 1
+          val fu = fuTypes(random.nextInt(fuTypes.size))
+          input(dut, port, id, fu = fu)
+          (id, fu)
+        }
+        dut.io.toDataPath.foreach(_.ready.poke(false.B))
+        val before = selections(dut)
+        val claimed = scala.collection.mutable.Set.empty[Int]
+        val expected = capabilities.map { fus =>
+          val candidate = pending.keys.toSeq.sorted.find { id =>
+            !claimed(id) && fus(pending(id))
+          }
+          candidate.foreach(claimed += _)
+          candidate
+        }
+        for ((candidate, port) <- expected.zipWithIndex) {
+          dut.io.toDataPath(port).valid.expect(candidate.nonEmpty.B)
+          candidate.foreach { id =>
+            dut.io.toDataPath(port).bits.pc.expect((0x80000000L + id * 4L).U)
+          }
+        }
+        // Batch ready changes so interpreted simulation evaluates the large
+        // queue once, while still checking selection before and after them.
+        val readies = capabilities.map { _ =>
+          cycle >= 8 && (cycle >= 75 || random.nextBoolean())
+        }
+        for ((ready, port) <- readies.zipWithIndex) {
+          dut.io.toDataPath(port).ready.poke(ready.B)
+        }
+        assert(selections(dut) == before, "grant depends on downstream ready")
+        for ((candidate, ready) <- expected.zip(readies) if ready) {
+          candidate.foreach { id =>
+            pending.remove(id)
+            issued += 1
+          }
+        }
+        dut.clock.step()
+        pending ++= incoming
+      }
+      assert(pending.isEmpty, s"lost uops: ${pending.keys.mkString(", ")}")
+      assert(issued == nextId - 1)
       dut.io.empty.expect(true.B)
     }
   }

@@ -319,33 +319,62 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
 
 
 
-  // 遍历每一个issue端口，依次挑选最早就绪且功能单元匹配的指令
-  val readyMask = iss_readys.asUInt
-
-  // dontTouch(readyMask)
-
   // 功能单元匹配函数
   def fuMatch(entry: IssueSlot, portMask: Vec[Bool]): Bool =
     (entry.uop.fu_code zip portMask).map { case (a, b) => a && b }.foldLeft(false.B)(_ || _)
 
-  // Reserve candidates independently of downstream ready. A blocked port
-  // retains its candidate for this cycle rather than changing later ports'
-  // selections and their physical-register read addresses.
-  val grantSeqRev = (0 until params.issueWidth).foldLeft((readyMask, List.empty[UInt])) {
-    case ((avail, acc), w) => // avail , 当前未被选走的slot,acc 为为前面端口生成的选择结果列表
-      val fuMatchs = VecInit((0 until depth).map {idx => fuMatch(Entries(idx),io.FromDataPath(w))})
+  // Use four-entry local encoders and a group encoder in parallel, then
+  // gate each local result with its group grant. Keep low-index priority.
+  def balancedPriorityEncoderOH(mask: UInt): UInt = {
+    val width = mask.getWidth
+    require(width > 0, "priority mask must have a positive width")
+    val groupSize = 4
+    val groupCount = (width + groupSize - 1) / groupSize
+    val groupValid = (0 until groupCount).map { group =>
+      val lo = group * groupSize
+      val hi = math.min(lo + groupSize, width) - 1
+      mask(hi, lo).orR
+    }
+    val groupOH = PriorityEncoderOH(VecInit(groupValid).asUInt)
+    val localOH = (0 until groupCount).map { group =>
+      val lo = group * groupSize
+      val hi = math.min(lo + groupSize, width) - 1
+      PriorityEncoderOH(mask(hi, lo))
+    }
+    VecInit((0 until width).map { bit =>
+      val group = bit / groupSize
+      val local = bit % groupSize
+      groupOH(group) && localOH(group)(local)
+    }).asUInt
+  }
 
-      // dontTouch(fuMatchs)
-
-      val portMask = VecInit((0 until depth).map { idx => 
-        iss_readys(idx) && fuMatch(Entries(idx), io.FromDataPath(w)) && Entries(idx).valid
-      }).asUInt  // portMask 标记该端口可以接受的槽位
-      
-      dontTouch(portMask)
-
-      val selOH = PriorityEncoderOH(avail & portMask)
-      (avail & ~selOH, selOH :: acc) // 更新积累值
-  }._2
+  // Reserve candidates independently of downstream ready. Integer uops
+  // name one FU, so disjoint integer ports cannot select the same entry.
+  // Other queues retain full exclusion: stores can name both AGEN and DGEN.
+  val portMasks = VecInit((0 until params.issueWidth).map { w =>
+    VecInit((0 until depth).map { idx =>
+      iss_readys(idx) &&
+        fuMatch(Entries(idx), io.FromDataPath(w)) &&
+        Entries(idx).valid
+    }).asUInt
+  })
+  val grantSeqRev = (0 until params.issueWidth).foldLeft(List.empty[(Int, UInt)]) {
+    case (priorGrants, w) =>
+      val conflictingPriorGrants = priorGrants.map { case (priorPort, priorGrant) =>
+        if (params.iqType == IQ_INT) {
+          val commonFu = (0 until FC_SZ).map { fu =>
+            io.FromDataPath(w)(fu) && io.FromDataPath(priorPort)(fu)
+          }.reduce(_ || _)
+          priorGrant & Fill(depth, commonFu)
+        } else {
+          priorGrant
+        }
+      }
+      val claimed = if (conflictingPriorGrants.isEmpty) 0.U(depth.W)
+        else conflictingPriorGrants.reduce(_ | _)
+      val selOH = balancedPriorityEncoderOH(portMasks(w) & ~claimed)
+      (w, selOH) :: priorGrants
+  }.map(_._2)
 
 
   dontTouch(io.FromDataPath)
