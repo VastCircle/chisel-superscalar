@@ -2,11 +2,31 @@ package superscalar.backend.issue
 
 import chisel3._
 import chiseltest._
+import chiseltest.simulator.VcsBackendAnnotation
+import firrtl2.options.TargetDirAnnotation
 import org.chipsalliance.cde.config.Parameters
 import org.scalatest.flatspec.AnyFlatSpec
 import superscalar.common._
 
-class IssueQueueReadyTest extends AnyFlatSpec with ChiselScalatestTester {
+class IssueQueueTestHarness(params: IssueParams, useStaticQueue: Boolean)(implicit p: Parameters) extends SSModule {
+  val io = IO(new IssueQueueIO(params))
+  if (useStaticQueue) {
+    val queue = Module(new StaticIssueQueue(params))
+    io <> queue.io
+  } else {
+    val queue = Module(new IssueQueue(params))
+    io <> queue.io
+  }
+}
+
+class IssueQueueReadyTest extends IssueQueueReadyBehavior(false)
+class StaticIssueQueueReadyTest extends IssueQueueReadyBehavior(true)
+
+abstract class IssueQueueReadyBehavior(useStaticQueue: Boolean) extends AnyFlatSpec with ChiselScalatestTester {
+  private def annotations(name: String) = Seq(TargetDirAnnotation(
+    s"build/tests/issuequeue-ready/${if (useStaticQueue) "static" else "collapsing"}/$name"
+  )) ++ (if (sys.env.get("SCALA_TEST_SIM").contains("vcs")) Seq(VcsBackendAnnotation) else Seq.empty)
+
   implicit val p: Parameters = Parameters.empty.alterPartial {
     case SSCoreParamsKey => SSCoreParams()
   }
@@ -30,7 +50,7 @@ class IssueQueueReadyTest extends AnyFlatSpec with ChiselScalatestTester {
     case vector: Vec[_] => vector.foreach(zero)
   }
 
-  private def init(dut: IssueQueue, store: Boolean = false): Unit = {
+  private def init(dut: IssueQueueTestHarness, store: Boolean = false): Unit = {
     zero(dut.io.FromDispatch)
     zero(dut.io.FromWriteBack)
     zero(dut.io.redirect)
@@ -50,7 +70,7 @@ class IssueQueueReadyTest extends AnyFlatSpec with ChiselScalatestTester {
     dut.reset.poke(false.B)
   }
 
-  private def input(dut: IssueQueue, port: Int, id: Int, fu: Int = FC_ALU,
+  private def input(dut: IssueQueueTestHarness, port: Int, id: Int, fu: Int = FC_ALU,
                     store: Boolean = false, dataReady: Boolean = true): Unit = {
     val in = dut.io.FromDispatch(port)
     zero(in)
@@ -69,7 +89,7 @@ class IssueQueueReadyTest extends AnyFlatSpec with ChiselScalatestTester {
 
   // The selected operation, including split-store flags, must not change
   // combinationally when only downstream readiness changes.
-  private def selections(dut: IssueQueue): Seq[(Boolean, BigInt, BigInt, BigInt, Boolean, Boolean)] =
+  private def selections(dut: IssueQueueTestHarness): Seq[(Boolean, BigInt, BigInt, BigInt, Boolean, Boolean)] =
     dut.io.toDataPath.map { out =>
       (out.valid.peek().litToBoolean, out.bits.pc.peek().litValue,
         out.bits.prs1.peek().litValue, out.bits.prs2.peek().litValue,
@@ -80,7 +100,7 @@ class IssueQueueReadyTest extends AnyFlatSpec with ChiselScalatestTester {
   behavior of "IssueQueue ready-independent selection"
 
   it should "reserve distinct candidates even when an earlier port is blocked" in {
-    test(new IssueQueue(intParams)) { dut =>
+    test(new IssueQueueTestHarness(intParams, useStaticQueue)).withAnnotations(annotations("blocked-port")) { dut =>
       init(dut)
       input(dut, 0, 1)
       input(dut, 1, 2)
@@ -111,7 +131,7 @@ class IssueQueueReadyTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   it should "reserve the next overlapping candidate while ignoring disjoint FU ports" in {
-    test(new IssueQueue(overlapParams)) { dut =>
+    test(new IssueQueueTestHarness(overlapParams, useStaticQueue)).withAnnotations(annotations("overlap")) { dut =>
       init(dut)
       dut.io.FromDataPath(2)(FC_ALU).poke(false.B)
       dut.io.FromDataPath(2)(FC_BRU).poke(true.B)
@@ -132,7 +152,7 @@ class IssueQueueReadyTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   it should "update partial Store completion only after the selected operation fires" in {
-    test(new IssueQueue(memParams)) { dut =>
+    test(new IssueQueueTestHarness(memParams, useStaticQueue)).withAnnotations(annotations("store-half")) { dut =>
       init(dut, store = true)
       input(dut, 0, 3, fu = FC_AGEN, store = true, dataReady = false)
       dut.clock.step()
@@ -179,7 +199,7 @@ class IssueQueueReadyTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   it should "exclude a multi-FU store even when port capability masks are disjoint" in {
-    test(new IssueQueue(splitMemParams)) { dut =>
+    test(new IssueQueueTestHarness(splitMemParams, useStaticQueue)).withAnnotations(annotations("store-overlap")) { dut =>
       init(dut, store = true)
       dut.io.FromDataPath(0)(FC_DGEN).poke(false.B)
       dut.io.FromDataPath(1)(FC_AGEN).poke(false.B)
@@ -196,7 +216,7 @@ class IssueQueueReadyTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   it should "preserve oldest-first grants across four groups and five integer ports" in {
-    test(new IssueQueue(fullIntParams)) { dut =>
+    test(new IssueQueueTestHarness(fullIntParams, useStaticQueue)).withAnnotations(annotations("full-ports")) { dut =>
       init(dut)
       val capabilities = Seq(Set(FC_ALU), Set(FC_ALU), Set(FC_BRU),
         Set(FC_CSR), Set(FC_MUL, FC_DIV))
@@ -263,7 +283,7 @@ class IssueQueueReadyTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   it should "flush younger blocked candidates while preserving older entries during compaction" in {
-    test(new IssueQueue(intParams)) { dut =>
+    test(new IssueQueueTestHarness(intParams, useStaticQueue)).withAnnotations(annotations("redirect")) { dut =>
       init(dut)
       input(dut, 0, 4)
       input(dut, 1, 10)
@@ -285,7 +305,7 @@ class IssueQueueReadyTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   it should "issue every accepted uop exactly once under random stalls and mixed FU masks" in {
-    test(new IssueQueue(intParams)) { dut =>
+    test(new IssueQueueTestHarness(intParams, useStaticQueue)).withAnnotations(annotations("random")) { dut =>
       init(dut)
       dut.io.FromDataPath(0)(FC_BRU).poke(true.B)
       val random = new scala.util.Random(0x49515244)

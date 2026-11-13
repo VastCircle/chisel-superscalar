@@ -74,7 +74,7 @@ class Backend(implicit p: Parameters) extends SSModule {
   val dispatch = Module(new Dispatch)
 
   val issueQueues = ssParams.issueParams.map { iqParam =>
-    Module(new IssueQueue(iqParam))
+    Module(new StaticIssueQueue(iqParam))
   }
 
 

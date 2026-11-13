@@ -100,6 +100,64 @@ case class SSCoreParams(
   
 )
 
+/** Selectable core profiles. Mega follows BOOM v3's integer window sizes;
+  * its memory pipeline remains single issue and special integer units retain
+  * their dedicated ports.
+  */
+object SSCoreConfigs {
+  def apply(name: String, base: SSCoreParams = SSCoreParams()): SSCoreParams = name match {
+    case "baseline" => base
+    case "mega" => base.copy(
+      numWays = 4,
+      fetchWidth = 8,
+      bankWidth = 8,
+      fetchBytes = 16,
+      decodeWidth = 4,
+      renameWidth = 4,
+      dispatchWidth = 4,
+      commitWidth = 4,
+      issueWidth = 4,
+      numALUs = 4,
+      numLSUs = 1,
+      robEntries = 128,
+      robSize = 128,
+      numPregs = 128,
+      loadQueueSize = 32,
+      storeQueueSize = 32,
+      ftqSize = 40,
+      IbufferSize = 32,
+      issueParams = Seq(
+        IssueParams(issueWidth = 1, numEntries = 24, iqType = IQ_MEM, dispatchWidth = 4, numReadPortsPerExu = 2),
+        IssueParams(issueWidth = 7, numEntries = 40, iqType = IQ_INT, dispatchWidth = 4, numReadPortsPerExu = 2)
+      ),
+      writebackWidth = 8
+    )
+    case other => throw new IllegalArgumentException(s"Unknown core config '$other'; expected baseline or mega")
+  }
+
+  def parseArgs(args: Array[String]): (String, Array[String]) = {
+    val kept = scala.collection.mutable.ArrayBuffer.empty[String]
+    var name = "baseline"
+    var i = 0
+    while (i < args.length) {
+      args(i) match {
+        case "--core-config" =>
+          require(i + 1 < args.length, "--core-config requires baseline or mega")
+          name = args(i + 1)
+          i += 2
+        case value if value.startsWith("--core-config=") =>
+          name = value.substring("--core-config=".length)
+          i += 1
+        case value =>
+          kept += value
+          i += 1
+      }
+    }
+    apply(name)
+    (name, kept.toArray)
+  }
+}
+
 
 trait HasSuperScalarCoreParameter {
   // General Parameter for NutShell
