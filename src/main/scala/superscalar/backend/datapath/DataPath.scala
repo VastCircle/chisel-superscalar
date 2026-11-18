@@ -157,6 +157,10 @@ class DataPath(implicit p: Parameters) extends SSModule {
       val addr = Input(UInt(log2Ceil(ssParams.numPregs).W))
       val data = Output(UInt(ssParams.xlen.W))
     })
+    val commitRegRead = if (ssParams.enableDifftest) Some(Vec(ssParams.commitWidth, new Bundle {
+      val addr = Input(UInt(log2Ceil(ssParams.numPregs).W))
+      val data = Output(UInt(ssParams.xlen.W))
+    })) else None
   })
 
   // Qualify the final RF port before registering it. A result accepted here
@@ -236,8 +240,9 @@ class DataPath(implicit p: Parameters) extends SSModule {
   // 读端口数 = Σ(每个 IQ 的 issueWidth × 3) + 32 (for architectural register export)
   // 写端口数 = numAluExu + numLsuExu + numBruExu
   val numArchRegPorts = 32  // For Difftest architectural register export
+  val numCommitRegPorts = if (ssParams.enableDifftest) ssParams.commitWidth else 0
   val regFile = Module(new RegFile(
-    numReadPorts = totalReadPorts + numArchRegPorts,
+    numReadPorts = totalReadPorts + numArchRegPorts + numCommitRegPorts,
     numWritePorts = totalWritePorts
   ))
   
@@ -371,8 +376,8 @@ class DataPath(implicit p: Parameters) extends SSModule {
   // ========== 配置一致性检查 ==========
   
   // 验证读端口数量配置一致性
-  assert(regFile.io.readPorts.length == totalReadPorts + numArchRegPorts,
-    s"RegFile read ports (${regFile.io.readPorts.length}) must match total read ports ($totalReadPorts) + arch reg ports ($numArchRegPorts)")
+  assert(regFile.io.readPorts.length == totalReadPorts + numArchRegPorts + numCommitRegPorts,
+    s"RegFile read ports must include issue ($totalReadPorts), arch ($numArchRegPorts), and commit ($numCommitRegPorts) ports")
   
   // 验证写端口数量配置一致性
   assert(regFile.io.writePorts.length == totalWritePorts,
@@ -398,6 +403,16 @@ class DataPath(implicit p: Parameters) extends SSModule {
       0.U,  // x0 is always 0
       regFile.io.readPorts(portIdx).t1_data
     )
+  }
+
+  // Verification-only synchronous reads preserve each commit lane's result,
+  // including older writes hidden by a same-group architectural overwrite.
+  io.commitRegRead.foreach { ports =>
+    for (i <- 0 until ssParams.commitWidth) {
+      val port = regFile.io.readPorts(totalReadPorts + numArchRegPorts + i)
+      port.t0_addr := ports(i).addr
+      ports(i).data := port.t1_data
+    }
   }
 
 

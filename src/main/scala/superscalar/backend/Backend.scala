@@ -516,6 +516,9 @@ class Backend(implicit p: Parameters) extends SSModule {
   rob.io.snapshot_resp <> rename.io.snapshot_resp
   
   dataPath.io.archRegRead <> rob.io.archRegRead
+  if (ssParams.enableDifftest) {
+    dataPath.io.commitRegRead.get <> rob.io.commitRegRead.get
+  }
   
   val commitCount = PopCount(rob.io.commit.map(i => i.valid && !i.is_walk))
   csrUnits.head.io.commitCount := commitCount

@@ -148,6 +148,11 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     // 提交信号输出
     val commit = Output(Vec(ssParams.commitWidth, new CommitSignal))
 
+    val commitRegRead = if (ssParams.enableDifftest) Some(Vec(ssParams.commitWidth, new Bundle {
+      val addr = Output(UInt(log2Ceil(ssParams.numPregs).W))
+      val data = Input(UInt(ssParams.xlen.W))
+    })) else None
+
 
     // 调试和控制
     // val stall = Input(Bool())
@@ -617,7 +622,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   // ========== Difftest Integration ==========
   // Create DiffInstrCommit probes for each commit port
   for (i <- 0 until ssParams.commitWidth) {
-    val diffInstrCommit = DifftestModule(new DiffInstrCommit(32),delay = 2)
+    val diffInstrCommit = DifftestModule(new DiffInstrCommit(ssParams.numPregs),delay = 2)
     diffInstrCommit.valid := io.commit(i).valid && io.commit(i).is_walk === false.B
     diffInstrCommit.pc := sextVAddrTo64(io.commit(i).pc)
     diffInstrCommit.instr := io.commit(i).inst
@@ -644,6 +649,18 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     diffInstrCommit.isStore := io.commit(i).uses_stq  // TODO: Set based on instruction type
     diffInstrCommit.nFused := 0.U
     diffInstrCommit.special := 0.U
+
+    if (ssParams.enableDifftest) {
+      io.commitRegRead.get(i).addr := io.commit(i).pdest
+      // RF read takes one cycle; the probe adds one more to match the
+      // two-cycle DiffInstrCommit delay. Capture data per lane before batching.
+      val diffCommitData = DifftestModule(new DiffCommitData, delay = 1)
+      diffCommitData.coreid := 0.U
+      diffCommitData.index := i.U
+      diffCommitData.valid := RegNext(
+        io.commit(i).valid && !io.commit(i).is_walk && io.commit(i).rfWen, false.B)
+      diffCommitData.data := io.commitRegRead.get(i).data
+    }
   }
 
   // ========== Architectural Register State Export ==========
