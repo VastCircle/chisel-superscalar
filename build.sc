@@ -216,6 +216,13 @@ object superscalar extends ScalaModule {
     }
   }
 
+  object dcacheTest extends ScalaTests with TestModule.ScalaTest {
+    def ivyDeps = Agg(ivy"edu.berkeley.cs::chiseltest:6.0.0")
+    def sources = T.sources {
+      Seq(PathRef(superscalar.millSourcePath / "test" / "scala" / "superscalar" / "lsu" / "dcache"))
+    }
+  }
+
   object bruTest extends ScalaTests with TestModule.ScalaTest {
     def ivyDeps = Agg(ivy"edu.berkeley.cs::chiseltest:6.0.0")
     def sources = T.sources {

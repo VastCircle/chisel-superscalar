@@ -490,19 +490,22 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
     Mux(s2_atomic_miss, io.atomic_miss_alloc.ready, true.B)
   )
 
-  s3_ready := (!s3_valid || miss_ready) && !s3_amo_wait
+  // Keep the current S3 request until its writeback is accepted. A younger
+  // request must neither overwrite it nor allocate a miss repeatedly in S2.
+  val s3_can_accept = (!s3_valid || s4_ready) && !s3_amo_wait
+  s3_ready := s3_can_accept && (!s3_valid || miss_ready)
 
   io.toMissQueue.s2_valid := s2_valid
   io.toMissQueue.s2_mshr_id := s2_refill_mshr_id
 
   // Store miss 分配到 MissQueue
-  io.store_miss_alloc.valid := s2_valid && s2_store_miss && !io.wbq_block_miss_req
+  io.store_miss_alloc.valid := s2_valid && s3_can_accept && s2_store_miss && !io.wbq_block_miss_req
   io.store_miss_alloc.bits.paddr := s2_paddr
   io.store_miss_alloc.bits.vaddr := s2_vaddr
   io.store_miss_alloc.bits.data := s2_store_data.asUInt
   io.store_miss_alloc.bits.mask := s2_store_mask
   io.store_miss_alloc.bits.id := s2_store_id
-  io.atomic_miss_alloc.valid := s2_valid && s2_atomic_miss
+  io.atomic_miss_alloc.valid := s2_valid && s3_can_accept && s2_atomic_miss
   io.atomic_miss_alloc.bits.paddr := s2_paddr
   io.atomic_miss_alloc.bits.vaddr := s2_vaddr
 
@@ -773,7 +776,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
     s3_wb_c_source := s3_probe_source
   }
   
-  io.wb_req.valid := s3_fire && s3_need_wb
+  io.wb_req.valid := s3_valid && !s3_amo_wait && s3_need_wb
   // Refill 替换写回：必须用 victim 行的 tag；请求 paddr 对应的是即将装入的新行
   io.wb_req.bits.paddr := Mux(s3_req_type === REQ_REFILL && !s3_hit, s3_victim_wb_paddr, s3_paddr)
   io.wb_req.bits.data := s3_wb_data

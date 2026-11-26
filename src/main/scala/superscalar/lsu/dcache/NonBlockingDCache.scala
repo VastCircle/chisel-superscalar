@@ -111,6 +111,11 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   // ========== LoadPipe 实例化 ==========
   val loadPipes = Seq.fill(nLoadPipes)(Module(new LoadPipe(params)))
   val mainPipe = Module(new MainPipe(params))
+  // Defaults must precede both load and MainPipe updates. A late DontCare
+  // overwrites the load updates and leaves replacement enabled on idle cycles.
+  replacer.io.access.valid := false.B
+  replacer.io.access.set := 0.U
+  replacer.io.access.way := 0.U
 
   val metaReadArbiter = if (useSramMeta) {
     Some(Module(new RRArbiter(UInt(indexBits.W), nLoadPipes + 1)))
@@ -535,7 +540,6 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   }
   
 
-  replacer.io <> DontCare
   // 连接 PLRU 到 MainPipe
   mainPipe.io.plru_victim.way := replacer.io.victim.way
   replacer.io.victim.set := mainPipe.io.plru_victim.set
