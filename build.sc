@@ -223,6 +223,20 @@ object superscalar extends ScalaModule {
     }
   }
 
+  object storeQueueTest extends ScalaTests with TestModule.ScalaTest {
+    def ivyDeps = Agg(ivy"edu.berkeley.cs::chiseltest:6.0.0")
+    def sources = T.sources {
+      Seq(PathRef(superscalar.millSourcePath / "test" / "scala" / "superscalar" / "lsu" / "StoreQueueForwardTest.scala"))
+    }
+  }
+
+  object loadWaitTest extends ScalaTests with TestModule.ScalaTest {
+    def ivyDeps = Agg(ivy"edu.berkeley.cs::chiseltest:6.0.0")
+    def sources = T.sources {
+      Seq(PathRef(superscalar.millSourcePath / "test" / "scala" / "superscalar" / "lsu" / "LoadStoreWaitTest.scala"))
+    }
+  }
+
   object bruTest extends ScalaTests with TestModule.ScalaTest {
     def ivyDeps = Agg(ivy"edu.berkeley.cs::chiseltest:6.0.0")
     def sources = T.sources {

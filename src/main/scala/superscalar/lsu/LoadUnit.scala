@@ -399,6 +399,11 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s2_stq_ptr = Wire(new stqPtr)
   s2_stq_ptr := s2_req.uop.stq_ptr
   s2_stq_ptr.value := s2_forward_stq_idx
+  // The load records the SQ allocation boundary, while forwarding returns a
+  // physical slot older than that boundary. A slot at/above the boundary is
+  // from the previous wrap (including a full queue with equal indices).
+  s2_stq_ptr.flag := s2_req.uop.stq_ptr.flag ^
+    (s2_forward_stq_idx >= s2_req.uop.stq_ptr.value)
 
 // 如果 forward 有效且数据就绪，需要根据 mask 合并数据
   val s2_merged_data = VecInit(Seq.fill(8)(0.U(8.W)))
