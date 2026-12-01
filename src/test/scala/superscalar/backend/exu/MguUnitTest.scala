@@ -146,6 +146,21 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
     }
   }
 
+  it should "complete the unsigned divide operands at the Linux boot stall point" in {
+    test(new MguUnit) { dut =>
+      issueDiv(
+        dut,
+        BigInt("00000000017f985f", 16),
+        BigInt("000000000000d32f", 16),
+        FN_DIVU,
+        DW_64
+      )
+
+      waitForWriteBack(dut)
+      dut.io.writeBack.bits.data.expect(BigInt("00000000000001d1", 16).U)
+    }
+  }
+
   it should "zero-extend divuw operands before division" in {
     test(new MguUnit) { dut =>
       issueDiv(
@@ -281,6 +296,34 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
       dut.io.req.valid.poke(false.B)
       dut.io.redirect.valid.poke(false.B)
       dut.io.writeBack.valid.expect(false.B)
+    }
+  }
+
+  it should "accept a surviving divide when a redirect flushes the previous divider tag" in {
+    test(new MguUnit) { dut =>
+      initDut(dut)
+
+      // Complete a DIV and leave its ROB tag in divUopReg while the divider
+      // returns to idle. A later redirect can still match that saved tag.
+      request(dut, 10, 100, 7, FN_DIVU)
+      dut.io.req.ready.expect(true.B)
+      dut.clock.step()
+      dut.io.req.valid.poke(false.B)
+      waitForWriteBack(dut)
+      dut.clock.step()
+
+      // This older DIV survives the redirect, while the old completed DIV
+      // named by divUopReg is flushed in the same cycle.
+      request(dut, 5, 100, 7, FN_DIVU)
+      redirect(dut, 10, flushItself = true)
+      dut.io.req.ready.expect(true.B)
+      dut.io.writeBack.valid.expect(false.B)
+      dut.clock.step()
+      dut.io.req.valid.poke(false.B)
+      dut.io.redirect.valid.poke(false.B)
+
+      waitForWriteBack(dut)
+      expectResult(dut, 5, 14)
     }
   }
 

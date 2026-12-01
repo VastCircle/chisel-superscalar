@@ -138,7 +138,11 @@ class MguUnit(implicit p: Parameters) extends SSModule
   ))
 
   val div_result_flush = io.redirect.valid && divUopReg.rob_ptr.needFlush(io.redirect)
-  div.io.flush := div_result_flush
+  // divUopReg describes the previous accepted division. If its redirect
+  // arrives on the same cycle that an older DIV is accepted while the
+  // divider is idle, the divider's flush branch would otherwise win over
+  // io.in.fire and silently discard the new request.
+  div.io.flush := div_result_flush && !divInFire
 
   // The arbiter priority is multiply > completed divide > divide-by-zero.
   // The zero-divide candidate is valid while the request is held, so its
