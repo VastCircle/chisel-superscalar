@@ -46,6 +46,7 @@ webtalk*.jou
 webtalk*.log
 ucli.key
 tools/u280/difftest/__pycache__/
+tools/__pycache__/
 tools/u280/difftest/U280DiffSoc.sv
 
 # Local planning, external checkouts, and generated simulation collateral
