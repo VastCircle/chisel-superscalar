@@ -1,0 +1,48 @@
+# Superscalar RISC-V Core
+
+This repository contains a Chisel-based RV64 superscalar processor and its
+simulation, Difftest, and U280 FPGA flows.
+
+## Layout
+
+- `src/main/scala/`: processor RTL and generators.
+- `src/test/scala/`: ChiselTest and ScalaTest suites.
+- `sim/`: Verilator/VCS simulation harnesses.
+- `test/`: standalone RTL testbenches and regression assets.
+- `tools/u280/`: U280 programming, Difftest, DDR staging, and Vivado scripts.
+- `workload/`: bare-metal, Linux, OpenSBI, and benchmark images.
+- `generators/`, `Utility/`, and `difftest/`: checked-out submodules.
+- `build/`: generated build and experiment output; it is local-only.
+
+## Common Commands
+
+```bash
+mill compileAll
+mill superscalar.test
+mill superscalar.test.testOnly superscalar.CoreTest
+make emu EMU_TRACE=fst -j2
+```
+
+Generate a Difftest RTL image with a selected core profile:
+
+```bash
+make sim-verilog CORE_CONFIG=baseline
+```
+
+The U280 Linux runner stages the kernel, initramfs, and DTB through XDMA. It
+can run with NEMU comparison enabled (default) or in observation mode:
+
+```bash
+python3 tools/u280/difftest/run_linux.py \
+  --xdma-id 2 \
+  --host build/u280-difftest/build/fpga-host-linux-watch
+
+python3 tools/u280/difftest/run_linux.py \
+  --xdma-id 2 \
+  --host build/u280-difftest/build/fpga-host-linux-watch \
+  --no-difftest --scrub-ddr-bytes 0
+```
+
+The runner writes a per-run `result.json` and keeps logs below the selected
+output directory. Do not commit generated RTL, bitstreams, waveforms, or
+Vivado work directories.

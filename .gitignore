@@ -10,6 +10,7 @@ metals.sbt
 # Chisel
 test_run_dir/
 generated/
+build/
 *.fir
 *.v
 *.anno.json
@@ -25,6 +26,7 @@ generated/
 # Verilator
 *.vcd
 *.fst
+*.vpd
 obj_dir/
 
 # 其他
@@ -34,6 +36,60 @@ out/
 project
 
 sim/build_frontend
+
+# FPGA/Vivado and waveform output
+.Xil/
+waveforms/
+vivado*.jou
+vivado*.log
+webtalk*.jou
+webtalk*.log
+ucli.key
+tools/u280/difftest/__pycache__/
+tools/u280/difftest/U280DiffSoc.sv
+
+# Local planning, external checkouts, and generated simulation collateral
+.planning/
+.agents/
+csrc/
+abstract-machine/
+Tapeout-Workbench/
+EDA-DOCKER-USER-GUIDE/
+alib-52/
+simv.vcd
+simv.vpd
+*.svf
+*.jou
+*.key
+.config
+.p2e/
+.tmp-java/
+.tmp-java2/
+.tmpCRC/
+
+# Local notes, reports, archives, and tool logs
+*.zip
+*.pdf
+*.jou
+*.key
+*.svf
+*.vpd
+*.vcd
+*.log
+*~
+*.orig
+csr-lightsslog
+iter_*.txt
+tight_setup_hold_pins.txt
+p2e.toml
+
+# External checkout and generated simulation binaries
+tools/p2e_runner/
+sim/frontend_nemu_backend
+sim/simulation
+
+# Generated top-level RTL
+/SimTop.sv
 
 build
 
