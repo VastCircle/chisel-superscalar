@@ -27,7 +27,7 @@ import superscalar.BackendtoFrontendIO
  * 4. 更灵活的流水线设计
  */
 class DecoupledFrontend(implicit p: Parameters) extends SSModule {
-  private val icacheConfig = ICacheConfig(nMSHRs = ssParams.icacheMSHRs)
+  private val icacheConfig = ICacheConfig.fromCore(ssParams)
 
   val io = IO(new Bundle {
     // 到后端的接口

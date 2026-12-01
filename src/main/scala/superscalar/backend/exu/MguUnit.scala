@@ -14,6 +14,7 @@ class MguUnit(implicit p: Parameters) extends SSModule
   with ScalarOpConstants
 {
   val io = IO(new MguExuIO)
+  val debug = IO(Output(new MguDebugSignals))
 
 
   val fu_type = WireInit(0.U.asTypeOf(io.fu_type))
@@ -249,4 +250,13 @@ class MguUnit(implicit p: Parameters) extends SSModule
   // Backend register the selected result at the final RF/completion boundary.
   io.writeBack.valid := wbArbiter.io.out.valid
   io.writeBack.bits := wbArbiter.io.out.bits
+
+  debug.reqValid := io.req.valid
+  debug.reqReady := io.req.ready
+  debug.reqPc := io.req.bits.uop.pc
+  debug.mulStageValid := Cat(mulValid3, mulValid2, mulValid1)
+  debug.divReqReady := div.io.in.ready
+  debug.divRespValid := div.io.out.valid
+  debug.writebackValid := io.writeBack.valid
+  debug.writebackPc := io.writeBack.bits.debug_pc
 }

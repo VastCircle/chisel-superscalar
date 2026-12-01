@@ -52,7 +52,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   val io = IO(new Bundle {
     val fromFtq = Flipped(new FtqToIfuIO())
     val ftqResp = ValidIO(new ftqRespBundle)
-    val fromIcache = Flipped(Decoupled(new ICacheFetchResp(ICacheConfig())))
+    val fromIcache = Flipped(Decoupled(new ICacheFetchResp(ICacheConfig.fromCore(ssParams))))
     val toIcache = Decoupled(new ICacheFetchReq)
     val toIBuffer = Decoupled(new toIBufferBundle)
     val debug = Output(new IFuDebugBundle)
@@ -164,7 +164,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
    * IFU response stage (F2): ICache response buffer
    * ******************************************************************************
    */
-  val f2_resp = Reg(new ICacheFetchResp(ICacheConfig()))
+  val f2_resp = Reg(new ICacheFetchResp(ICacheConfig.fromCore(ssParams)))
   val pendingHalfValid = RegInit(false.B)
   val pendingHalf = Reg(UInt(16.W))
   val pendingPC = Reg(UInt(ssParams.vaddrBitsExtended.W))

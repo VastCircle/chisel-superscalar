@@ -19,7 +19,7 @@ import superscalar.tile.SuperscalarTileParams
  * without the simulation-only SimTop/Difftest wrapper.
  */
 class DCCoreTop(implicit p: Parameters) extends SSModule {
-  private val icacheConfig = ICacheConfig(nMSHRs = ssParams.icacheMSHRs)
+  private val icacheConfig = ICacheConfig.fromCore(ssParams)
 
   val io = IO(new Bundle {
     val imem = new TLBundle(SSTileLink.imemBundleParams(icacheConfig.sourceBits))
@@ -76,9 +76,11 @@ object GenerateDCCoreTop extends App {
     }).getOrElse("build/dc_core")
   }
 
-  val (storageType, _) = parseStorage(args)
+  val (coreConfig, configArgs) = SSCoreConfigs.parseArgs(args)
+  val (storageType, _) = parseStorage(configArgs)
+  val coreParams = SSCoreConfigs(coreConfig, SSCoreParams(storageType = storageType))
   implicit val p: Parameters = Parameters.empty.alterPartial {
-    case SSCoreParamsKey => SSCoreParams(storageType = storageType)
+    case SSCoreParamsKey => coreParams
     case TileKey => SuperscalarTileParams()
   }
 
@@ -127,6 +129,7 @@ object GenerateDCCoreTop extends App {
   println(s"Decode Width: ${ssParams.decodeWidth}")
   println(s"Issue Width:  ${ssParams.issueWidth}")
   println(s"Commit Width: ${ssParams.commitWidth}")
+  println(s"Core Config:  $coreConfig")
   println(s"Storage:     ${storageType match {
     case StorageType.Reg => "reg"
     case StorageType.Sram => "sram"

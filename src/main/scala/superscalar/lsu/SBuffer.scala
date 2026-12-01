@@ -231,6 +231,7 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
     // 空标志
     val empty = Output(Bool())
     val debugSnapshot = Input(Bool())
+    val debug = Output(new SBufferDebugSignals(size))
   })
   
   // 数据模块
@@ -596,6 +597,31 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   val empty = sbuffer_empty && !io.enq.valid
   
   io.empty := RegNext(empty)
+
+  val debugControl = Wire(Vec(12, Bool()))
+  debugControl(0) := io.enq.valid
+  debugControl(1) := io.enq.ready
+  debugControl(2) := io.dcache.valid
+  debugControl(3) := io.dcache.ready
+  debugControl(4) := io.dcacheResp.valid
+  debugControl(5) := io.dcacheResp.bits.replay
+  debugControl(6) := io.dcacheResp.bits.hit
+  debugControl(7) := io.dcacheResp.bits.refill_success
+  debugControl(8) := sbuffer_out_s0_read_fire
+  debugControl(9) := sbuffer_out_s1_fire
+  debugControl(10) := io.empty
+  debugControl(11) := io.flush
+  io.debug.state := sbuffer_state
+  io.debug.entryValid := VecInit(stateVec.map(_.state_valid)).asUInt
+  io.debug.entryInflight := VecInit(stateVec.map(_.state_inflight)).asUInt
+  io.debug.entrySameBlock := VecInit(stateVec.map(_.w_sameblock_inflight)).asUInt
+  io.debug.control := debugControl.asUInt
+  io.debug.enqPaddr := io.enq.bits.paddr
+  io.debug.enqData := io.enq.bits.data
+  io.debug.enqMask := io.enq.bits.mask
+  io.debug.dcachePaddr := io.dcache.bits.paddr
+  io.debug.dcacheId := io.dcache.bits.id
+  io.debug.responseId := io.dcacheResp.bits.id
 
   when (io.debugSnapshot) {
     printf(

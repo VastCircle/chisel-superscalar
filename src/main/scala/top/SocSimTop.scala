@@ -14,14 +14,18 @@ import freechips.rocketchip.subsystem._
 import freechips.rocketchip.system.SimAXIMem
 import freechips.rocketchip.util.AsyncResetReg
 
-import superscalar.system.{ExampleSuperscalarSystem, SuperscalarBringupConfig}
+import superscalar.system.{ExampleSuperscalarSystem, SuperscalarBringupConfig, WithSuperscalarCoreProfile}
 import superscalar.BranchPredictionPerfEvents
-import superscalar.common.StorageType
+import superscalar.common.{BackendDebugSignals, SSCoreConfigs, SSCoreParams, SSCoreParamsKey, StorageType, U280DebugSignals}
 
-private class SuperscalarSocDifftestConfig(storageType: StorageType) extends Config(
+private class SuperscalarSocDifftestConfig(storageType: StorageType, coreConfig: String) extends Config(
   new Config((site, _, up) => {
     case DebugModuleKey => None
+    // The SoC-level U280 debug Bundle is outside the LazyTile hierarchy, so
+    // its widths must follow the same selected profile as the processor tile.
+    case SSCoreParamsKey => SSCoreConfigs(coreConfig, SSCoreParams(storageType = storageType))
   }) ++
+  new WithSuperscalarCoreProfile(coreConfig) ++
   new superscalar.system.WithSuperscalarStorage(storageType) ++
   new SuperscalarBringupConfig
 )
@@ -30,9 +34,25 @@ class SuperscalarSocSim(hardwareMemory: Boolean = false, dramSim3: Boolean = fal
     extends Module with HasDiffTestInterfaces {
   override def cpuName: Option[String] = Some("SuperscalarSoC")
   val uartOut = IO(Output(Valid(UInt(8.W)))).suggestName("uart_out")
+  val u280Debug = IO(Output(new U280DebugSignals))
 
   val ldut = LazyModule(new ExampleSuperscalarSystem)
   val dut = Module(ldut.module)
+
+  val coreDebug = Wire(new BackendDebugSignals)
+  BoringUtils.addSink(coreDebug, "superscalar_u280_debug", disableDedup = true)
+  val noCommitCycles = RegInit(0.U(32.W))
+  val lastCommitPc = RegInit(0.U(64.W))
+  when (coreDebug.commitValid) {
+    noCommitCycles := 0.U
+    lastCommitPc := coreDebug.commitPc
+  }.elsewhen (noCommitCycles =/= "hffffffff".U) {
+    noCommitCycles := noCommitCycles + 1.U
+  }
+  u280Debug.backend := coreDebug
+  u280Debug.noCommitCycles := noCommitCycles
+  u280Debug.lastCommitPc := lastCommitPc
+  u280Debug.stallTrigger := noCommitCycles >= (1 << 20).U
 
   ldut.io_clocks.get.elements.values.foreach(_.clock := clock)
   val dutReset = (reset.asBool | ldut.debug.map(debug => AsyncResetReg(debug.ndreset)).getOrElse(false.B)).asBool
@@ -171,19 +191,19 @@ class SuperscalarSocSim(hardwareMemory: Boolean = false, dramSim3: Boolean = fal
     difftest.uart.out.valid := uartOut.valid
     difftest.uart.out.ch := uartOut.bits
     difftest.uart.in.valid := false.B
-    hardwareMemPort.toSeq
+    Seq(u280Debug) ++ hardwareMemPort.toSeq
   }
 }
 
-private class SuperscalarSocHardwareConfig(storageType: StorageType) extends Config(
+private class SuperscalarSocHardwareConfig(storageType: StorageType, coreConfig: String) extends Config(
   new WithCustomMemPort(
     base_addr = BigInt("80000000", 16),
-    base_size = BigInt("400000000", 16),
+    base_size = BigInt("200000000", 16),
     data_width = 256,
     id_bits = 4,
     maxXferBytes = 256
   ) ++
-  new SuperscalarSocDifftestConfig(storageType)
+  new SuperscalarSocDifftestConfig(storageType, coreConfig)
 )
 
 object GenerateSocSimTop extends App {
@@ -263,15 +283,16 @@ object GenerateSocSimTop extends App {
   val hardwareMemory = args.contains("--hardware-memory")
   val dramSim3 = args.contains("--with-dramsim3")
   val emitCollateral = args.contains("--emit-collateral")
-  val (storageType, storageArgs) = parseStorage(args)
+  val (coreConfig, coreConfigArgs) = SSCoreConfigs.parseArgs(args)
+  val (storageType, storageArgs) = parseStorage(coreConfigArgs)
   val generatorArgs = storageArgs.filter(arg =>
     arg != "--hardware-memory" && arg != "--with-dramsim3" && arg != "--emit-collateral"
   )
   val (chiselArgs, firtoolOpts) = DifftestModule.parseArgs(generatorArgs)
   implicit val p: Parameters = if (hardwareMemory) {
-    new SuperscalarSocHardwareConfig(storageType)
+    new SuperscalarSocHardwareConfig(storageType, coreConfig)
   } else {
-    new SuperscalarSocDifftestConfig(storageType)
+    new SuperscalarSocDifftestConfig(storageType, coreConfig)
   }
 
   val outputDir = parseTargetDir(args)
@@ -319,6 +340,7 @@ object GenerateSocSimTop extends App {
       case StorageType.Reg => "reg"
       case StorageType.Sram => "sram"
     }}")
+    println(s"Core Profile: $coreConfig")
     println("=" * 60)
   } else {
     val verilog = chisel3.emitVerilog(
@@ -350,6 +372,7 @@ object GenerateSocSimTop extends App {
       case StorageType.Reg => "reg"
       case StorageType.Sram => "sram"
     }}")
+    println(s"Core Profile: $coreConfig")
     println("=" * 60)
   }
 }

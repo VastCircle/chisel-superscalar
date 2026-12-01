@@ -5,6 +5,17 @@ import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 
+class StaticIssueQueueIO(params: IssueParams)(implicit p: Parameters) extends IssueQueueIO(params) {
+  private val robPtrWidth = log2Ceil(ssParams.robSize) + 1
+  private val pregWidth = log2Ceil(ssParams.numPregs)
+  val debug = Output(new IssueQueueDebugSignals(
+    params.numEntries,
+    params.issueWidth,
+    robPtrWidth,
+    pregWidth
+  ))
+}
+
 /** Fixed payload slots with age-ordered issue. No resident uop is relocated.
   *
   * Dispatch uses only slots that were invalid at the start of the cycle, as
@@ -12,7 +23,7 @@ import superscalar.common._
   * depend on downstream ready. The IssueQueue -> DataPath latency is unchanged.
   */
 class StaticIssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
-  val io = IO(new IssueQueueIO(params))
+  val io = IO(new StaticIssueQueueIO(params))
 
   require(params.numEntries > 0, "issue queue must have at least one entry")
   require(params.dispatchWidth > 0, "dispatch width must be positive")
@@ -160,6 +171,38 @@ class StaticIssueQueue(params: IssueParams)(implicit p: Parameters) extends SSMo
       (port, oldestReadyOH(portMasks(port) & ~claimed)) :: priorGrants
   }
   val grantsOH = VecInit(grantSeqRev.reverse.map(_._2))
+
+  // Keep the DIV probe on the implementation used by the core. The oldest
+  // resident DIV remains visible while its operands or divider port are
+  // blocked, and the masks distinguish FU matching, eligibility, and grant.
+  val divCandidates = VecInit(Entries.map(entry => entry.valid && entry.uop.fu_code(FC_DIV))).asUInt
+  val divCandidateOH = oldestReadyOH(divCandidates)
+  val divCandidateUop = Mux(divCandidateOH.orR,
+    Mux1H(divCandidateOH, Entries.map(_.uop)), 0.U.asTypeOf(new MicroOp()))
+  val divCandidateWakeup1 = Mux1H(divCandidateOH, Entries.map(entry => wakeup(entry.uop.prs1)))
+  val divCandidateWakeup2 = Mux1H(divCandidateOH, Entries.map(entry => wakeup(entry.uop.prs2)))
+  val divCandidatePortMatch = VecInit((0 until params.issueWidth).map { port =>
+    (divCandidateOH & VecInit(Entries.map(entry => fuMatch(entry, io.FromDataPath(port)))).asUInt).orR
+  }).asUInt
+  val divCandidatePortEligible = VecInit((0 until params.issueWidth).map { port =>
+    (divCandidateOH & portMasks(port)).orR
+  }).asUInt
+
+  io.debug.divCandidateValid := divCandidateOH.orR
+  io.debug.divCandidateIndex := PriorityEncoder(divCandidateOH)
+  io.debug.divCandidatePc := divCandidateUop.pc
+  io.debug.divCandidateRobPtr := Cat(divCandidateUop.rob_ptr.flag, divCandidateUop.rob_ptr.value)
+  io.debug.divCandidatePsrc1 := divCandidateUop.prs1
+  io.debug.divCandidatePsrc2 := divCandidateUop.prs2
+  io.debug.divCandidateFuMask := divCandidateUop.fu_code.asUInt
+  io.debug.divCandidateSourceReady := Cat(divCandidateUop.prs2_ready, divCandidateUop.prs1_ready)
+  io.debug.divCandidateWakeup := Cat(divCandidateWakeup2, divCandidateWakeup1)
+  io.debug.divCandidateIssueReady := Mux1H(divCandidateOH, issueReady)
+  io.debug.divCandidatePortMatch := divCandidatePortMatch
+  io.debug.divCandidatePortEligible := divCandidatePortEligible
+  io.debug.divCandidatePortMask := VecInit(grantsOH.map(grant => (grant & divCandidateOH).orR)).asUInt
+  io.debug.portValid := VecInit(io.toDataPath.map(_.valid)).asUInt
+  io.debug.portReady := VecInit(io.toDataPath.map(_.ready)).asUInt
 
   for (port <- 0 until params.issueWidth) {
     val grant = grantsOH(port)

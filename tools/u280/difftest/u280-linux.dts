@@ -1,0 +1,61 @@
+/dts-v1/;
+/ {
+  #address-cells = <2>;
+  #size-cells = <2>;
+  compatible = "wzy,superscalar-u280", "riscv-virtio";
+  model = "Superscalar U280 60MHz";
+  aliases {
+    serial0 = &uart0;
+  };
+  uart_clk: uart-clock {
+    compatible = "fixed-clock";
+    #clock-cells = <0>;
+    clock-frequency = <60000000>;
+  };
+  chosen {
+    stdout-path = "serial0:115200n8";
+    linux,initrd-start = <0 0x82000000>;
+    linux,initrd-end = <0 0x820001a8>;
+  };
+  memory@80000000 { device_type = "memory"; reg = <0 0x80000000 0 0x10000000>; };
+  cpus {
+    #address-cells = <1>;
+    #size-cells = <0>;
+    timebase-frequency = <600000>;
+    cpu@0 {
+      device_type = "cpu"; reg = <0>; status = "okay";
+      compatible = "riscv";
+      riscv,isa = "rv64imac_zicsr_zifencei";
+      mmu-type = "riscv,sv39";
+      clock-frequency = <60000000>;
+      cpu_intc: interrupt-controller {
+        #interrupt-cells = <1>; interrupt-controller;
+        compatible = "riscv,cpu-intc";
+      };
+    };
+  };
+  soc {
+    #address-cells = <2>; #size-cells = <2>;
+    compatible = "simple-bus"; ranges;
+    clint@2000000 {
+      compatible = "riscv,clint0";
+      reg = <0 0x02000000 0 0x10000>;
+      interrupts-extended = <&cpu_intc 3 &cpu_intc 7>;
+    };
+    plic: interrupt-controller@c000000 {
+      #interrupt-cells = <1>; interrupt-controller;
+      compatible = "riscv,plic0";
+      reg = <0 0x0c000000 0 0x4000000>;
+      riscv,ndev = <3>;
+      interrupts-extended = <&cpu_intc 11 &cpu_intc 9>;
+    };
+    uart0: serial@10000000 {
+      compatible = "sifive,uart0";
+      reg = <0 0x10000000 0 0x1000>;
+      clock-frequency = <60000000>;
+      current-speed = <115200>;
+      clocks = <&uart_clk>;
+      interrupt-parent = <&plic>; interrupts = <3>;
+    };
+  };
+};

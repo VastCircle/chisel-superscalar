@@ -29,8 +29,6 @@ class IssueSlot(implicit p: Parameters) extends SSBundle {
 }
 
 class IssueQueueIO(params: IssueParams)(implicit p: Parameters) extends SSBundle {
-  private val depth = params.numEntries
-
   val FromDispatch = Vec(params.dispatchWidth, Flipped(Valid(new MicroOp)))
   val toDispatch = UInt((log2Ceil(params.numEntries) + 1).W)
 

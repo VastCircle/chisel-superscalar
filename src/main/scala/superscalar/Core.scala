@@ -2,6 +2,7 @@ package superscalar
 
 import chisel3._
 import chisel3.util._
+import chisel3.util.experimental.BoringUtils
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.frontend._
@@ -30,7 +31,7 @@ import bus.tilelink._
  * 4. 异常处理
  */
 class Core(implicit p: Parameters) extends SSModule {
-  private val icacheConfig = ICacheConfig(nMSHRs = ssParams.icacheMSHRs)
+  private val icacheConfig = ICacheConfig.fromCore(ssParams)
 
   val io = IO(new Bundle {
     // ========== 内存接口 ==========
@@ -46,6 +47,7 @@ class Core(implicit p: Parameters) extends SSModule {
     val interrupts = Input(new TileInterrupts)
     val time = Input(Valid(UInt(ssParams.xlen.W)))
     val branchPredictionPerf = Output(new BranchPredictionPerfEvents)
+    val debug = Output(new BackendDebugSignals)
    
   })
 
@@ -98,6 +100,8 @@ class Core(implicit p: Parameters) extends SSModule {
   branchPredictionPerf.conditionalDirectionCorrect :=
     backend.io.branchPredictionPerf.conditionalDirectionCorrect
   io.branchPredictionPerf := branchPredictionPerf
+  io.debug := backend.io.debug
+  BoringUtils.addSource(io.debug, "superscalar_u280_debug", disableDedup = true)
 
 }
 

@@ -37,6 +37,13 @@ case class ICacheConfig(
   val isDM = numWays == 1
 }
 
+object ICacheConfig {
+  def fromCore(params: SSCoreParams): ICacheConfig = ICacheConfig(
+    fetchBytes = params.fetchBytes,
+    nMSHRs = params.icacheMSHRs
+  )
+}
+
 class ICacheFetchReq(implicit p: Parameters) extends SSBundle {
   val ftqPtr = new FtqPtr
   val epoch = UInt(8.W)

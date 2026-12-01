@@ -4,6 +4,7 @@ SBT = sbt
 CHISEL_FLAGS = 
 NOOP_HOME ?= $(CURDIR)
 STORAGE ?= reg
+CORE_CONFIG ?= baseline
 VCS_HOME ?= $(shell vcs_path=$$(command -v vcs 2>/dev/null || true); if [ -n "$$vcs_path" ]; then dirname "$$(dirname "$$(readlink -f "$$vcs_path")")"; fi)
 VCS ?= $(if $(VCS_HOME),$(VCS_HOME)/bin/vcs,vcs)
 # Do not let CPATH-style host include paths mix the Chipyard conda sysroot
@@ -299,18 +300,18 @@ format:
 
 # Generate SimTop Verilog for Difftest
 sim-verilog:
-	NOOP_HOME="$(NOOP_HOME)" mill superscalar.runMain top.GenerateSimTop --storage "$(STORAGE)" --target-dir build
+	NOOP_HOME="$(NOOP_HOME)" mill superscalar.runMain top.GenerateSimTop --core-config "$(CORE_CONFIG)" --storage "$(STORAGE)" --target-dir build
 
 # Generate SoC-level SimTop Verilog for Difftest
 soc-sim-verilog: bootrom
 	NOOP_HOME="$(PWD)/build/soc" mill superscalar.runMain top.GenerateSocSimTop --storage "$(STORAGE)" --target-dir build/soc \
-		--difftest-config "$(SOC_DIFFTEST_CONFIG)" $(SOC_DRAMSIM3_GENERATOR_ARG)
+		--core-config "$(CORE_CONFIG)" --difftest-config "$(SOC_DIFFTEST_CONFIG)" $(SOC_DRAMSIM3_GENERATOR_ARG)
 
 # Generate split CIRCT collateral and sequential-memory metadata without
 # replacing the single-file RTL used by the normal simulation targets.
 soc-sim-collateral-rtl: bootrom
 	NOOP_HOME="$(PWD)/build/soc" mill superscalar.runMain top.GenerateSocSimTop --storage "$(STORAGE)" --target-dir build/soc \
-		--difftest-config "$(SOC_DIFFTEST_CONFIG)" --emit-collateral $(SOC_DRAMSIM3_GENERATOR_ARG)
+		--core-config "$(CORE_CONFIG)" --difftest-config "$(SOC_DIFFTEST_CONFIG)" --emit-collateral $(SOC_DRAMSIM3_GENERATOR_ARG)
 
 # Generate simulation-ready behavioral implementations for the *_ext memories
 # emitted by --repl-seq-mem. Chipyard uses the same MacroCompiler stage and

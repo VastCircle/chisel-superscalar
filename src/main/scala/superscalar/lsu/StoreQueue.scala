@@ -61,6 +61,7 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
       entry.committed := false.B
       entry.uncache := false.B
       entry.vaddr.valid := false.B
+      entry.paddr.valid := false.B
       entry.data.valid := false.B
     }
   }
@@ -387,6 +388,47 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
   val headCanDrain = headEntry.valid && headEntry.committed && headEntry.vaddr.valid && headEntry.data.valid
   val headToSbuffer = headCanDrain && !headEntry.uncache
   val headToUncache = headCanDrain && headEntry.uncache
+
+  val debugControl = Wire(Vec(16, Bool()))
+  debugControl(0) := headCanDrain
+  debugControl(1) := headToSbuffer
+  debugControl(2) := headToUncache
+  debugControl(3) := io.sbuffer.valid
+  debugControl(4) := io.sbuffer.ready
+  debugControl(5) := io.uncache.valid
+  debugControl(6) := io.uncache.ready
+  debugControl(7) := io.replay.valid
+  debugControl(8) := io.commit.map(_.valid).reduce(_ || _)
+  debugControl(9) := io.allocate.map(_.valid).reduce(_ || _)
+  debugControl(10) := io.update_addr.map(_.valid).reduce(_ || _)
+  debugControl(11) := io.update_addr.map(_.ready).reduce(_ && _)
+  debugControl(12) := io.update_data.map(_.valid).reduce(_ || _)
+  debugControl(13) := io.update_data.map(_.ready).reduce(_ && _)
+  debugControl(14) := io.redirect.valid
+  debugControl(15) := !io.empty
+  io.debug.control := debugControl.asUInt
+
+  io.debug.valid := VecInit(entries.map(_.valid)).asUInt
+  io.debug.committed := VecInit(entries.map(_.committed)).asUInt
+  io.debug.vaddrValid := VecInit(entries.map(_.vaddr.valid)).asUInt
+  io.debug.paddrValid := VecInit(entries.map(_.paddr.valid)).asUInt
+  io.debug.dataValid := VecInit(entries.map(_.data.valid)).asUInt
+  io.debug.allocPtr := Cat(allocPtr.flag, allocPtr.value)
+  io.debug.drainPtr := Cat(commitPtr.flag, commitPtr.value)
+  io.debug.headPc := Cat(
+    Fill(64 - ssParams.vaddrBitsExtended, headEntry.uop.pc(ssParams.vaddrBitsExtended - 1)),
+    headEntry.uop.pc
+  )
+  io.debug.headRobPtr := Cat(headEntry.uop.rob_ptr.flag, headEntry.uop.rob_ptr.value)
+  io.debug.headStqPtr := Cat(commitPtr.flag, commitPtr.value)
+  io.debug.headVaddr := headEntry.vaddr.bits
+  io.debug.headPaddr := headEntry.paddr.bits
+  io.debug.headData := headEntry.data.bits
+  io.debug.headMask := headEntry.mask
+  io.debug.dgenValid := VecInit(io.update_data.map(_.valid)).asUInt
+  io.debug.dgenReady := VecInit(io.update_data.map(_.ready)).asUInt
+  io.debug.dgenIndex := io.update_data.head.bits.sqIdx
+  io.debug.dgenData := io.update_data.head.bits.data
         
   // 构造 SBuffer enq 请求（仅当 headCanDrain 时有效）
   val sbufferEntry = WireInit(0.U.asTypeOf(new SBufferEnqReq))
@@ -412,6 +454,7 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
   when (io.sbuffer.fire || io.uncache.fire) {
     // 释放队头 entry
     headEntry.valid := false.B
+    headEntry.committed := false.B
     headEntry.uncache := false.B
     headEntry.vaddr.valid := false.B
     headEntry.paddr.valid := false.B
@@ -422,30 +465,22 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
 
   
   // ========== Flush 逻辑 ==========
-  // 只清空比分支指令年轻的条目（rob_idx > flush_robIdx）
+  // Only speculative stores still have a live ROB age. Committed stores may
+  // remain here after their ROB slot has been reused, so preserve them.
   when (io.redirect.valid) {
     allocPtr := io.redirect.bits.stqPtr
 
     entries.zipWithIndex.foreach { case (entry, idx) =>
-      when (entry.uop.rob_ptr.needFlush(io.redirect)) {
+      when (entry.valid && !entry.committed && entry.uop.rob_ptr.needFlush(io.redirect)) {
         entry.valid := false.B
+        entry.committed := false.B
+        entry.uncache := false.B
+        entry.vaddr.valid := false.B
+        entry.paddr.valid := false.B
+        entry.data.valid := false.B
         can_replay_regs(idx) := false.B
       }
     }
-
-    // entries.foreach { entry =>
-    //   when (!entry.committed) {
-    //     // 判断当前条目的 rob_idx 是否比分支指令年轻
-    //     val entryRobIdx = entry.uop.rob_ptr
-    //     val isYounger = entryRobIdx > io.redirect.bits.robPtr
-    //     when(isYounger) {
-    //     entry.valid := false.B
-    //     entry.vaddr.valid := false.B
-    //     entry.data.valid := false.B
-    //   }
-    // }
-    // }
-    // printf(p"[StoreQueueRefactored] Flush: clearing instructions younger than robIdx=${io.flush_robIdx}\n")
   }
 
   when (io.debugSnapshot) {

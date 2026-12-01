@@ -237,6 +237,33 @@ object superscalar extends ScalaModule {
     }
   }
 
+  object lsuBoundaryTest extends ScalaTests with TestModule.ScalaTest {
+    def ivyDeps = Agg(ivy"edu.berkeley.cs::chiseltest:6.0.0")
+    def sources = T.sources {
+      val tests = superscalar.millSourcePath / "test" / "scala" / "superscalar" / "lsu"
+      Seq("StoreQueueForwardTest.scala", "LoadQueueRAWTest.scala",
+        "LoadConflictReplayTest.scala", "LoadStoreWaitTest.scala",
+        "LSUBoundaryIntegrationTest.scala", "StoreQueueLifecycleTest.scala")
+        .map(name => PathRef(tests / name))
+    }
+  }
+
+  object lsuSystemTest extends ScalaTests with TestModule.ScalaTest {
+    def ivyDeps = Agg(ivy"edu.berkeley.cs::chiseltest:6.0.0")
+    def sources = T.sources {
+      Seq(PathRef(superscalar.millSourcePath / "test" / "scala" / "superscalar" / "lsu" / "LSUSystemIntegrationTest.scala"))
+    }
+  }
+
+  object mmuBoundaryTest extends ScalaTests with TestModule.ScalaTest {
+    def ivyDeps = Agg(ivy"edu.berkeley.cs::chiseltest:6.0.0")
+    def sources = T.sources {
+      val tests = superscalar.millSourcePath / "test" / "scala" / "superscalar" / "mmu"
+      Seq("PmaPmpCheckerTest.scala", "TLBPmpPipelineTest.scala", "SimpleMMUTest.scala")
+        .map(name => PathRef(tests / name))
+    }
+  }
+
   object bruTest extends ScalaTests with TestModule.ScalaTest {
     def ivyDeps = Agg(ivy"edu.berkeley.cs::chiseltest:6.0.0")
     def sources = T.sources {

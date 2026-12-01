@@ -19,6 +19,8 @@ class LSU(implicit p: Parameters) extends SSModule {
   require(backendParams.numLsuExu == 1, "Atomic routing currently assumes a single LSU execute pipe")
   
   val io = IO(new LSUIO)
+  val debug = IO(Output(new LoadUnitDebugSignals))
+  val storeDebug = IO(Output(new StorePathDebugSignals))
   
   val loadQueue = Module(new LoadQueue(backendParams.loadQueueSize))
   
@@ -41,6 +43,7 @@ class LSU(implicit p: Parameters) extends SSModule {
   
   // LoadUnit
   val loadUnits = Seq.fill(backendParams.numLoadPipe)(Module(new LoadUnit(dcacheParams)))
+  debug := loadUnits.head.io.debug
 
   // TODO : 先不管这个
   loadUnits.foreach(_.io.lq <> DontCare)
@@ -48,6 +51,11 @@ class LSU(implicit p: Parameters) extends SSModule {
   
   // StoreUnit
   val storeUnits = Seq.fill(backendParams.numStorePipe)(Module(new StoreUnit))
+  storeDebug.unit.zip(storeUnits).foreach { case (debugUnit, storeUnit) =>
+    debugUnit := storeUnit.io.debug
+  }
+  storeDebug.queue := storeQueue.io.debug
+  storeDebug.sbuffer := sbuffer.io.debug
   val atomicsUnit = Module(new AtomicsUnit(dcacheParams))
 
   atomicsUnit.io.memReq.bits := io.memReq(0).bits

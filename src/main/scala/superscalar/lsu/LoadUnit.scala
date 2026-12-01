@@ -65,6 +65,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
     val replay = Flipped(Decoupled(new LoadReplayReq))
     val storeConflict = Input(Vec(BackendParams().numStorePipe, Valid(new StoreLoadQuery)))
     val rawInFlight = Output(Valid(new LoadRAWInFlight))
+    val debug = Output(new LoadUnitDebugSignals)
   })
   
   private val backendParams = BackendParams()
@@ -445,8 +446,11 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   // ========== Stage 2 -> Stage 3 流水线寄存器 ==========
 
   s3_valid := generatePipeControl(s2_fire, s3_fire, s3_flush)
-  val s3_uncache = RegEnable(s2_uncache, false.B, s2_fire)
-  val s3_mmio = RegEnable(s2_mmio, false.B, s2_fire)
+  // Faults complete locally even when PMA classifies the address as MMIO.
+  // Sending them to the uncached buffer would lose the exception and allow
+  // a denied access to reach the device once the load becomes ROB head.
+  val s3_uncache = RegEnable(s2_uncache && !s2_has_exception, false.B, s2_fire)
+  val s3_mmio = RegEnable(s2_mmio && !s2_has_exception, false.B, s2_fire)
   
   val s3_req = RegEnable(s2_req, s2_fire )
   val s3_tlb_miss = RegEnable(s2_tlb_miss, false.B, s2_fire)
@@ -529,6 +533,37 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.uncache.bits.addr := s3_req.vaddr
   io.uncache.bits.paddr := s3_paddr
   io.uncache.bits.mmio := s3_mmio
+
+  // Stage indices are S0 through S3, with S0 in bit zero.
+  io.debug.stageValid := Cat(s3_valid, s2_valid, s1_valid, s0_valid)
+  io.debug.stageReady := Cat(s3_ready, s2_ready, s1_ready, s0_ready)
+  io.debug.stageVaddr(0) := s0_req.vaddr
+  io.debug.stageVaddr(1) := s1_req.vaddr
+  io.debug.stageVaddr(2) := s2_req.vaddr
+  io.debug.stageVaddr(3) := s3_req.vaddr
+  io.debug.stagePaddr(0) := Mux(s0_req.paddr_valid, s0_req.paddr, 0.U)
+  io.debug.stagePaddr(1) := s1_paddr
+  io.debug.stagePaddr(2) := s2_paddr
+  io.debug.stagePaddr(3) := s3_paddr
+  io.debug.status := Cat(
+    io.uncache.ready,
+    io.uncache.valid,
+    s3_has_exception,
+    s3_uncache,
+    s3_need_replay,
+    s2_need_replay,
+    s2_has_exception,
+    s2_tlb_miss,
+    s2_dcache_miss,
+    s2_forward_wait_replay,
+    s2_store_conflict,
+    s1_store_conflict,
+    io.replay.ready,
+    io.replay.valid,
+    io.memReq.ready,
+    io.memReq.valid
+  )
+  io.debug.replayCause := s2_replay_case
  
 }
 

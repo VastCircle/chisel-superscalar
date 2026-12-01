@@ -2,6 +2,7 @@ package top
 
 import chisel3._
 import chisel3.util._
+import chisel3.util.experimental.BoringUtils
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import difftest._
@@ -40,6 +41,7 @@ import superscalar.tile.SuperscalarTileParams
 class SuperscalarSim(implicit p: Parameters) extends SSModule with HasDiffTestInterfaces {
   override def cpuName: Option[String] = Some("SuperscalarCore")
   val simPrint = IO(Output(new SimPrintIO)).suggestName("sim_print")
+  val u280Debug = IO(Output(new U280DebugSignals))
   
   // ========== Memory Interfaces ==========
   // Instruction memory interface
@@ -67,6 +69,21 @@ class SuperscalarSim(implicit p: Parameters) extends SSModule with HasDiffTestIn
   core.io.interrupts := 0.U.asTypeOf(core.io.interrupts)
   core.io.time.valid := false.B
   core.io.time.bits := 0.U
+
+  val coreDebug = Wire(new BackendDebugSignals)
+  BoringUtils.addSink(coreDebug, "superscalar_u280_debug", disableDedup = true)
+  val noCommitCycles = RegInit(0.U(32.W))
+  val lastCommitPc = RegInit(0.U(64.W))
+  when (coreDebug.commitValid) {
+    noCommitCycles := 0.U
+    lastCommitPc := coreDebug.commitPc
+  }.elsewhen (noCommitCycles =/= "hffffffff".U) {
+    noCommitCycles := noCommitCycles + 1.U
+  }
+  u280Debug.backend := coreDebug
+  u280Debug.noCommitCycles := noCommitCycles
+  u280Debug.lastCommitPc := lastCommitPc
+  u280Debug.stallTrigger := noCommitCycles >= (1 << 20).U
 
   val fabric = Module(LazyModule(new SuperscalarTLBusFabric).module)
   core.io.imem <> fabric.io.imem
@@ -159,7 +176,7 @@ class SuperscalarSim(implicit p: Parameters) extends SSModule with HasDiffTestIn
     difftest.uart.out.valid := simPrint.valid
     difftest.uart.out.ch := simPrint.ch
     difftest.uart.in.valid := false.B
-    Seq.empty
+    Seq(u280Debug)
   }
   
   // Note: The Difftest SimTop wrapper will connect clock and reset automatically
@@ -204,12 +221,14 @@ object GenerateSimTop extends App {
   }
 
   // Parse command-line arguments for Difftest configuration
-  val (storageType, filteredArgs) = parseStorage(args)
+  val (coreConfig, coreConfigArgs) = SSCoreConfigs.parseArgs(args)
+  val (storageType, filteredArgs) = parseStorage(coreConfigArgs)
   val (chiselArgs, firtoolOpts) = DifftestModule.parseArgs(filteredArgs)
+  val coreParams = SSCoreConfigs(coreConfig, SSCoreParams(storageType = storageType))
   
   // Use default configuration
   implicit val p: Parameters = Parameters.empty.alterPartial({
-    case SSCoreParamsKey => SSCoreParams(storageType = storageType)
+    case SSCoreParamsKey => coreParams
     case TileKey => SuperscalarTileParams()
   })
   
@@ -220,6 +239,7 @@ object GenerateSimTop extends App {
   println("=" * 60)
   println()
   println("Configuration:")
+  println(s"  - Core Profile:  $coreConfig")
   println(s"  - XLEN:          ${ssParams.xlen}")
   println(s"  - Fetch Width:   ${ssParams.fetchWidth}")
   println(s"  - Decode Width:  ${ssParams.decodeWidth}")

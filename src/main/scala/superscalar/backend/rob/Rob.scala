@@ -144,6 +144,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     // val rob_idxs     = Output(Vec(ssParams.dispatchWidth, UInt(ptrWidth.W))) 
     val robptr = new RobPtr
     val headPtr = Output(new RobPtr)
+    val debug = Output(new RobHeadDebugSignals)
 
     // 提交信号输出
     val commit = Output(Vec(ssParams.commitWidth, new CommitSignal))
@@ -382,6 +383,19 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
       val headEntry = robMem(deqPtr.value)
       val headReady = State =/= s_walk && !io.redirect.valid && headEntry.valid && headEntry.executed && enqPtr =/= deqPtr  // 确保不是空 ROB 的情况
+      val debugHeadFlags = Wire(Vec(7, Bool()))
+      debugHeadFlags(0) := headEntry.uses_stq
+      debugHeadFlags(1) := headEntry.exception
+      debugHeadFlags(2) := headEntry.executed
+      debugHeadFlags(3) := headEntry.valid
+      debugHeadFlags(4) := io.redirect.valid
+      debugHeadFlags(5) := State === s_walk
+      debugHeadFlags(6) := robEmpty
+      io.debug.ptr := Cat(deqPtr.flag, deqPtr.value)
+      io.debug.pc := sextVAddrTo64(headEntry.pc)
+      io.debug.inst := headEntry.instr
+      io.debug.flags := debugHeadFlags.asUInt
+      io.debug.stqPtr := Cat(headEntry.stq_ptr.flag, headEntry.stq_ptr.value)
       val headException = headReady && headEntry.exception
       val headTrapReturn = headReady && !headEntry.exception && isTrapReturnInst(headEntry.instr)
       val headWfi = headReady && headEntry.instr === "h10500073".U

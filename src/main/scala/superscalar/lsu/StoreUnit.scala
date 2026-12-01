@@ -52,6 +52,9 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
     // 控制信号
     val redirect = Flipped(Valid(new RedirectBundle))
 
+    // Read-only visibility for the U280 stall-capture ILA.
+    val debug = Output(new StoreUnitDebugSignals)
+
   })
   
   private val backendParams = BackendParams()
@@ -294,7 +297,52 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
 
   s3_fire := s3_valid && io.writeBack.ready && !s3_flush
 
-  
+  val debugControl = Wire(Vec(26, Bool()))
+  debugControl(0) := io.replay.valid
+  debugControl(1) := io.replay.ready
+  debugControl(2) := s0_valid
+  debugControl(3) := s0_ready
+  debugControl(4) := s0_fire
+  debugControl(5) := s1_valid
+  debugControl(6) := s1_ready
+  debugControl(7) := s1_fire
+  debugControl(8) := s1_tlb_miss
+  debugControl(9) := s1_tlb_exception
+  debugControl(10) := s2_valid
+  debugControl(11) := s2_ready
+  debugControl(12) := s2_fire
+  debugControl(13) := s2_tlb_miss
+  debugControl(14) := s2_has_exception
+  debugControl(15) := s2_pmp_pending
+  debugControl(16) := s2_sq_update_needed
+  debugControl(17) := s3_valid
+  debugControl(18) := s3_ready
+  debugControl(19) := s3_fire
+  debugControl(20) := s3_tlb_miss
+  debugControl(21) := s3_has_exception
+  debugControl(22) := io.writeBack.valid
+  debugControl(23) := io.writeBack.ready
+  debugControl(24) := io.sq.update_addr.valid
+  debugControl(25) := io.sq.update_addr.ready
+  io.debug.control := debugControl.asUInt
+
+  val debugPcExtension = 64 - ssParams.vaddrBitsExtended
+  io.debug.stagePc(0) := Cat(Fill(debugPcExtension, s0_req.uop.pc(ssParams.vaddrBitsExtended - 1)), s0_req.uop.pc)
+  io.debug.stagePc(1) := Cat(Fill(debugPcExtension, s1_req.uop.pc(ssParams.vaddrBitsExtended - 1)), s1_req.uop.pc)
+  io.debug.stagePc(2) := Cat(Fill(debugPcExtension, s2_req.uop.pc(ssParams.vaddrBitsExtended - 1)), s2_req.uop.pc)
+  io.debug.stagePc(3) := Cat(Fill(debugPcExtension, s3_req.uop.pc(ssParams.vaddrBitsExtended - 1)), s3_req.uop.pc)
+  io.debug.stageVaddr(0) := s0_req.vaddr
+  io.debug.stageVaddr(1) := s1_req.vaddr
+  io.debug.stageVaddr(2) := s2_req.vaddr
+  io.debug.stagePaddr := s2_paddr
+  io.debug.stageRobPtr(0) := Cat(s0_req.uop.rob_ptr.flag, s0_req.uop.rob_ptr.value)
+  io.debug.stageRobPtr(1) := Cat(s1_req.uop.rob_ptr.flag, s1_req.uop.rob_ptr.value)
+  io.debug.stageRobPtr(2) := Cat(s2_req.uop.rob_ptr.flag, s2_req.uop.rob_ptr.value)
+  io.debug.stageRobPtr(3) := Cat(s3_req.uop.rob_ptr.flag, s3_req.uop.rob_ptr.value)
+  io.debug.stageStqPtr(0) := Cat(s0_req.uop.stq_ptr.flag, s0_req.uop.stq_ptr.value)
+  io.debug.stageStqPtr(1) := Cat(s1_req.uop.stq_ptr.flag, s1_req.uop.stq_ptr.value)
+  io.debug.stageStqPtr(2) := Cat(s2_req.uop.stq_ptr.flag, s2_req.uop.stq_ptr.value)
+  io.debug.stageStqPtr(3) := Cat(s3_req.uop.stq_ptr.flag, s3_req.uop.stq_ptr.value)
 
 
 }

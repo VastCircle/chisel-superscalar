@@ -2,6 +2,7 @@ package superscalar.lsu
 
 import chisel3._
 import chiseltest._
+import firrtl2.options.TargetDirAnnotation
 import org.chipsalliance.cde.config.Parameters
 import org.scalatest.flatspec.AnyFlatSpec
 import superscalar.common._
@@ -280,6 +281,48 @@ class LoadConflictReplayTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.clock.step(2)
       dut.io.writeBack.valid.expect(true.B)
       dut.io.lq.update.bits.need_replay.expect(false.B)
+    }
+  }
+
+  for ((name, cacheable, mmio) <- Seq(
+    ("cacheable", true, false),
+    ("uncached", false, false),
+    ("mmio", false, true)
+  )) {
+    it should s"report a permission-denied $name load without issuing an uncached request" in {
+      test(new LoadUnit).withAnnotations(Seq(VerilatorBackendAnnotation,
+        TargetDirAnnotation(s"build/lsu-system-20261127/fault-unit-$name"))) { dut =>
+        init(dut)
+        dut.io.tlb.resp.cacheable.poke(cacheable.B)
+        dut.io.tlb.resp.mmio.poke(mmio.B)
+        issue(dut)
+        dut.clock.step() // Translation has advanced to S2; PMP arrives one cycle later.
+        dut.io.tlb.resp.pmp_valid.poke(true.B)
+        dut.io.tlb.resp.pmp_exception.poke(true.B)
+        dut.io.tlb.resp.pmp_cacheable.poke(cacheable.B)
+        dut.io.tlb.resp.pmp_mmio.poke(mmio.B)
+        dut.io.dcache.toDcache.s2_kill.expect(true.B)
+        dut.clock.step()
+        dut.io.writeBack.ready.poke(false.B)
+        dut.io.tlb.resp.pmp_valid.poke(false.B)
+        dut.io.tlb.resp.pmp_exception.poke(false.B)
+        for (_ <- 0 until 3) {
+          dut.io.uncache.valid.expect(false.B)
+          dut.io.writeBack.valid.expect(false.B)
+          dut.clock.step()
+        }
+        dut.io.writeBack.ready.poke(true.B)
+        dut.io.writeBack.valid.expect(true.B)
+        dut.io.writeBack.bits.exception.expect(true.B)
+        dut.io.writeBack.bits.exceptionVec.expect(5.U)
+        dut.io.writeBack.bits.isMMIO.expect(false.B)
+        dut.io.lq.update.valid.expect(true.B)
+        dut.io.lq.update.bits.success.expect(false.B)
+        dut.io.lq.update.bits.need_replay.expect(false.B)
+        dut.io.uncache.valid.expect(false.B)
+        dut.clock.step()
+        dut.io.writeBack.valid.expect(false.B)
+      }
     }
   }
 }

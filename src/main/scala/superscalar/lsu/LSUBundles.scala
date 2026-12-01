@@ -567,6 +567,7 @@ class StoreQueueIO(implicit p: Parameters) extends SSBundle {
   }
 
   val debugSnapshot = Input(Bool())
+  val debug = Output(new StoreQueueDebugSignals(backendParams.storeQueueSize))
   
 }
 

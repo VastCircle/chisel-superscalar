@@ -63,6 +63,7 @@ class Backend(implicit p: Parameters) extends SSModule {
     val fencei = Output(Bool())
     val tlbWakeup = Input(Valid(new TLBWakeup))
     val branchPredictionPerf = Output(new BranchPredictionPerfEvents)
+    val debug = Output(new BackendDebugSignals)
   })
 
 
@@ -691,6 +692,28 @@ for (i <- 0 until ssParams.commitWidth) {
   
   // 连接 TLB 接口
   io.tlb <> lsuModule.io.tlb
+
+  val debugCommitValid = rob.io.commit.map(c => c.valid && !c.is_walk).reduce(_ || _)
+  val debugCommitPc = WireDefault(0.U(64.W))
+  for (i <- 0 until ssParams.commitWidth) {
+    when (rob.io.commit(i).valid && !rob.io.commit(i).is_walk) {
+      debugCommitPc := Cat(
+        Fill(64 - ssParams.vaddrBitsExtended, rob.io.commit(i).pc(ssParams.vaddrBitsExtended - 1)),
+        rob.io.commit(i).pc
+      )
+    }
+  }
+  io.debug.commitValid := debugCommitValid
+  io.debug.commitPc := debugCommitPc
+  io.debug.load := lsuModule.debug
+  io.debug.robHead := rob.io.debug
+  io.debug.store := lsuModule.storeDebug
+  io.debug.issue := issueQueues(intIqIdx).io.debug
+  if (mguUnits.nonEmpty) {
+    io.debug.mgu := mguUnits.head.debug
+  } else {
+    io.debug.mgu := 0.U.asTypeOf(new MguDebugSignals)
+  }
   
 
 
