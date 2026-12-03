@@ -72,8 +72,74 @@ class FTQRetirementTest extends AnyFlatSpec with ChiselScalatestTester {
 
   behavior of "FTQ retirement"
 
+  it should "retain an uncommitted prefix after edge writeback and taken redirect" in {
+    test(new FTQ).withAnnotations(Seq(VerilatorBackendAnnotation)) { dut =>
+      init(dut); allocate(dut, 0)
+      dut.io.fromIfu.valid.poke(true.B)
+      for (slot <- 0 until 2) {
+        dut.io.fromIfu.bits.inst_mask(slot).poke(true.B)
+        dut.io.fromIfu.bits.ftqOffset(slot).poke(slot.U)
+      }
+      dut.io.fromIfu.bits.trailingHalf.valid.poke(true.B)
+      dut.clock.step()
+      clear(dut.io.fromIfu.bits)
+      dut.io.fromIfu.bits.inst_mask(0).poke(true.B)
+      dut.io.fromIfu.bits.ftqOffset(0).poke(3.U)
+      dut.clock.step()
+      dut.io.fromIfu.valid.poke(false.B)
+      redirect(dut, 0, 1)
+      for (index <- 1 until params.ftqSize) allocate(dut, index)
+      // No ROB commits have occurred. The second packet cannot retire the
+      // still-pending prefix, even though redirect has discarded its tail.
+      dut.clock.step(4)
+      dut.io.fromBpu.s1.ready.expect(false.B)
+      commit(dut, 0, Seq(0, 1))
+      dut.io.fromBpu.s1.ready.expect(true.B)
+    }
+  }
+
+  it should "train both committed CFIs with their retained stage metadata before reuse" in {
+    test(new FTQ).withAnnotations(Seq(VerilatorBackendAnnotation)) { dut =>
+      init(dut); allocate(dut, 0)
+      dut.io.fromBpu.s2.valid.poke(true.B)
+      dut.io.fromBpu.s2.bits.stage2Pred.valid.poke(true.B)
+      dut.io.fromBpu.s2.bits.stage2Stage1Meta.poke(0x1234.U)
+      dut.io.fromBpu.s2.bits.stage2Meta.poke(0x5678.U)
+      dut.clock.step(); dut.io.fromBpu.s2.valid.poke(false.B)
+      dut.io.fromIfu.valid.poke(true.B)
+      for (slot <- Seq(0, 2)) {
+        dut.io.fromIfu.bits.inst_mask(slot).poke(true.B)
+        dut.io.fromIfu.bits.ftqOffset(slot).poke(slot.U)
+      }
+      dut.clock.step(); dut.io.fromIfu.valid.poke(false.B)
+      for (index <- 1 until params.ftqSize) allocate(dut, index)
+      for ((c, lane) <- dut.io.fromBackend.commit.zipWithIndex) {
+        c.valid.poke(true.B); c.pc.poke((BigInt("80000000", 16) + lane * 4).U)
+        c.is_br.poke(true.B); c.resolved.poke(true.B); c.cfi_type.poke(CFI_BR)
+        c.actual_taken.poke((lane == 1).B)
+      }
+      dut.io.toBpu.commitHistory.bits.branchMask.expect(3.U)
+      dut.io.toBpu.commitHistory.bits.takenBits.expect(2.U)
+      dut.clock.step(); dut.io.fromBackend.commit.foreach(_.valid.poke(false.B))
+      dut.io.fromBpu.s1.ready.expect(false.B)
+      var observed = Seq.empty[Int]
+      for (_ <- 0 until 7) {
+        if (dut.io.toBpu.update.valid.peek().litToBoolean) {
+          val u = dut.io.toBpu.update.bits
+          observed :+= u.cfi_idx.bits.peek().litValue.toInt
+          u.stage1Meta.expect(0x1234.U); u.stage2Meta.expect(0x5678.U)
+          u.actualTaken.expect((observed.last == 2).B)
+          dut.io.fromBpu.s1.ready.expect(false.B)
+        }
+        dut.clock.step()
+      }
+      assert(observed == Seq(0, 2), s"Lost or repeated CFI updates: $observed")
+      dut.io.fromBpu.s1.ready.expect(true.B)
+    }
+  }
+
   it should "keep the last-slot branch allocated until it actually commits" in {
-    test(new FTQ) { dut =>
+    test(new FTQ).withAnnotations(Seq(VerilatorBackendAnnotation)) { dut =>
       init(dut)
       allocate(dut, 0)
       // Only the last parcel owns an instruction; earlier parcels are empty.
@@ -92,7 +158,7 @@ class FTQRetirementTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   it should "ignore completed entries discarded by an older redirect" in {
-    test(new FTQ) { dut =>
+    test(new FTQ).withAnnotations(Seq(VerilatorBackendAnnotation)) { dut =>
       init(dut)
       allocate(dut, 0)
       allocate(dut, 1)

@@ -184,6 +184,20 @@ object superscalar extends ScalaModule {
     }
   }
 
+  object performanceTest extends ScalaTests with TestModule.ScalaTest {
+    def ivyDeps = Agg(ivy"edu.berkeley.cs::chiseltest:6.0.0")
+    def sources = T.sources {
+      Seq(PathRef(superscalar.millSourcePath / "test" / "scala" / "superscalar" / "perf"))
+    }
+  }
+
+  object bpuTest extends ScalaTests with TestModule.ScalaTest {
+    def ivyDeps = Agg(ivy"edu.berkeley.cs::chiseltest:6.0.0")
+    def sources = T.sources {
+      Seq(PathRef(superscalar.millSourcePath / "test" / "scala" / "superscalar" / "frontend" / "BPU"))
+    }
+  }
+
   object icacheTest extends ScalaTests with TestModule.ScalaTest {
     def ivyDeps = Agg(ivy"edu.berkeley.cs::chiseltest:6.0.0")
     def sources = T.sources {
@@ -194,7 +208,8 @@ object superscalar extends ScalaModule {
   object ftqTest extends ScalaTests with TestModule.ScalaTest {
     def ivyDeps = Agg(ivy"edu.berkeley.cs::chiseltest:6.0.0")
     def sources = T.sources {
-      Seq(PathRef(superscalar.millSourcePath / "test" / "scala" / "superscalar" / "frontend" / "FTQRetirementTest.scala"))
+      Seq("FTQRetirementTest.scala", "FtqCommitTrackerTest.scala")
+        .map(name => PathRef(superscalar.millSourcePath / "test" / "scala" / "superscalar" / "frontend" / name))
     }
   }
 
@@ -202,7 +217,8 @@ object superscalar extends ScalaModule {
     def ivyDeps = Agg(ivy"edu.berkeley.cs::chiseltest:6.0.0")
     def sources = T.sources {
       val frontendTests = superscalar.millSourcePath / "test" / "scala" / "superscalar" / "frontend"
-      Seq("IBufferTest.scala", "IFUTest.scala", "FTQRetirementTest.scala", "FrontendBpuTimingTest.scala")
+      Seq("IBufferTest.scala", "IFUTest.scala", "FTQRetirementTest.scala", "FrontendBpuTimingTest.scala",
+        "JalPredictionCheckerTest.scala", "IFUJalCorrectionTest.scala", "FTQJalRecoveryTest.scala", "FtqCommitTrackerTest.scala")
         .map(name => PathRef(frontendTests / name))
     }
   }

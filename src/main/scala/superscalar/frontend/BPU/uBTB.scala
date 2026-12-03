@@ -74,7 +74,9 @@ class uBTB(params: uBTBParams)(implicit p: Parameters) extends SSModule {
   // Request state is captured at S0; the parallel tag compare and payload
   // selection happen in S1. There is no memory read in this path.
   val s1Tag = RegEnable(s0FetchTag, 0.U(tagSz.W), s0RequestValid)
-  val s1Pc = RegEnable(io.bpuReq.s0_vpc, 0.U(ssParams.vaddrBitsExtended.W), s0RequestValid)
+  val s0BlockPc = io.bpuReq.s0_vpc &
+    (~((ssParams.fetchBytes - 1).U(ssParams.vaddrBitsExtended.W)))
+  val s1Pc = RegEnable(s0BlockPc, 0.U(ssParams.vaddrBitsExtended.W), s0RequestValid)
   val s1Valid = RegInit(false.B)
   when (io.flush) {
     s1Valid := false.B
@@ -85,17 +87,33 @@ class uBTB(params: uBTBParams)(implicit p: Parameters) extends SSModule {
   }
 
   val s1HitVec = VecInit(table.map(entry => s1Valid && entry.valid && entry.tag === s1Tag))
-  val s1Hit = s1HitVec.reduce(_ || _)
-  val s1HitEntry = Mux1H(s1HitVec, table)
+  val liveHit = s1HitVec.reduce(_ || _)
+  val liveEntry = Mux1H(s1HitVec, table)
+  // A training write can modify the register table while FTQ holds this
+  // request. Freeze the selected response, not just its PC and valid bit.
+  val heldValid = RegInit(false.B)
+  val heldHit = RegInit(false.B)
+  val heldEntry = RegInit(0.U.asTypeOf(new Entry))
+  when (io.flush || io.stageFire(1)) {
+    heldValid := false.B
+  }.elsewhen (s1Valid && !heldValid) {
+    heldEntry := liveEntry
+    heldHit := liveHit
+    heldValid := true.B
+  }
+  val s1Hit = s1Valid && Mux(heldValid, heldHit, liveHit)
+  val s1HitEntry = Mux(heldValid, heldEntry, liveEntry)
 
   for (bank <- 0 until bankWidth) {
-    val branchHit = s1Hit && s1HitEntry.banks(bank).isCfi && s1HitEntry.banks(bank).isBranch
+    val cfiHit = s1Hit && s1HitEntry.banks(bank).isCfi
+    val branchHit = cfiHit && s1HitEntry.banks(bank).isBranch
     io.bpuResp(bank) := 0.U.asTypeOf(new BranchPrediction)
     io.bpuResp(bank).stage := 1.U
-    when (branchHit) {
+    when (cfiHit) {
       io.bpuResp(bank).valid := true.B
-      io.bpuResp(bank).taken := s1HitEntry.banks(bank).counter(1)
-      io.bpuResp(bank).is_br := true.B
+      io.bpuResp(bank).taken := Mux(branchHit, s1HitEntry.banks(bank).counter(1), true.B)
+      io.bpuResp(bank).is_br := branchHit
+      io.bpuResp(bank).is_jal := !branchHit
       io.bpuResp(bank).predicted_pc :=
         (s1Pc.asSInt + (bank << 1).S + s1HitEntry.banks(bank).offset).asUInt
     }
@@ -134,27 +152,36 @@ class uBTB(params: uBTBParams)(implicit p: Parameters) extends SSModule {
     val isSelectedCfi = delayedUpdate.bits.cfi_idx.valid &&
       delayedUpdate.bits.cfi_idx.bits === bank.U
     val isBranch = delayedUpdate.bits.br_mask(bank)
-    val isCfi = isBranch || (isSelectedCfi &&
-      (delayedUpdate.bits.cfi_is_jal || delayedUpdate.bits.cfi_is_jalr))
+    val isJal = isSelectedCfi &&
+      (delayedUpdate.bits.cfi_is_jal || delayedUpdate.bits.cfi_is_jalr)
+    val isMentioned = isBranch || isJal
     val wasTaken = isSelectedCfi && (
       (delayedUpdate.bits.cfi_is_br && delayedUpdate.bits.cfi_taken) ||
-      delayedUpdate.bits.cfi_is_jal || delayedUpdate.bits.cfi_is_jalr
+      isJal
     )
-    val oldCounter = Mux(updateHit, updateBase.banks(bank).counter, 0.U)
-    val newCounter = Mux(updateHit, ctrUpdate(oldCounter, wasTaken),
+    val oldBank = updateBase.banks(bank)
+    val oldCounter = oldBank.counter
+    val knownBranch = updateHit && oldBank.isCfi && oldBank.isBranch && isBranch
+    val newCounter = Mux(knownBranch, ctrUpdate(oldCounter, wasTaken),
       Mux(wasTaken, 3.U, 0.U))
 
-    // A committed update describes the complete fetch block. Clearing an
-    // unmentioned bank prevents a displaced CFI from surviving under the new
-    // tag, while preserving all fields when no update is being written.
-    updatedEntry.banks(bank).isCfi := isCfi
-    updatedEntry.banks(bank).isBranch := isBranch
-    updatedEntry.banks(bank).counter := newCounter
-    updatedEntry.banks(bank).offset := Mux(
-      isSelectedCfi && delayedUpdate.bits.cfi_taken && delayedUpdate.bits.is_commit_update,
-      updateOffset,
-      Mux(updateHit, updateBase.banks(bank).offset, 0.S(offsetSz.W))
-    )
+    val updatedBank = Wire(new BankEntry)
+    updatedBank := oldBank
+    when (isMentioned) {
+      updatedBank.isCfi := true.B
+      updatedBank.isBranch := isBranch
+      updatedBank.counter := newCounter
+      updatedBank.offset := Mux(
+        isSelectedCfi && delayedUpdate.bits.cfi_taken && delayedUpdate.bits.is_commit_update,
+        updateOffset,
+        oldBank.offset
+      )
+    }.elsewhen (!updateHit) {
+      // A new tag starts with an empty row. An existing tag keeps every
+      // unmentioned CFI because FTQ sends a per-commit mask.
+      updatedBank := 0.U.asTypeOf(new BankEntry)
+    }
+    updatedEntry.banks(bank) := updatedBank
   }
 
   when (delayedUpdate.valid && delayedUpdate.bits.is_commit_update) {

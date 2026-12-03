@@ -71,15 +71,23 @@ class GShareWrapper(implicit p: Parameters) extends BasePredictor {
   )
   io.resp.stage := 2.U  // Stage 2
 
-  // 对 BPU 的 ready 回报：
-  // 目前简化为“永远 ready”，如果以后需要内部反压，可以在 GShare 内部增加 buffer 再改写这里
-  io.stageReady(0) := true.B
+  // SRAM training writes occupy the Stage-2 read port one cycle after the
+  // FTQ update arrives. Tell BPU's normal s0/s1-ready handshake to hold the
+  // next request; register storage retains the always-ready behavior.
+  val conditionalTrainingUpdate = io.update.valid && io.update.bits.is_commit_update &&
+    io.update.bits.cfi_is_br
+  val gshareTrainingWriteBusy = if (ssParams.storageType.isSram) {
+    RegNext(conditionalTrainingUpdate, init = false.B)
+  } else {
+    false.B
+  }
+  io.stageReady(0) := !gshareTrainingWriteBusy
   io.stageReady(1) := true.B
   io.stageReady(2) := true.B
   
   // 适配更新接口
   val gshare_update = Wire(Valid(new GShareUpdate))
-  gshare_update.valid := io.update.valid && io.update.bits.is_commit_update
+  gshare_update.valid := conditionalTrainingUpdate
   gshare_update.bits.pc := io.update.bits.pc
   gshare_update.bits.ghr := io.update.bits.ghr
   gshare_update.bits.taken := io.update.bits.cfi_taken
@@ -87,7 +95,17 @@ class GShareWrapper(implicit p: Parameters) extends BasePredictor {
   gshare_update.bits.slot_idx := io.update.bits.cfi_idx.bits
   // 传递meta（从Composer拆分后的meta）
   gshare_update.bits.meta := io.update.bits.meta
-  gshare.io.update := gshare_update
+  // L1BTB's SRAM wrapper delays the same committed update by one cycle to
+  // match its registered read/write port. Align GShare's SRAM write with it:
+  // a lookup accepted in the commit-update cycle completes from its captured
+  // read data, and the following cycle is the single shared training-write
+  // bubble. Register storage keeps its original same-cycle update behavior.
+  val gshareUpdatePort = if (ssParams.storageType.isSram) {
+    RegNext(gshare_update, 0.U.asTypeOf(gshare_update))
+  } else {
+    gshare_update
+  }
+  gshare.io.update := gshareUpdatePort
 
 
 

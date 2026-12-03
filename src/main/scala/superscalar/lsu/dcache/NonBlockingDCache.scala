@@ -109,7 +109,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   val replacer = PLRUReplacer(nSets, nWays)
   
   // ========== LoadPipe 实例化 ==========
-  val loadPipes = Seq.fill(nLoadPipes)(Module(new LoadPipe(params)))
+  val loadPipes = Seq.tabulate(nLoadPipes)(i => Module(new LoadPipe(params, i)))
   val mainPipe = Module(new MainPipe(params))
   // Defaults must precede both load and MainPipe updates. A late DontCare
   // overwrites the load updates and leaves replacement enabled on idle cycles.
@@ -649,6 +649,14 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   io.perf <> DontCare
   io.perf.load_hit := VecInit(loadPipes.map(_.io.perf.hit)).asUInt
   io.perf.load_miss := VecInit(loadPipes.map(_.io.perf.miss)).asUInt
+  superscalar.perf.PerformanceAnalysis.observe("dcache_memory", Seq(
+    "acquire_requests" -> missQueue.io.mem_acquire.fire.asUInt,
+    "acquire_blocked_cycles" -> (missQueue.io.mem_acquire.valid && !missQueue.io.mem_acquire.ready).asUInt,
+    "refill_lines" -> missQueue.io.refill_req.fire.asUInt,
+    "response_beats" -> tl_d.fire.asUInt,
+    "response_blocked_cycles" -> (tl_d.valid && !tl_d.ready).asUInt,
+    "writeback_or_probe_requests" -> mainPipe.io.wb_req.fire.asUInt
+  ))
 
   // io.perf.store_hit := mainPipe.io.store_resp.valid && mainPipe.io.store_resp.bits.success
   // // replay 不计为真正 miss（未分配 MSHR）

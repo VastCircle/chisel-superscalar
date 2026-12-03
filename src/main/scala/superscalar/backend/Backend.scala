@@ -523,6 +523,15 @@ class Backend(implicit p: Parameters) extends SSModule {
   
   val commitCount = PopCount(rob.io.commit.map(i => i.valid && !i.is_walk))
   csrUnits.head.io.commitCount := commitCount
+  superscalar.perf.PerformanceAnalysis.observe("core", Seq(
+    "cycles" -> 1.U(1.W),
+    "retired_instructions" -> commitCount,
+    "retire_idle_cycles" -> (commitCount === 0.U).asUInt,
+    "retire_full_cycles" -> (commitCount === ssParams.commitWidth.U).asUInt,
+    "frontend_empty_cycles" -> (!io.fromFrontend.ibuf.map(_.valid).reduce(_ || _)).asUInt,
+    "frontend_backpressured_cycles" -> io.fromFrontend.ibuf.map(x => x.valid && !x.ready).reduce(_ || _).asUInt,
+    "frontend_accepted_slots" -> PopCount(io.fromFrontend.ibuf.map(_.fire))
+  ))
   io.mmuCsr := csrUnits.head.io.mmuCsr
   io.sfence.valid := false.B
   io.sfence.bits := 0.U.asTypeOf(new SfenceReq)

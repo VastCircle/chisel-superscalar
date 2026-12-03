@@ -536,6 +536,36 @@ class LSUSystemIntegrationTest extends AnyFlatSpec with ChiselScalatestTester {
       }
     }
 
+    it should s"complete an older cached replay while younger MMIO loads wait for ROB head with $storage arrays" in {
+      run(storage, "cached-replay-before-mmio") { d =>
+        d.memory.blockResponses = true
+        val older = d.allocate(false, BigInt("80002000", 16))
+        d.head(older)
+        d.send(older)
+        d.until("older cached load waits for refill")(d.coverage("load-replay-1") > 0)
+        // The real uncache buffer has four entries. Five younger loads expose
+        // the cycle: a full buffer blocks S3, so the older cached replay in S2
+        // cannot complete and none of the MMIO loads can become ROB head.
+        val younger = (0 until 5).map { _ =>
+          val op = d.allocate(false, BigInt("10000000", 16), size = 0, mmio = true)
+          d.send(op)
+          op
+        }
+        d.idle(12)
+        assert(d.device.transactions.isEmpty, "younger MMIO reached the device before ROB head")
+        d.memory.blockResponses = false
+        d.until("older cached replay bypasses waiting MMIO loads")(d.done(older.id))
+        d.commit(older)
+        for (op <- younger) {
+          d.head(op)
+          d.until("ROB-head MMIO completes exactly once")(d.done(op.id))
+          d.commit(op)
+        }
+        assert(d.device.transactions.count(_._1 == 4) == younger.size)
+        d.drain()
+      }
+    }
+
     it should s"gate MMIO by commit and ROB head and serialize device responses with $storage arrays" in {
       run(storage, "mmio-ordering") { d =>
         val address = BigInt("10000023", 16)

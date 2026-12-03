@@ -77,7 +77,7 @@ class BPU(implicit p: Parameters) extends SSModule {
     }
     val has_taken = takens.reduce(_ || _)
     val taken_idx = PriorityEncoder(VecInit(takens))
-    val predicted_pc = Mux1H(VecInit(takens), preds.map(_.predicted_pc))
+    val predicted_pc = PriorityMux(takens.zip(preds.map(_.predicted_pc)))
     (has_taken, taken_idx, predicted_pc)
   }
 
@@ -117,12 +117,11 @@ class BPU(implicit p: Parameters) extends SSModule {
     when(has_taken) {
       selectedPred.is_br := preds(taken_idx).is_br
       selectedPred.is_jal := preds(taken_idx).is_jal
-      selectedPred.ghr := preds(taken_idx).ghr
     }.otherwise {
       selectedPred.is_br := false.B
       selectedPred.is_jal := false.B
-      selectedPred.ghr := resp_ghr
     }
+    selectedPred.ghr := resp_ghr
     selectedPred.stage := stage
     selectedPred.ftqPtr := ftqPtr
     selectedPred.redirect := redirect
@@ -151,6 +150,7 @@ class BPU(implicit p: Parameters) extends SSModule {
   
   // ========== GHR管理 ==========
   val ghr = Module(new GHR)
+  ghr.io.commitUpdate := io.fromFtq.commitHistory
 
   val reset_pc = io.initPC
 
@@ -267,14 +267,37 @@ class BPU(implicit p: Parameters) extends SSModule {
   // 检查是否有预测器正在复位（如uBTB）
   val anyPredictorResetting = predictorStages.map(_.doing_reset).reduce(_ || _)
 
+  // SRAM-backed Stage 2 predictors share a read/write port. GShare's commit
+  // update is aligned with L1BTB's existing one-cycle write pipeline. A lookup
+  // accepted with the update captures its read response first; defer only new
+  // requests in the common write cycle. Otherwise a missing SRAM read is
+  // indistinguishable from a completed BTB miss and S2 may override a taken S1
+  // path with fall-through.
+  val committedPredictorUpdate = io.fromFtq.update.valid &&
+    io.fromFtq.update.bits.is_commit_update
+  val updateNeedsSramPort = committedPredictorUpdate &&
+    (ssParams.bpuUseL1BTB.B || (ssParams.bpuUseGShare.B && io.fromFtq.update.bits.cfi_is_br))
+  val delayedBtbWrite = RegNext(updateNeedsSramPort, init = false.B)
+  val stage2TrainingPortBusy = if (ssParams.storageType.isSram &&
+    (ssParams.bpuUseGShare || ssParams.bpuUseL1BTB)) delayedBtbWrite else false.B
+
   // These are the actual transfer offers to FTQ. Keep the internally visible
   // stage fire tied to the same offer so flush and backpressure cannot drift.
   val s1OutValid = s1_valid && s2_ready &&
     !io.fromFtq.redirect.valid && !s1_flush
   val s2OutValid = s2_valid && !io.fromFtq.redirect.valid && !s2_flush
 
-  s0_fire := s1_ready && !anyPredictorResetting && s1_pred_ready &&
+  val s0CanFire = s1_ready && !anyPredictorResetting &&
     !io.fromFtq.redirect.valid && !internalFlush && !s2_redirect
+  // Match XiangShan's component-ready arbitration: predictor SRAM writes
+  // lower s1_ready, and this shared fire holds the PC/history request token.
+  s0_fire := s0CanFire && s1_pred_ready
+  when (stage2TrainingPortBusy && s0CanFire) {
+    assert(!s1_pred_ready, "Stage-2 SRAM write must block a new BPU lookup")
+  }
+  superscalar.perf.PerformanceAnalysis.observe("bpu_control", Seq(
+    "prediction_port_stall_cycles" -> (s0CanFire && stage2TrainingPortBusy).asUInt
+  ))
   s1_fire := s1OutValid && io.toFtq.s1.ready
   s2_fire := s2OutValid && io.toFtq.s2.ready
   // s3_fire := s3_valid 
@@ -338,15 +361,12 @@ class BPU(implicit p: Parameters) extends SSModule {
   val mergedStage2Resp = Wire(Valid(new PredictorResponse))
   // val mergedStage3Resp = Wire(Valid(new PredictorResponse))
   
-  mergedStage1Resp.bits := 0.U.asTypeOf(new PredictorResponse)
-  when (s1_fire) {
-    mergedStage1Resp.bits := stage1Resp
-    mergedStage1Resp.bits.ghr := s1_ghr
-  }
-  mergedStage1Resp.valid := s1_fire && !s1_flush
+  mergedStage1Resp.bits := stage1Resp
+  mergedStage1Resp.bits.ghr := s1_ghr
+  mergedStage1Resp.valid := s1_valid && !s1_flush
   
 
-  mergedStage2Resp.valid := s2_fire && !s2_flush
+  mergedStage2Resp.valid := s2_valid && !s2_flush
 
   val preds = VecInit((0 until ssParams.bankWidth).map { i =>
 
@@ -374,10 +394,8 @@ class BPU(implicit p: Parameters) extends SSModule {
 
 
   mergedStage2Resp.bits := 0.U.asTypeOf(new PredictorResponse)
-  when (s2_fire) {
-    mergedStage2Resp.bits.preds := preds
-    mergedStage2Resp.bits.ghr := s2_ghr
-  }
+  mergedStage2Resp.bits.preds := preds
+  mergedStage2Resp.bits.ghr := s2_ghr
                              
   // meta：优先使用方向预测器（GShare）的 meta（目前为 0），其次 L1BTB，再次 Stage1
   mergedStage2Resp.bits.stage := 2.U
@@ -438,7 +456,9 @@ class BPU(implicit p: Parameters) extends SSModule {
     val mask = (0 until ssParams.bankWidth).map { i =>
       val isConditional = fetchMask(i) && preds(i).valid && preds(i).is_br
       val include = isConditional && !stopped
-      stopped = stopped || (include && preds(i).taken)
+      val takenCfi = fetchMask(i) && preds(i).valid && preds(i).taken &&
+        (preds(i).is_br || preds(i).is_jal)
+      stopped = stopped || takenCfi
       include
     }
     VecInit(mask).asUInt
@@ -532,6 +552,24 @@ class BPU(implicit p: Parameters) extends SSModule {
     redirect = s2_redirect
   )
 
+  if (p(superscalar.perf.PerformanceAnalysisEnabledKey)) {
+    val observation = Wire(Valid(new superscalar.perf.BpuPerformancePrediction))
+    observation.valid := s2_fire
+    observation.bits.ftqPtr := s2_ftqPtr
+    observation.bits.pc := s2_pc
+    observation.bits.rawValid := VecInit(stage2DirResp.preds.map(_.valid)).asUInt
+    observation.bits.rawTaken := VecInit(stage2DirResp.preds.map(_.taken)).asUInt
+    observation.bits.btbHits := VecInit(stage2L1Resp.preds.map(_.valid)).asUInt
+    observation.bits.btbBranches := VecInit(stage2L1Resp.preds.map(_.is_br)).asUInt
+    observation.bits.fetchMask := s2_mask(ssParams.bankWidth - 1, 0)
+    observation.bits.selectedTaken := s2_selectedPred.taken
+    observation.bits.selectedIndex := s2_selectedPred.cfi_idx.bits
+    chisel3.util.experimental.BoringUtils.addSource(
+      observation, superscalar.perf.BpuCommitPerformanceMonitor.predictionName,
+      disableDedup = true
+    )
+  }
+
   // The S1 prediction is the next-PC decision for a simultaneous S0 request.
   // Keep this bypass until PC and speculative-history state are retimed as one
   // XiangShan-style NPC snapshot; otherwise S0 re-issues the previous block
@@ -551,6 +589,8 @@ class BPU(implicit p: Parameters) extends SSModule {
   toFtqBundle.stage1Pred.bits := s1_selectedPred
   toFtqBundle.stage1Meta := stage1MetaNow
   toFtqBundle.stage2Meta := stage2MetaNow
+  toFtqBundle.stage2RawValid := VecInit(stage2DirResp.preds.map(_.valid)).asUInt
+  toFtqBundle.stage2RawTaken := VecInit(stage2DirResp.preds.map(_.taken)).asUInt
   toFtqBundle.stage2Stage1Pred.valid := s2_valid && !s2_flush
   toFtqBundle.stage2Stage1Pred.bits := stage2Stage1Pred
   toFtqBundle.stage2Stage1Meta := stage2Stage1Meta
@@ -602,7 +642,9 @@ class BPU(implicit p: Parameters) extends SSModule {
   ghr_restore.bits := Mux(
     startRequest,
     0.U,
-    Mux(redirect_req.valid, redirect_history, s2_history_after_prediction)
+    Mux(redirect_req.valid,
+      Mux(io.fromFtq.redirectHistory.valid, io.fromFtq.redirectHistory.bits, redirect_history),
+      s2_history_after_prediction)
   )
   
   // ========== PC更新 ==========
@@ -645,21 +687,12 @@ class BPU(implicit p: Parameters) extends SSModule {
       predictorStages(i).io.update := predictorUpdate
     }
     
-    // 更新GHR（非推测更新）
-    val ghr_update = Wire(Valid(new GHRUpdate))
-    ghr_update.valid := true.B
-    ghr_update.bits.brNum := PopCount(update.bits.br_mask)
-    ghr_update.bits.branchMask := update.bits.br_mask
-    ghr_update.bits.takenBits := update.bits.br_mask & Fill(ssParams.bankWidth, update.bits.cfi_taken)
-    ghr.io.commitUpdate := ghr_update
   }.otherwise {
     // 不更新时，所有预测器的update都无效
     predictorStages.foreach { stage =>
       stage.io.update.valid := false.B
       stage.io.update.bits := 0.U.asTypeOf(new PredictorUpdate)
     }
-    ghr.io.commitUpdate.valid := false.B
-    ghr.io.commitUpdate.bits := 0.U.asTypeOf(new GHRUpdate)
   }
 
 }

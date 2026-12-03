@@ -51,6 +51,7 @@ class LoadStoreWaitHarness(implicit p: Parameters) extends SSModule {
   queue.io.uncache.resp.valid := false.B
   queue.io.uncache.resp.bits := 0.U.asTypeOf(queue.io.uncache.resp.bits)
   load.io.redirect := 0.U.asTypeOf(load.io.redirect)
+  load.io.robHead := 0.U.asTypeOf(load.io.robHead)
   load.io.storeConflict := 0.U.asTypeOf(load.io.storeConflict)
   load.io.tlb.req.ready := true.B
   load.io.tlb.resp := 0.U.asTypeOf(load.io.tlb.resp)

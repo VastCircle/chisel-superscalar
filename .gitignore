@@ -47,7 +47,9 @@ webtalk*.log
 ucli.key
 tools/u280/difftest/__pycache__/
 tools/__pycache__/
-tools/u280/difftest/U280DiffSoc.sv
+**/__pycache__/
+*.pyc
+# U280DiffSoc.sv is maintained platform RTL used by the performance-mode flow.
 
 # Local planning, external checkouts, and generated simulation collateral
 .planning/

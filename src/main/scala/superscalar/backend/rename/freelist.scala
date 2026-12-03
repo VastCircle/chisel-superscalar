@@ -187,8 +187,12 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
     val headPtrAllocate = headPtr + PopCount(alloc_fires)
     val headPtrOHAllocate = headPtrOHVec(PopCount(alloc_fires))
 
-    // 请求ready
-    val req_readys = io.req.zipWithIndex.map{case (req,i) => req.valid && PopCount(io.req.take(i).map(_.valid)) <= freeRegCnt}
+    // Request lane i only when the earlier valid lanes leave a free register.
+    // Keep ready independent of this lane's valid so Rename can safely gate
+    // the Decoupled transfer without introducing a combinational self-loop.
+    val req_readys = io.req.zipWithIndex.map { case (_, i) =>
+      PopCount(io.req.take(i).map(_.valid)) < freeRegCnt
+    }
 
     // io.req.map(_.ready := req_readys(_))
     io.req.zipWithIndex.map{ case(req, index)=> req.ready := req_readys(index)}

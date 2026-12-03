@@ -1,5 +1,7 @@
 ROOT := $(abspath ../..)
 COLLATERAL ?= $(ROOT)/build/soc/collateral
+CORE_CONFIG ?= baseline
+TSMC28_ROOT ?= $(COLLATERAL)/tsmc28-superscalar-sram-$(CORE_CONFIG)
 BUILD_DIR ?= $(ROOT)/build/sbuffer-replay-test
 VCS ?= vcs
 VCS_HOME ?= $(abspath $(dir $(shell command -v $(VCS)))/..)
@@ -8,7 +10,7 @@ VCS_HOME ?= $(abspath $(dir $(shell command -v $(VCS)))/..)
 
 # Generate current RTL plus the TSMC28 wrappers/models before the standalone run.
 generate:
-	$(MAKE) -C $(ROOT) soc-sim-collateral STORAGE=sram SOC_COLLATERAL_SRAM_TECH=tsmc28
+	$(MAKE) -C $(ROOT) soc-sim-collateral STORAGE=sram SOC_COLLATERAL_SRAM_TECH=tsmc28 CORE_CONFIG=$(CORE_CONFIG)
 
 compile:
 	@test -f $(COLLATERAL)/SBuffer.sv || { echo 'Run make generate first'; exit 1; }
@@ -22,8 +24,8 @@ compile:
 		$(COLLATERAL)/SBuffer.sv $(COLLATERAL)/SbufferData.sv \
 		$(COLLATERAL)/dataEvict.sv $(COLLATERAL)/dataFwdActive_0.sv \
 		$(COLLATERAL)/dataFwdInflight_0.sv \
-		$(COLLATERAL)/soc.mems.tsmc28.v $(ROOT)/sim/tsmc28_superscalar_custom_mems.sv \
-		-F $(COLLATERAL)/tsmc28-superscalar-sram/integration/tt.v.f \
+		$(COLLATERAL)/soc.mems.tsmc28.v $(TSMC28_ROOT)/integration/custom_mems.v \
+		-F $(TSMC28_ROOT)/integration/tt.v.f \
 		$(ROOT)/sim/tsmc28_superscalar_fault_sanitize.sv \
 		-o $(BUILD_DIR)/simv -Mdir=$(BUILD_DIR)/csrc -l compile.log
 

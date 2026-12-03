@@ -302,6 +302,7 @@ class LSU(implicit p: Parameters) extends SSModule {
     
     // 控制信号
     loadUnit.io.redirect := io.redirect
+    loadUnit.io.robHead := io.robHead
   }
 
   dcache.io.atomicReq <> atomicsUnit.io.dcache.req

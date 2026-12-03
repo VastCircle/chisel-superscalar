@@ -124,9 +124,11 @@ class ICacheMissUnit(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Paramete
 
     val mshrIdx = io.mem.d.bits.source
     val beatIdx = mshrs(mshrIdx).beatCount
-    val refillData = io.mem.d.bits.data
-    val refillLine = Wire(Vec(refillCycles, UInt(wordBits.W)))
-    val lastBeat = beatIdx === (refillCycles - 1).U
+    val refillData = Wire(Vec(refillBeats, UInt((SSTileLink.beatBytes * 8).W)))
+    refillData := mshrs(mshrIdx).data.asUInt.asTypeOf(refillData)
+    refillData(beatIdx) := io.mem.d.bits.data
+    val refillLine = refillData.asUInt.asTypeOf(Vec(refillCycles, UInt(wordBits.W)))
+    val lastBeat = beatIdx === (refillBeats - 1).U
     val drainOnly = mshrs(mshrIdx).cancelled || io.fencei
     val nextEntry = WireDefault(mshrs(mshrIdx))
 
@@ -135,10 +137,7 @@ class ICacheMissUnit(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Paramete
 
     // Reconstruct the full line from the stored beats plus the current beat.
     // The pipe only wakes up when the whole line is available.
-    for (beat <- 0 until refillCycles) {
-      refillLine(beat) := mshrs(mshrIdx).data(beat)
-    }
-    refillLine(beatIdx) := refillData
+    // Pack narrow bus beats into fetch words in increasing address order.
     nextEntry.cancelled := mshrs(mshrIdx).cancelled || io.fencei
     nextEntry.beatCount := beatIdx + 1.U
     when(!drainOnly) {

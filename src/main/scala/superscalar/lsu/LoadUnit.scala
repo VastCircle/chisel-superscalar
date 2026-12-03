@@ -7,6 +7,7 @@ import superscalar.common._
 import superscalar.backend.BackendParams
 import superscalar.backend.exu.{MemoryRequest}
 import superscalar.backend.BackendBundles.ExuOutBundle
+import superscalar.backend.rob.RobPtr
 import superscalar.lsu.dcache._
 import superscalar._
 import utility._
@@ -60,6 +61,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
     
     // 控制信号
     val redirect = Flipped(Valid(new RedirectBundle))
+    val robHead = Input(new RobPtr)
     
     // 重发接口
     val replay = Flipped(Decoupled(new LoadReplayReq))
@@ -378,6 +380,10 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s2_dcache_mshr_replay = s2_dcache_replay_mshr && !s2_forward_success
   val s2_dcache_array_conflict_replay = s2_dcache_replay_array_conflict && !s2_forward_success
   val s2_tlb_need_replay = s2_tlb_miss
+  // A younger uncached load must not occupy S3 while waiting for ROB-head
+  // permission: it would block an older cached replay behind it. Park it in
+  // its existing LQ entry and retry when it is the oldest instruction.
+  val s2_uncache_wait = s2_uncache && (s2_req.uop.rob_ptr =/= io.robHead)
   val s2_cache_need_replay = !s2_uncache && (
     (s2_dcache_miss && !s2_forward_success) ||  // forward 失败时，dcache miss 需要 replay
     s2_forward_wait_replay ||
@@ -386,16 +392,18 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   )
   val s2_need_replay = !s2_has_exception && (
     s2_tlb_need_replay ||
+    s2_uncache_wait ||
     s2_cache_need_replay ||
     s2_store_conflict
   )
 
   val s2_replay_case = Mux(s2_tlb_miss, LoadReplayCauses.tlbMiss.U(4.W),
+    Mux(s2_uncache_wait, LoadReplayCauses.uncacheWait.U(4.W),
     Mux(s2_store_conflict, LoadReplayCauses.storeLoadConflict.U(4.W),
       Mux(s2_forward_wait_replay, LoadReplayCauses.storeDataWait.U(4.W),
         Mux(s2_dcache_array_conflict_replay, LoadReplayCauses.dataArrayConflict.U(4.W),
           Mux(s2_dcache_mshr_replay, LoadReplayCauses.mshrBackpressure.U(4.W),
-            LoadReplayCauses.mshrRefill.U(4.W))))))
+            LoadReplayCauses.mshrRefill.U(4.W)))))))
 
   val s2_stq_ptr = Wire(new stqPtr)
   s2_stq_ptr := s2_req.uop.stq_ptr
@@ -449,7 +457,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   // Faults complete locally even when PMA classifies the address as MMIO.
   // Sending them to the uncached buffer would lose the exception and allow
   // a denied access to reach the device once the load becomes ROB head.
-  val s3_uncache = RegEnable(s2_uncache && !s2_has_exception, false.B, s2_fire)
+  val s3_uncache = RegEnable(s2_uncache && !s2_has_exception && !s2_need_replay, false.B, s2_fire)
   val s3_mmio = RegEnable(s2_mmio && !s2_has_exception, false.B, s2_fire)
   
   val s3_req = RegEnable(s2_req, s2_fire )

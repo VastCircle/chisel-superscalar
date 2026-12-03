@@ -16,11 +16,13 @@ import freechips.rocketchip.util.AsyncResetReg
 
 import superscalar.system.{ExampleSuperscalarSystem, SuperscalarBringupConfig, WithSuperscalarCoreProfile}
 import superscalar.BranchPredictionPerfEvents
+import superscalar.perf.{PerformanceAnalysis, PerformanceAnalysisEnabledKey, PerformanceWindowController}
 import superscalar.common.{BackendDebugSignals, SSCoreConfigs, SSCoreParams, SSCoreParamsKey, StorageType, U280DebugSignals}
 
-private class SuperscalarSocDifftestConfig(storageType: StorageType, coreConfig: String) extends Config(
+private class SuperscalarSocDifftestConfig(storageType: StorageType, coreConfig: String, performanceAnalysis: Boolean = false) extends Config(
   new Config((site, _, up) => {
     case DebugModuleKey => None
+    case PerformanceAnalysisEnabledKey => performanceAnalysis
     // The SoC-level U280 debug Bundle is outside the LazyTile hierarchy, so
     // its widths must follow the same selected profile as the processor tile.
     case SSCoreParamsKey => SSCoreConfigs(coreConfig, SSCoreParams(storageType = storageType))
@@ -125,6 +127,24 @@ class SuperscalarSocSim(hardwareMemory: Boolean = false, dramSim3: Boolean = fal
   DifftestPerf("bpu_conditional_direction_correct", branchPredictionPerf.conditionalDirectionCorrect)
 
   val perfControl = LogPerfControl()
+  if (p(PerformanceAnalysisEnabledKey)) {
+    val window = Module(new PerformanceWindowController)
+    window.io.uart := uartOut
+    window.io.terminal := perfControl.dump
+    BoringUtils.addSource(window.io.control, PerformanceAnalysis.controlName, disableDedup = true)
+    PerformanceAnalysis.observe("bpu", Seq(
+      "prediction_requests" -> branchPredictionPerf.predictionRequests,
+      "s1_taken_predictions" -> branchPredictionPerf.s1TakenPredictions,
+      "s2_overrides" -> branchPredictionPerf.s2Overrides,
+      "cfi_resolved" -> branchPredictionPerf.cfiResolved,
+      "conditional_resolved" -> branchPredictionPerf.conditionalResolved,
+      "direction_mispredicts" -> branchPredictionPerf.directionMispredicts,
+      "target_mispredicts" -> branchPredictionPerf.targetMispredicts,
+      "total_mispredicts" -> branchPredictionPerf.totalMispredicts,
+      "correct_predictions" -> branchPredictionPerf.correctPredictions,
+      "conditional_direction_correct" -> branchPredictionPerf.conditionalDirectionCorrect
+    ))
+  }
   val cfiResolvedCounter = RegInit(0.U(64.W))
   val conditionalResolvedCounter = RegInit(0.U(64.W))
   val correctPredictionCounter = RegInit(0.U(64.W))
@@ -283,16 +303,18 @@ object GenerateSocSimTop extends App {
   val hardwareMemory = args.contains("--hardware-memory")
   val dramSim3 = args.contains("--with-dramsim3")
   val emitCollateral = args.contains("--emit-collateral")
+  val performanceAnalysis = args.contains("--perf-counters")
+  require(!performanceAnalysis || !hardwareMemory, "--perf-counters currently supports simulation builds only")
   val (coreConfig, coreConfigArgs) = SSCoreConfigs.parseArgs(args)
   val (storageType, storageArgs) = parseStorage(coreConfigArgs)
   val generatorArgs = storageArgs.filter(arg =>
-    arg != "--hardware-memory" && arg != "--with-dramsim3" && arg != "--emit-collateral"
+    arg != "--hardware-memory" && arg != "--with-dramsim3" && arg != "--emit-collateral" && arg != "--perf-counters"
   )
   val (chiselArgs, firtoolOpts) = DifftestModule.parseArgs(generatorArgs)
   implicit val p: Parameters = if (hardwareMemory) {
     new SuperscalarSocHardwareConfig(storageType, coreConfig)
   } else {
-    new SuperscalarSocDifftestConfig(storageType, coreConfig)
+    new SuperscalarSocDifftestConfig(storageType, coreConfig, performanceAnalysis)
   }
 
   val outputDir = parseTargetDir(args)

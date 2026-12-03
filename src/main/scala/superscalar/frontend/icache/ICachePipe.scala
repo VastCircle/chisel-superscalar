@@ -222,6 +222,24 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
     s1_refillData,
     io.missResp.bits.data(s1_rowIdx)
   )
+  // Count one translated classification, not every held-valid cycle.
+  val perfClassified = s1_fire && !s1_flush && !s1_ae && !s1_pf
+  superscalar.perf.PerformanceAnalysis.observe("icache", Seq(
+    "probe_accepts" -> io.req.fire.asUInt,
+    "classified" -> perfClassified.asUInt,
+    "tag_hits" -> (perfClassified && s1_cacheHit).asUInt,
+    "tag_misses" -> (perfClassified && !s1_cacheHit).asUInt,
+    "refill_bypass" -> (perfClassified && s1_refillHit).asUInt,
+    "array_service" -> (perfClassified && !s1_refillHit && s1_cacheHit).asUInt,
+    "miss_wait" -> (perfClassified && !s1_refillHit && !s1_cacheHit).asUInt,
+    "existing_mshr_wait" -> (perfClassified && !s1_refillHit && !s1_cacheHit && s1_hasSameBlockMshr).asUInt,
+    "miss_allocations" -> io.missAlloc.fire.asUInt,
+    "refill_lines" -> io.refillTagWrite.valid.asUInt,
+    "tlb_wait_cycles" -> (s1_valid && !s1_flush && s1_tlbresp.miss).asUInt,
+    "array_wait_cycles" -> (s1_valid && !s1_flush && !io.readReady).asUInt,
+    "mshr_slot_wait_cycles" -> (s2_valid && !s2_flush && s2.action === ICachePipeAction.waitSlot).asUInt,
+    "refill_wait_cycles" -> (s2_valid && !s2_flush && s2.action === ICachePipeAction.waitFill).asUInt
+  ))
   val s1_replWay = if (isDM) 0.U else LFSR(16)(log2Ceil(numWays) - 1, 0)
 
   val s1_resp = WireDefault(0.U.asTypeOf(new ICachePipeS2(cacheConfig, nMSHR)))
@@ -319,6 +337,8 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   io.resp.bits.fetchMask := s2.req.fetchMask
   io.resp.bits.cfi_idx := s2.req.cfi_idx
   io.resp.bits.predTarget := s2.req.predTarget
+  io.resp.bits.rawPredValid := s2.req.rawPredValid
+  io.resp.bits.rawPredTaken := s2.req.rawPredTaken
   io.resp.bits.data := s2.respData
   io.resp.bits.ae := s2.ae
   io.resp.bits.pf := s2.pf

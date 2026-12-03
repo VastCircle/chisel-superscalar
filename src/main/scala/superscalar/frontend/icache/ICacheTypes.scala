@@ -1,5 +1,6 @@
 package superscalar.frontend.icache
 
+import bus.tilelink.SSTileLink
 import chisel3._
 import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
@@ -22,6 +23,10 @@ case class ICacheConfig(
 
   val offsetBits = log2Ceil(blockSize)
   val indexBits = log2Ceil(numSets)
+  require(blockSize >= SSTileLink.beatBytes && blockSize % SSTileLink.beatBytes == 0,
+    "cache line must contain a whole number of TileLink beats")
+  val refillBeats = blockSize / SSTileLink.beatBytes
+  // Array rows hold fetch words; the memory bus can be narrower than a row.
   val refillCycles = blockSize / fetchBytes
   require(refillCycles % numBanks == 0, "numBanks must evenly divide refillCycles")
   val wordBits = fetchBytes * 8
@@ -52,6 +57,8 @@ class ICacheFetchReq(implicit p: Parameters) extends SSBundle {
   val fetchMask = UInt(ssParams.fetchWidth.W)
   val cfi_idx = Valid(UInt(log2Ceil(ssParams.fetchWidth).W))
   val predTarget = UInt(ssParams.vaddrBitsExtended.W)
+  val rawPredValid = UInt(ssParams.bankWidth.W)
+  val rawPredTaken = UInt(ssParams.bankWidth.W)
 }
 
 class ICacheFetchResp(cacheConfig: ICacheConfig)(implicit p: Parameters) extends SSBundle {
@@ -62,6 +69,8 @@ class ICacheFetchResp(cacheConfig: ICacheConfig)(implicit p: Parameters) extends
   val fetchMask = UInt(ssParams.fetchWidth.W)
   val cfi_idx = Valid(UInt(log2Ceil(ssParams.fetchWidth).W))
   val predTarget = UInt(ssParams.vaddrBitsExtended.W)
+  val rawPredValid = UInt(ssParams.bankWidth.W)
+  val rawPredTaken = UInt(ssParams.bankWidth.W)
   val data = UInt(cacheConfig.wordBits.W)
   val ae = Bool()
   val pf = Bool()

@@ -790,6 +790,15 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   // 响应信号
   val s3_store_replay_fire = s3_fire && s3_store_repaly
   val s3_store_hit_fire = s3_fire && (s3_req_type === REQ_STORE) && s3_hit
+  superscalar.perf.PerformanceAnalysis.observe("dcache_store", Seq(
+    "lookup_attempts" -> (s2_fire && s2_req_type === REQ_STORE).asUInt,
+    "tag_hits" -> (s2_fire && s2_req_type === REQ_STORE && s2_hit).asUInt,
+    "tag_misses" -> (s2_fire && s2_req_type === REQ_STORE && !s2_hit).asUInt,
+    "miss_accepted" -> io.store_miss_alloc.fire.asUInt,
+    "replay_results" -> s3_store_replay_fire.asUInt,
+    "hit_responses" -> s3_store_hit_fire.asUInt,
+    "s2_held_cycles" -> (s2_valid && s2_req_type === REQ_STORE && !s2_fire).asUInt
+  ))
   val refill_store_fire = io.refill_resp.valid && io.refill_resp.bits.is_store
   val s3_atomic_fire = s3_fire && (s3_req_type === REQ_ATOMIC)
 

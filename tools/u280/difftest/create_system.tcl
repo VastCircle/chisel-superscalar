@@ -17,6 +17,7 @@ set_property board_part $board_part [current_project]
 set_property target_language Verilog [current_project]
 
 read_verilog -sv [file join $rtl_dir SimTop.sv]
+read_verilog -sv [file join $script_dir U280PerfMailbox.sv]
 set soc_rtl [file join $script_dir U280DiffSoc.sv]
 read_verilog $soc_rtl
 set_property file_type Verilog [get_files $soc_rtl]
@@ -252,7 +253,10 @@ set gpio [create_bd_cell -type ip -vlnv xilinx.com:ip:axi_gpio:2.0 axi_gpio_0]
 set_property -dict [list \
   CONFIG.C_ALL_OUTPUTS {1} \
   CONFIG.C_DOUT_DEFAULT {0x00000003} \
-  CONFIG.C_GPIO_WIDTH {2} \
+  CONFIG.C_GPIO_WIDTH {32} \
+  CONFIG.C_IS_DUAL {1} \
+  CONFIG.C_GPIO2_WIDTH {32} \
+  CONFIG.C_ALL_INPUTS_2 {1} \
 ] $gpio
 
 set axi_bypass_cc [create_bd_cell -type ip -vlnv xilinx.com:ip:axi_clock_converter:2.1 axi_bypass_clock_converter]
@@ -278,9 +282,9 @@ set_property -dict [list CONFIG.C_OPERATION {not} CONFIG.C_SIZE {1}] $cpu_resetn
 set reset_invert [create_bd_cell -type ip -vlnv xilinx.com:ip:util_vector_logic:2.0 resetn_inv]
 set_property -dict [list CONFIG.C_OPERATION {not} CONFIG.C_SIZE {1}] $reset_invert
 set gpio_cpu_reset_slice [create_bd_cell -type ip -vlnv xilinx.com:ip:xlslice:1.0 gpio_cpu_reset_slice]
-set_property -dict [list CONFIG.DIN_WIDTH {2} CONFIG.DIN_FROM {0} CONFIG.DIN_TO {0} CONFIG.DOUT_WIDTH {1}] $gpio_cpu_reset_slice
+set_property -dict [list CONFIG.DIN_WIDTH {32} CONFIG.DIN_FROM {0} CONFIG.DIN_TO {0} CONFIG.DOUT_WIDTH {1}] $gpio_cpu_reset_slice
 set gpio_c2h_reset_slice [create_bd_cell -type ip -vlnv xilinx.com:ip:xlslice:1.0 gpio_c2h_reset_slice]
-set_property -dict [list CONFIG.DIN_WIDTH {2} CONFIG.DIN_FROM {1} CONFIG.DIN_TO {1} CONFIG.DOUT_WIDTH {1}] $gpio_c2h_reset_slice
+set_property -dict [list CONFIG.DIN_WIDTH {32} CONFIG.DIN_FROM {1} CONFIG.DIN_TO {1} CONFIG.DOUT_WIDTH {1}] $gpio_c2h_reset_slice
 set c2h_resetn_inv [create_bd_cell -type ip -vlnv xilinx.com:ip:util_vector_logic:2.0 c2h_resetn_inv]
 set_property -dict [list CONFIG.C_OPERATION {not} CONFIG.C_SIZE {1}] $c2h_resetn_inv
 set c2h_s_resetn_and [create_bd_cell -type ip -vlnv xilinx.com:ip:util_vector_logic:2.0 c2h_s_resetn_and]
@@ -363,6 +367,9 @@ connect_bd_net [get_bd_pins resetn_inv/Res] [get_bd_pins clk_wiz_0/reset] [get_b
 connect_bd_net [get_bd_pins ddr4_0/c0_init_calib_complete] [get_bd_pins proc_sys_reset_0/dcm_locked]
 connect_bd_net [get_bd_pins proc_sys_reset_0/peripheral_reset] [get_bd_pins reset_or/Op1]
 connect_bd_net [get_bd_pins axi_gpio_0/gpio_io_o] [get_bd_pins gpio_cpu_reset_slice/Din] [get_bd_pins gpio_c2h_reset_slice/Din]
+connect_bd_net [get_bd_pins axi_gpio_0/gpio_io_o] [get_bd_pins u280_diff_soc_0/perf_control]
+connect_bd_net [get_bd_pins u280_diff_soc_0/perf_read_data] [get_bd_pins axi_gpio_0/gpio2_io_i]
+connect_bd_net [get_bd_pins proc_sys_reset_0/peripheral_reset] [get_bd_pins u280_diff_soc_0/ref_reset]
 connect_bd_net [get_bd_pins gpio_cpu_reset_slice/Dout] [get_bd_pins reset_or/Op2]
 connect_bd_net [get_bd_pins reset_or/Res] [get_bd_pins cpu_resetn_inv/Op1]
 connect_bd_net [get_bd_pins cpu_resetn_inv/Res] [get_bd_pins proc_sys_reset_2/ext_reset_in]

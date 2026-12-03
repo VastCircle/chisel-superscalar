@@ -120,15 +120,13 @@ class GShare(implicit p: Parameters) extends SSModule {
     s1_valid := false.B
   }.elsewhen (s0_fire) {
     s1_valid := pht_read_valid
-  }.otherwise {
-    // SyncReadMem output is unspecified when read enable is low.  A
-    // predictor response is only live for the cycle that carried a read.
+  }.elsewhen (s1_fire) {
     s1_valid := false.B
   }
 
   val s1_pht_entry = if (singlePortedPht) {
     pht.readWrite(
-      pht_write_addr,
+      Mux(pht_write_en, pht_write_addr, s0_index),
       pht_write_data,
       pht_read_valid || pht_write_en,
       pht_write_en
@@ -136,12 +134,27 @@ class GShare(implicit p: Parameters) extends SSModule {
   } else {
     pht.read(s0_index, s0_req_valid)
   } // Vec(bankWidth, UInt(2.W))
+
+  // A stalled response must carry its SRAM payload with its valid bit. The
+  // raw SyncReadMem output is not defined after a disabled read or a training
+  // write, so keeping only s1_valid would still lose the prediction.
+  val s1_hold_valid = RegInit(false.B)
+  val s1_hold_entry = RegInit(VecInit(Seq.fill(ssParams.bankWidth)(0.U(2.W))))
+  when (io.flush || doing_reset) {
+    s1_hold_valid := false.B
+  }.elsewhen (s1_fire) {
+    s1_hold_valid := false.B
+  }.elsewhen (s1_valid && !s1_hold_valid) {
+    s1_hold_entry := s1_pht_entry
+    s1_hold_valid := true.B
+  }
+  val s1_pht_entry_held = Mux(s1_hold_valid, s1_hold_entry, s1_pht_entry)
   
   // Stage 2: 输出预测结果（为每个槽位生成预测）
   // 按 s1_fire 节拍推进：只有当上一阶段 fire 时，才更新本阶段寄存器
   val s1_pht_entry_safe = Mux(
     s1_valid,
-    s1_pht_entry,
+    s1_pht_entry_held,
     VecInit(Seq.fill(ssParams.bankWidth)(0.U(2.W)))
   )
   val s2_pht_entry = RegEnable(
@@ -164,8 +177,7 @@ class GShare(implicit p: Parameters) extends SSModule {
     s2_valid := false.B
   }.elsewhen (s1_fire) {
     s2_valid := s1_valid
-  }.otherwise {
-    // Do not keep a stale response alive while the BPU stage is stalled.
+  }.elsewhen (s2_fire) {
     s2_valid := false.B
   }
 
@@ -189,12 +201,55 @@ class GShare(implicit p: Parameters) extends SSModule {
   val update_index = update_meta.index
   val old_ctrs = update_meta.ctrs
   val slot_idx = update.bits.slot_idx
+
+  // Several in-flight branches can hash to the same PHT row and carry
+  // snapshots from before either branch trained it. Forward the newest row
+  // written by this predictor so a later update cannot overwrite an earlier
+  // counter change with stale prediction metadata. This mirrors BOOM's small
+  // write-bypass table; the SRAM port arbitration above handles the separate
+  // physical read/write collision problem.
+  private val numWriteBypassEntries = 2
+  val writeBypassValid = RegInit(VecInit(Seq.fill(numWriteBypassEntries)(false.B)))
+  val writeBypassIndex = Reg(Vec(numWriteBypassEntries, UInt(indexWidth.W)))
+  val writeBypassData = Reg(Vec(
+    numWriteBypassEntries,
+    Vec(ssParams.bankWidth, UInt(2.W))
+  ))
+  val writeBypassEnq = RegInit(0.U(log2Ceil(numWriteBypassEntries).W))
+  val writeBypassHits = VecInit((0 until numWriteBypassEntries).map { i =>
+    writeBypassValid(i) && writeBypassIndex(i) === update_index
+  })
+  val writeBypassHit = writeBypassHits.asUInt.orR
+  val writeBypassHitIdx = PriorityEncoder(writeBypassHits)
+  val forwardedOldCtrs = Mux(
+    writeBypassHit,
+    writeBypassData(writeBypassHitIdx),
+    old_ctrs
+  )
+
   val new_ctrs = Wire(Vec(ssParams.bankWidth, UInt(2.W)))
   for (i <- 0 until ssParams.bankWidth) {
     when(i.U === slot_idx) {
-      new_ctrs(i) := ctrUpdate(old_ctrs(i), update.bits.taken)
+      new_ctrs(i) := ctrUpdate(forwardedOldCtrs(i), update.bits.taken)
     }.otherwise {
-      new_ctrs(i) := old_ctrs(i)
+      new_ctrs(i) := forwardedOldCtrs(i)
+    }
+  }
+
+  val trainingWrite = update.valid && !doing_reset
+  superscalar.perf.PerformanceAnalysis.observe("bpu_gshare", Seq(
+    "lookup_reads" -> pht_read_valid.asUInt,
+    "training_writes" -> trainingWrite.asUInt,
+    "training_write_bypass_hits" -> (trainingWrite && writeBypassHit).asUInt
+  ))
+  when (trainingWrite) {
+    when (writeBypassHit) {
+      writeBypassData(writeBypassHitIdx) := new_ctrs
+    }.otherwise {
+      writeBypassValid(writeBypassEnq) := true.B
+      writeBypassIndex(writeBypassEnq) := update_index
+      writeBypassData(writeBypassEnq) := new_ctrs
+      writeBypassEnq := writeBypassEnq + 1.U
     }
   }
 

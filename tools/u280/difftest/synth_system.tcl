@@ -16,6 +16,7 @@ set_property top u280_difftest_wrapper [current_fileset]
 set_property verilog_define SYNTHESIS [current_fileset]
 set difftest_header [file join $build_dir build generated-src DifftestMacros.v]
 set soc_rtl [file join $script_dir U280DiffSoc.sv]
+set perf_rtl [file join $script_dir U280PerfMailbox.sv]
 set simtop_rtl [file join $build_dir rtl SimTop.sv]
 if {![file isfile $difftest_header]} {
   error "Missing generated DiffTest macro header $difftest_header"
@@ -44,6 +45,8 @@ add_files -fileset u280_difftest_u280_diff_soc_0_0 -norecurse $difftest_header
 set_property file_type {Verilog Header} [get_files -of_objects [get_filesets u280_difftest_u280_diff_soc_0_0] $difftest_header]
 set_property include_dirs [list [file dirname $difftest_header]] [get_filesets u280_difftest_u280_diff_soc_0_0]
 add_files -fileset u280_difftest_u280_diff_soc_0_0 -norecurse $soc_rtl
+add_files -fileset u280_difftest_u280_diff_soc_0_0 -norecurse $perf_rtl
+set_property file_type SystemVerilog [get_files -of_objects [get_filesets u280_difftest_u280_diff_soc_0_0] $perf_rtl]
 set_property file_type Verilog [get_files -of_objects [get_filesets u280_difftest_u280_diff_soc_0_0] $soc_rtl]
 add_files -fileset u280_difftest_u280_diff_soc_0_0 -norecurse $simtop_rtl
 set_property file_type SystemVerilog [get_files -of_objects [get_filesets u280_difftest_u280_diff_soc_0_0] $simtop_rtl]
@@ -64,7 +67,7 @@ set soc_dcp [file join $build_dir vivado u280_difftest.gen sources_1 bd u280_dif
 set run_dcp [file join [get_property DIRECTORY $soc_run] [file tail $soc_dcp]]
 set soc_checkpoint_hook [file join $script_dir copy_soc_checkpoint.tcl]
 set newest_soc_source 0
-foreach source [list $soc_rtl $simtop_rtl] {
+foreach source [list $soc_rtl $simtop_rtl $perf_rtl] {
   set newest_soc_source [expr {max($newest_soc_source, [file mtime $source])}]
 }
 set need_soc_synth [expr {![file isfile $run_dcp] || [file mtime $run_dcp] < $newest_soc_source}]

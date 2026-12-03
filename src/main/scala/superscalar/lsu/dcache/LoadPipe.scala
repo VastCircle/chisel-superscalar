@@ -17,7 +17,7 @@ import utility.DataHoldBypass
  * - Stage 3: 更新替换算法状态
  * 
  */
-class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends SSModule {
+class LoadPipe(params: NonBlockingDCacheParams, perfIndex: Int = 0)(implicit p: Parameters) extends SSModule {
   val io = IO(new Bundle {
     // 来自 LoadUnit 的请求
     val req = Flipped(new DCacheLoadIO(params))
@@ -286,6 +286,24 @@ class LoadPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   // // ========== 性能计数器 ==========
   io.perf.hit := s2_fire && s2_hit && !s2_data_array_conflict
   io.perf.miss := s2_fire && !s2_hit
+  // Invalidated SRAM responses are replay attempts, not usable tag lookups.
+  // Reissued loads count again; this is not a per-uop first-access metric.
+  val perfClassified = s2_fire && !s2_data_array_conflict
+  superscalar.perf.PerformanceAnalysis.observe(s"dcache_load$perfIndex", Seq(
+    "probe_accepts" -> s0_fire.asUInt,
+    "attempts" -> s2_fire.asUInt,
+    "classified" -> perfClassified.asUInt,
+    "tag_hits" -> (perfClassified && s2_hit).asUInt,
+    "tag_misses" -> (perfClassified && !s2_hit).asUInt,
+    "mshr_forwarded_misses" -> (perfClassified && !s2_hit && s2_mshr_hit).asUInt,
+    "array_hit_and_mshr_forward" -> (perfClassified && s2_hit && s2_mshr_hit).asUInt,
+    "array_replays" -> (s2_fire && s2_data_array_conflict).asUInt,
+    "mshr_requests" -> io.mshr_alloc.valid.asUInt,
+    "mshr_accepted" -> io.mshr_alloc.fire.asUInt,
+    "mshr_full_replays" -> (perfClassified && !s2_hit && !s2_mshr_hit && !io.mshr_alloc.ready).asUInt,
+    "s0_blocked_cycles" -> (s0_valid && !s0_ready).asUInt,
+    "s1_held_cycles" -> (s1_valid && !s1_kill && !s1_can_advance).asUInt
+  ))
   
   // ========== 调试信息 ==========
   when (s2_fire && s2_hit) {

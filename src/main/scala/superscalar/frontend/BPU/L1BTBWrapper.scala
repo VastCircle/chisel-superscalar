@@ -39,7 +39,7 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
   l1btb.io.bpuReq.s0_valid := io.req.valid && !l1btb.io.doing_reset
   l1btb.io.bpuReq.s0_vpc   := io.req.bits.pc
 
-  // L1BTB 不感知 flush，由 Wrapper 在输出侧丢弃无效预测
+  // The shared flush also cancels any locally held SRAM response.
 
   // ===== 响应缓存 & 对外节拍 =====
   //
@@ -53,6 +53,7 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
   l1btb.io.stageFire(0) := io.stageFire(0)  // 控制 S0 -> S1 推进
   l1btb.io.stageFire(1) := io.stageFire(1)  // S1 ->
   l1btb.io.stageFire(2) := io.stageFire(2)          // S2 -> 输出
+  l1btb.io.flush := io.flush
 
 
 
@@ -68,7 +69,7 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
     resp.preds := VecInit((0 until ssParams.bankWidth).map { i =>
       val pred = Wire(new BranchPrediction)
       // L1BTB 提供 is_br / is_jal / predicted_pc：
-      pred.taken        := false.B // 方向由 GShare/PHT 提供，这里不使用
+      pred.taken        := l1btb.io.bpuResp(i).taken
       pred.is_br        := l1btb.io.bpuResp(i).is_br
       pred.is_jal       := l1btb.io.bpuResp(i).is_jal
       pred.predicted_pc := l1btb.io.bpuResp(i).predicted_pc
@@ -97,7 +98,14 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
   // 对 BPU 的 ready 回报：
   // - Stage2：当本地有缓存响应时认为 ready（允许 BPU 在本拍消费）
   // - 其他 stage 对 L1BTB 无意义，恒为 true
-  io.stageReady(0) := true.B
+  // L1BTB registers the committed update internally before its SRAM write.
+  // Expose that occupied cycle through BPU's normal component-ready handshake.
+  val l1BtbTrainingWriteBusy = if (ssParams.storageType.isSram) {
+    RegNext(io.update.valid, init = false.B)
+  } else {
+    false.B
+  }
+  io.stageReady(0) := !l1BtbTrainingWriteBusy
   io.stageReady(1) := true.B
   io.stageReady(2) := true.B
 

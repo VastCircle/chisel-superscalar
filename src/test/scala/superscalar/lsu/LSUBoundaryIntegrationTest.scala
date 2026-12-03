@@ -104,6 +104,7 @@ class LSUBoundaryHarness(implicit p: Parameters) extends SSModule {
   sq.io.redirect := io.redirect
   lq.io.redirect := io.redirect
   load.io.redirect := io.redirect
+  load.io.robHead := 0.U.asTypeOf(load.io.robHead)
   store.io.redirect := io.redirect
   sq.io.tlbWakeup := 0.U.asTypeOf(sq.io.tlbWakeup)
   lq.io.tlbWakeup := 0.U.asTypeOf(lq.io.tlbWakeup)

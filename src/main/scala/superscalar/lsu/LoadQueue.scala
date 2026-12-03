@@ -273,6 +273,11 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
       tlbWakeup_rr.valid && (entry.vaddr.bits(38, 12) === tlbWakeup_rr.bits.vpn)) {
       can_replay_regs(idx) := true.B
     }
+    when (entry.valid && entry.need_replay &&
+      entry.replay_case === LoadReplayCauses.uncacheWait.U &&
+      entry.uop.rob_ptr === io.robHead) {
+      can_replay_regs(idx) := true.B
+    }
   }
 
 

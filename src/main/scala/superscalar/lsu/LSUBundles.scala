@@ -22,6 +22,7 @@ object LoadReplayCauses {
   val tlbMiss = 4
   val dataArrayConflict = 5
   val storeLoadConflict = 6
+  val uncacheWait = 7
 }
 
 // Masks use the same unshifted encoding as StoreQueueAddrUpdateReq.

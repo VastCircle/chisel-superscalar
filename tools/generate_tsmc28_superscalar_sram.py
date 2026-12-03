@@ -23,8 +23,8 @@ COMPILER_ROOT = MEMORY_ROOT / (
     "tsn28hpcpuhdspsram_20120200_170a/AN61001_20180125/"
     "TSMCHOME/sram/Compiler/tsn28hpcpuhdspsram_20120200_170a"
 )
-# Keep the physical set small. The three unusual logical geometries are built
-# from heterogeneous-width or over-depth cells in dedicated wrappers.
+# Keep the physical set small. Dedicated wrappers assemble logical memories
+# with profile-dependent widths or depths that the compiler cannot tile.
 SPECS = [
     ("superscalar_sram_1rw_64x8", 64, 8, 4, "s"),
     ("superscalar_sram_1rw_64x80", 64, 80, 4, "s"),
@@ -44,11 +44,24 @@ TEST_PIN_DEFAULTS = {
     "superscalar_sram_1rw_8x256": (2, 0),
 }
 
-# This is the logical inventory emitted by GenerateSocSimTop for the current
-# superscalar configuration.  The foundry compiler receives the physical
-# cells in SPECS; this table documents how MacroCompiler and the three custom
-# wrappers assemble those cells back into the logical memories.
-LOGICAL_MEMORIES = [
+# These are the logical memories that are stable across core profiles.  Width
+# and mask geometry for the predictor and I-cache data are read from the
+# generated inventory below; those fields legitimately differ between the
+# baseline and mega profiles.
+LOGICAL_MEMORY_NAMES = (
+    "tagArray_ext",
+    "dataBanks_0_ext",
+    "meta_0_ext",
+    "btb_0_ext",
+    "pht_ext",
+    "dataEvict_ext",
+    "tagArray_0_ext",
+    "dataArrayBanks_0_ext",
+    "metaArraySram_ext",
+    "mem_ext",
+)
+
+FIXED_LOGICAL_MEMORIES = [
     {
         "module_name": "tagArray_ext",
         "depth": 64,
@@ -61,7 +74,7 @@ LOGICAL_MEMORIES = [
         "module_name": "dataBanks_0_ext",
         "depth": 64,
         "width": 1024,
-        "mask_granularity": 64,
+        "mask_granularity": None,
         "implementation": "macrocompiler_width_split",
         "physical_macros": ["superscalar_sram_1rw_64x128"],
         "instances_per_logical": 8,
@@ -69,30 +82,29 @@ LOGICAL_MEMORIES = [
     {
         "module_name": "meta_0_ext",
         "depth": 256,
-        "width": 128,
-        "mask_granularity": 32,
-        "implementation": "direct",
-        "physical_macros": ["superscalar_sram_1rw_256x128"],
+        "width": None,
+        "mask_granularity": None,
+        "implementation": "custom_width_wrapper",
+        "physical_macros": [],
+        "wrapper": "integration/custom_mems.v",
     },
     {
         "module_name": "btb_0_ext",
         "depth": 256,
-        "width": 52,
-        "mask_granularity": 13,
+        "width": None,
+        "mask_granularity": None,
         "implementation": "custom_width_wrapper",
-        "physical_macros": [
-            "superscalar_sram_1rw_256x48",
-            "superscalar_sram_1rw_256x8",
-        ],
-        "wrapper": "sim/tsmc28_superscalar_custom_mems.sv",
+        "physical_macros": [],
+        "wrapper": "integration/custom_mems.v",
     },
     {
         "module_name": "pht_ext",
         "depth": 1024,
-        "width": 8,
-        "mask_granularity": 2,
-        "implementation": "direct",
-        "physical_macros": ["superscalar_sram_1rw_1024x8"],
+        "width": None,
+        "mask_granularity": None,
+        "implementation": "custom_width_wrapper",
+        "physical_macros": [],
+        "wrapper": "integration/custom_mems.v",
     },
     {
         "module_name": "dataEvict_ext",
@@ -102,7 +114,7 @@ LOGICAL_MEMORIES = [
         "implementation": "custom_depth_wrapper",
         "physical_macros": ["superscalar_sram_1rw_8x256"],
         "instances_per_logical": 2,
-        "wrapper": "sim/tsmc28_superscalar_custom_mems.sv",
+        "wrapper": "integration/custom_mems.v",
         "address_mapping": "zero_extend_2bit_to_3bit",
     },
     {
@@ -142,37 +154,93 @@ LOGICAL_MEMORIES = [
 ]
 
 
-def validate_logical_inventory(metadata_path: Path) -> None:
-    """Catch a stale SRAM library when the generated RTL changes shape."""
-    if not metadata_path.is_file():
-        raise RuntimeError(f"Missing logical SRAM metadata: {metadata_path}")
-    inventory = json.loads(metadata_path.read_text())
-    actual = {entry["module_name"]: entry for entry in inventory}
-    expected_names = {entry["module_name"] for entry in LOGICAL_MEMORIES}
-    unexpected = sorted(set(actual) - expected_names)
+def _entry(inventory: dict[str, dict], name: str) -> dict:
+    try:
+        return inventory[name]
+    except KeyError as exc:
+        raise RuntimeError(f"Missing logical SRAM entry: {name}") from exc
+
+
+def logical_memories(inventory: dict[str, dict]) -> list[dict]:
+    """Build the physical mapping for the exact generated core profile."""
+    unexpected = sorted(set(inventory) - set(LOGICAL_MEMORY_NAMES))
     if unexpected:
         raise RuntimeError(
             "Unmapped logical memories in current design: " + ", ".join(unexpected)
         )
-    for expected in LOGICAL_MEMORIES:
-        name = expected["module_name"]
-        entry = actual.get(name)
-        if entry is None:
-            raise RuntimeError(f"Missing logical SRAM entry in {metadata_path}: {name}")
+
+    for name in LOGICAL_MEMORY_NAMES:
+        _entry(inventory, name)
+    for expected in FIXED_LOGICAL_MEMORIES:
+        entry = _entry(inventory, expected["module_name"])
         for field in ("depth", "width", "mask_granularity"):
-            if entry.get(field) != expected[field]:
+            expected_value = expected.get(field)
+            if expected_value is not None and entry.get(field) != expected_value:
                 raise RuntimeError(
-                    f"Stale SRAM metadata for {name}: {field}={entry.get(field)!r}, "
-                    f"expected {expected[field]!r}"
+                    f"Unexpected SRAM geometry for {expected['module_name']}: "
+                    f"{field}={entry.get(field)!r}, expected {expected_value!r}"
                 )
 
+    data_banks = _entry(inventory, "dataBanks_0_ext")
+    if data_banks["mask_granularity"] not in (64, 128):
+        raise RuntimeError(f"Unsupported dataBanks_0_ext geometry: {data_banks}")
 
-def logical_memory_map(metadata_path: Path) -> dict:
-    inventory = json.loads(metadata_path.read_text())
-    actual = {entry["module_name"]: entry for entry in inventory}
+    variable = {
+        "meta_0_ext": {
+            (128, 32): (["superscalar_sram_1rw_256x128"], "custom_width_wrapper"),
+            (248, 31): (["superscalar_sram_1rw_256x128"] * 2, "custom_width_wrapper"),
+        },
+        "btb_0_ext": {
+            (52, 13): (["superscalar_sram_1rw_256x48", "superscalar_sram_1rw_256x8"], "custom_width_wrapper"),
+            (104, 13): (["superscalar_sram_1rw_256x128"], "custom_width_wrapper"),
+        },
+        "pht_ext": {
+            (8, 2): (["superscalar_sram_1rw_1024x8"], "custom_width_wrapper"),
+            (16, 2): (["superscalar_sram_1rw_1024x8"] * 2, "custom_width_wrapper"),
+        },
+    }
+    memories = []
+    for expected in FIXED_LOGICAL_MEMORIES:
+        name = expected["module_name"]
+        if name == "dataBanks_0_ext":
+            memories.append({**expected, "mask_granularity": data_banks["mask_granularity"]})
+            continue
+        if name in ("meta_0_ext", "btb_0_ext", "pht_ext"):
+            entry = _entry(inventory, name)
+            key = (entry["width"], entry["mask_granularity"])
+            try:
+                physical_macros, implementation = variable[name][key]
+            except KeyError as exc:
+                raise RuntimeError(f"Unsupported {name} geometry: {entry}") from exc
+            memories.append({
+                **expected,
+                "width": entry["width"],
+                "mask_granularity": entry["mask_granularity"],
+                "physical_macros": physical_macros,
+                "implementation": implementation,
+            })
+            continue
+        memories.append(expected)
+    return memories
+
+
+def read_inventory(metadata_path: Path) -> dict[str, dict]:
+    if not metadata_path.is_file():
+        raise RuntimeError(f"Missing logical SRAM metadata: {metadata_path}")
+    entries = json.loads(metadata_path.read_text())
+    return {entry["module_name"]: entry for entry in entries}
+
+
+def validate_logical_inventory(metadata_path: Path) -> list[dict]:
+    """Validate invariant names and return the profile-specific mapping."""
+    return logical_memories(read_inventory(metadata_path))
+
+
+def logical_memory_map(metadata_path: Path, memories: list[dict]) -> dict:
+    actual = read_inventory(metadata_path)
     mapped = []
     total_physical_instances = 0
-    for expected in LOGICAL_MEMORIES:
+    for expected in memories:
         entry = actual[expected["module_name"]]
         logical_instances = len(entry.get("hierarchy", []))
         components = []
@@ -216,7 +284,79 @@ def logical_memory_map(metadata_path: Path) -> dict:
     }
 
 
-def write_integration_files(root: Path, metadata_path: Path, specs: list[dict]) -> None:
+def custom_wrapper(memory: dict) -> str:
+    """Emit a wrapper for a logical shape that MacroCompiler cannot tile."""
+    width = memory["width"]
+    depth = memory["depth"]
+    mask_granularity = memory["mask_granularity"]
+    addr_width = max(1, (depth - 1).bit_length())
+    mask_width = width // mask_granularity
+    lines = [
+        f"module {memory['module_name']} (",
+        f"  input [{addr_width - 1}:0] RW0_addr,",
+        "  input RW0_clk, RW0_en, RW0_wmode,",
+        f"  input [{width - 1}:0] RW0_wdata,",
+        f"  input [{mask_width - 1}:0] RW0_wmask,",
+        f"  output [{width - 1}:0] RW0_rdata",
+        ");",
+    ]
+    low_bit = 0
+    macro_names = memory["physical_macros"] * memory.get("instances_per_logical", 1)
+    for index, macro_name in enumerate(macro_names):
+        spec = next(spec for spec in SPECS if spec[0] == macro_name)
+        macro_depth, macro_width = spec[1], spec[2]
+        logical_width = min(macro_width, width - low_bit)
+        if logical_width <= 0:
+            raise RuntimeError(f"Physical mapping exceeds {memory['module_name']} width")
+        macro_addr_width = max(1, (macro_depth - 1).bit_length())
+        if macro_addr_width == addr_width:
+            addr_expr = "RW0_addr"
+        elif macro_addr_width > addr_width:
+            addr_expr = f"{{{{{macro_addr_width - addr_width}{{1'b0}}}}, RW0_addr}}"
+        else:
+            raise RuntimeError(f"Physical macro depth is too small for {memory['module_name']}")
+        data_expr = f"RW0_wdata[{low_bit + logical_width - 1}:{low_bit}]"
+        if logical_width < macro_width:
+            data_expr = f"{{{{{macro_width - logical_width}{{1'b0}}}}, {data_expr}}}"
+        lines.extend([
+            f"  wire [{macro_width - 1}:0] macro_d_{index} = {data_expr};",
+            f"  wire [{macro_width - 1}:0] macro_q_{index};",
+            f"  wire [{macro_width - 1}:0] macro_bweb_{index};",
+            "  genvar bit_%d;" % index,
+            "  generate",
+            f"    for (bit_{index} = 0; bit_{index} < {macro_width}; bit_{index} = bit_{index} + 1) begin: mask_{index}",
+            f"      if ({low_bit} + bit_{index} < {width}) begin",
+            f"        assign macro_bweb_{index}[bit_{index}] = ~RW0_wmask[({low_bit} + bit_{index}) / {mask_granularity}];",
+            "      end else begin",
+            f"        assign macro_bweb_{index}[bit_{index}] = 1'b1;",
+            "      end",
+            "    end",
+            "  endgenerate",
+            f"  {macro_name} macro_{index} (",
+            f"    .A({addr_expr}), .CLK(RW0_clk), .CEB(~RW0_en), .WEB(~RW0_wmode),",
+            f"    .D(macro_d_{index}), .Q(macro_q_{index}), .BWEB(macro_bweb_{index}),",
+            f"    .RTSEL(2'b{TEST_PIN_DEFAULTS.get(macro_name, (0, 0))[0]:02b}),",
+            f"    .WTSEL(2'b{TEST_PIN_DEFAULTS.get(macro_name, (0, 0))[1]:02b})",
+            "  );",
+            f"  assign RW0_rdata[{low_bit + logical_width - 1}:{low_bit}] = macro_q_{index}[{logical_width - 1}:0];",
+        ])
+        low_bit += logical_width
+    if low_bit != width:
+        raise RuntimeError(f"Physical mapping does not cover {memory['module_name']} width")
+    lines.append("endmodule")
+    return "\n".join(lines)
+
+
+def write_custom_wrapper(root: Path, memories: list[dict]) -> None:
+    custom = [memory for memory in memories if memory.get("wrapper")]
+    text = "// Generated from the selected core's logical SRAM inventory.\n"
+    text += "\n\n".join(custom_wrapper(memory) for memory in custom) + "\n"
+    (root / "integration" / "custom_mems.v").write_text(text)
+
+
+def write_integration_files(
+    root: Path, metadata_path: Path, specs: list[dict], memories: list[dict]
+) -> None:
     work = root / "uhd"
     integration = root / "integration"
     integration.mkdir(exist_ok=True)
@@ -235,8 +375,9 @@ def write_integration_files(root: Path, metadata_path: Path, specs: list[dict]) 
     (integration / "macros.list").write_text(
         "\n".join(name for name, _, _, _, _ in SPECS) + "\n"
     )
-    memory_map = logical_memory_map(metadata_path)
+    memory_map = logical_memory_map(metadata_path, memories)
     (root / "memory_map.json").write_text(json.dumps(memory_map, indent=2) + "\n")
+    write_custom_wrapper(root, memories)
     manifest = {
         "technology": "TSMC28",
         "compiler": "tsn28hpcpuhdspsram_20120200_170a",
@@ -319,7 +460,7 @@ def main() -> None:
     args = parser.parse_args()
     root = args.root.resolve()
     metadata_path = args.seq_mems_json.resolve()
-    validate_logical_inventory(metadata_path)
+    memories = validate_logical_inventory(metadata_path)
     marker = root / ".complete"
     if marker.is_file():
         for name, _, _, _, _ in SPECS:
@@ -339,6 +480,7 @@ def main() -> None:
                 }
                 for name, depth, width, mux, segment in SPECS
             ],
+            memories,
         )
         print(f"TSMC28 superscalar SRAM library already complete: {root}")
         return
@@ -396,7 +538,7 @@ def main() -> None:
     for name, _, _, _, _ in SPECS:
         check_output(root, name)
 
-    write_integration_files(root, metadata_path, specs)
+    write_integration_files(root, metadata_path, specs, memories)
     marker.write_text("compiler outputs, MDF and TT model list validated\n")
     print(f"Generated and validated {len(SPECS)} TSMC28 macros under {root}")
 

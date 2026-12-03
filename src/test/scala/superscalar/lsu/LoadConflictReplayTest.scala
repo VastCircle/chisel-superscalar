@@ -24,6 +24,7 @@ class LoadConflictReplayTest extends AnyFlatSpec with ChiselScalatestTester {
     zero(dut.io.memReq.bits)
     zero(dut.io.replay.bits)
     zero(dut.io.redirect.bits)
+    zero(dut.io.robHead)
     zero(dut.io.tlb.resp)
     zero(dut.io.storeForward.resp.bits)
     zero(dut.io.storeConflict)

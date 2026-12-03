@@ -35,12 +35,12 @@ SOC_COLLATERAL_VCS ?= $(SOC_COLLATERAL_BUILD_DIR)/simv
 SOC_COLLATERAL_EMU_CONFIG_STAMP ?= $(SOC_COLLATERAL_EMU).config
 SOC_COLLATERAL_VCS_CONFIG_STAMP ?= $(SOC_COLLATERAL_BUILD_DIR)/simv.config
 SOC_COLLATERAL_SRAM_TECH ?= behavioral
-SOC_COLLATERAL_TSMC28_GENERATED_ROOT ?= $(CURDIR)/build/soc/collateral/tsmc28-superscalar-sram
+SOC_COLLATERAL_TSMC28_GENERATED_ROOT ?= $(CURDIR)/build/soc/collateral/tsmc28-superscalar-sram-$(CORE_CONFIG)
 SOC_COLLATERAL_TSMC28_ROOT ?= $(SOC_COLLATERAL_TSMC28_GENERATED_ROOT)
 SOC_COLLATERAL_TSMC28_MDF ?= $(SOC_COLLATERAL_TSMC28_ROOT)/superscalar_sram_library.mdf.json
 SOC_COLLATERAL_TSMC28_VCS_MODEL_FILELIST ?= $(SOC_COLLATERAL_TSMC28_ROOT)/integration/tt.v.f
 SOC_COLLATERAL_TSMC28_VCS_SANITIZER ?= $(CURDIR)/sim/tsmc28_superscalar_fault_sanitize.sv
-SOC_COLLATERAL_TSMC28_CUSTOM_WRAPPER_V ?= $(CURDIR)/sim/tsmc28_superscalar_custom_mems.sv
+SOC_COLLATERAL_TSMC28_CUSTOM_WRAPPER_V ?= $(SOC_COLLATERAL_TSMC28_ROOT)/integration/custom_mems.v
 SOC_COLLATERAL_TSMC28_MACRO_ARGS ?= --library $(SOC_COLLATERAL_TSMC28_MDF)
 SOC_COLLATERAL_MACRO_MODE ?= synflops
 SOC_COLLATERAL_MACRO_ARGS ?=
@@ -347,7 +347,7 @@ soc-sim-collateral-macros: soc-sim-collateral-rtl $(if $(filter tsmc28,$(SOC_COL
 			[ -f "$(SOC_COLLATERAL_TSMC28_MDF)" ] || { echo "缺少 TSMC28 SRAM MDF: $(SOC_COLLATERAL_TSMC28_MDF)"; exit 2; }; \
 			[ -f "$(SOC_COLLATERAL_TSMC28_CUSTOM_WRAPPER_V)" ] || { echo "缺少 superscalar 不规则 SRAM wrapper: $(SOC_COLLATERAL_TSMC28_CUSTOM_WRAPPER_V)"; exit 2; }; \
 			tmp_tsmc_conf="$$(mktemp "$(SOC_COLLATERAL_DIR)/.seq_mems.tsmc28.conf.XXXXXX")"; \
-			awk '$$2 != "meta_ext" && $$2 != "btb_0_ext" && $$2 != "dataEvict_ext" { print }' "$$tmp_conf" > "$$tmp_tsmc_conf"; \
+			awk '$$2 != "meta_ext" && $$2 != "meta_0_ext" && $$2 != "btb_ext" && $$2 != "btb_0_ext" && $$2 != "pht_ext" && $$2 != "dataEvict_ext" { print }' "$$tmp_conf" > "$$tmp_tsmc_conf"; \
 			java -cp "$(TAPEOUT_CLASSPATH)" tapeout.macros.MacroCompiler \
 				-n "$$tmp_tsmc_conf" \
 				-v "$(SOC_COLLATERAL_TSMC28_MACRO_V)" \
@@ -423,6 +423,7 @@ soc-collateral-emu: soc-sim-collateral
 		NUM_CORES=1
 	@mkdir -p "$(dir $(SOC_COLLATERAL_EMU_CONFIG_STAMP))"
 	@printf '%s\n' \
+		'CORE_CONFIG=$(CORE_CONFIG)' \
 		'STORAGE=$(STORAGE)' \
 		'WITH_DRAMSIM3=$(WITH_DRAMSIM3)' \
 		'DRAMSIM3_HOME=$(SOC_DRAMSIM3_HOME_KEY)' \
@@ -436,6 +437,7 @@ soc-collateral-emu: soc-sim-collateral
 soc-collateral-emu-config-check: FORCE
 	@set -e; \
 	 expected="$$(printf '%s\n' \
+		'CORE_CONFIG=$(CORE_CONFIG)' \
 		'STORAGE=$(STORAGE)' \
 		'WITH_DRAMSIM3=$(WITH_DRAMSIM3)' \
 		'DRAMSIM3_HOME=$(SOC_DRAMSIM3_HOME_KEY)' \
@@ -449,6 +451,7 @@ soc-collateral-emu-config-check: FORCE
 	 if [ ! -x "$(SOC_COLLATERAL_EMU)" ] || [ "$$expected" != "$$actual" ]; then \
 		 echo "Collateral 仿真器配置变化，重新构建 $(SOC_COLLATERAL_EMU)"; \
 		 $(MAKE) STORAGE="$(STORAGE)" \
+			CORE_CONFIG="$(CORE_CONFIG)" \
 			WITH_DRAMSIM3="$(WITH_DRAMSIM3)" \
 			DRAMSIM3_HOME="$(DRAMSIM3_HOME)" \
 			SOC_DIFFTEST_CONFIG="$(SOC_DIFFTEST_CONFIG)" \
@@ -472,6 +475,7 @@ soc-collateral-vcs-emu: soc-sim-collateral
 	@mkdir -p "$(SOC_COLLATERAL_BUILD_DIR)" "$(dir $(SOC_COLLATERAL_VCS_CONFIG_STAMP))"
 	@set -eu; \
 	 expected="$$(printf '%s\n' \
+		'CORE_CONFIG=$(CORE_CONFIG)' \
 		'STORAGE=$(STORAGE)' \
 		'SOC_DIFFTEST_CONFIG=$(SOC_DIFFTEST_CONFIG)' \
 		'SOC_COLLATERAL_SRAM_TECH=$(SOC_COLLATERAL_SRAM_TECH)' \
@@ -516,6 +520,7 @@ soc-collateral-vcs-emu: soc-sim-collateral
 		SIM_VFLAGS="$(SOC_COLLATERAL_VCS_SIM_FLAGS)" \
 		NUM_CORES=1
 	@printf '%s\n' \
+		'CORE_CONFIG=$(CORE_CONFIG)' \
 		'STORAGE=$(STORAGE)' \
 		'SOC_DIFFTEST_CONFIG=$(SOC_DIFFTEST_CONFIG)' \
 		'SOC_COLLATERAL_SRAM_TECH=$(SOC_COLLATERAL_SRAM_TECH)' \
@@ -601,6 +606,7 @@ soc-emu: soc-sim-verilog
 		DRAMSIM3_HOME="$(DRAMSIM3_HOME)"
 	@mkdir -p "$(dir $(SOC_EMU_CONFIG_STAMP))"
 	@printf '%s\n' \
+		'CORE_CONFIG=$(CORE_CONFIG)' \
 		'STORAGE=$(STORAGE)' \
 		'WITH_DRAMSIM3=$(WITH_DRAMSIM3)' \
 		'DRAMSIM3_HOME=$(SOC_DRAMSIM3_HOME_KEY)' \
@@ -632,6 +638,7 @@ soc-vcs-clean:
 soc-emu-config-check: FORCE
 	@set -e; \
 	 expected="$$(printf '%s\n' \
+		'CORE_CONFIG=$(CORE_CONFIG)' \
 		'STORAGE=$(STORAGE)' \
 		'WITH_DRAMSIM3=$(WITH_DRAMSIM3)' \
 		'DRAMSIM3_HOME=$(SOC_DRAMSIM3_HOME_KEY)' \
@@ -641,6 +648,7 @@ soc-emu-config-check: FORCE
 	if [ ! -x "$(SOC_EMU)" ] || [ "$$expected" != "$$actual" ]; then \
 		echo "SoC 仿真器配置变化，重新构建 $(SOC_EMU)"; \
 		$(MAKE) WITH_DRAMSIM3="$(WITH_DRAMSIM3)" \
+			CORE_CONFIG="$(CORE_CONFIG)" \
 			STORAGE="$(STORAGE)" \
 			DRAMSIM3_HOME="$(DRAMSIM3_HOME)" \
 			SOC_DIFFTEST_CONFIG="$(SOC_DIFFTEST_CONFIG)" \

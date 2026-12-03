@@ -17,7 +17,7 @@ class ICacheMshrState(cacheConfig: ICacheConfig)(implicit p: Parameters) extends
   val setIdx = UInt(indexBits.W)
   val tag = UInt(tagBits.W)
   val replWay = UInt(log2Ceil(numWays).W)
-  val beatCount = UInt(log2Ceil(refillCycles).W)
+  val beatCount = UInt(math.max(1, log2Ceil(refillBeats)).W)
   val data = Vec(refillCycles, UInt(wordBits.W))
 }
 

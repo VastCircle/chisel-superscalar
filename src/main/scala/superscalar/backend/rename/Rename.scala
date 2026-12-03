@@ -244,12 +244,17 @@ class Rename(implicit p: Parameters) extends SSModule {
 
 
     val t1_branchInRename = VecInit(t1_reqs.map(uop => uop.br_type =/= 0.U))  // B_N = 0.U
+    val t1_needsPdst = VecInit(t1_reqs.map(uop =>
+      uop.ldst =/= 0.U && uop.dst_rtype =/= RT_X
+    ))
     // val t1_branchRobPtr = VecInit(t1_reqs.map(_.rob_ptr))  // 分支指令的 ROB 指针（用于 FreeList）
     // freeList.io.req := t0_freeListReqs
 
     // t1_fire 已经是 dispatch 和 issue 的握手了
     for (i <- 0 until ssParams.renameWidth) {
-      t1_fires(i) := !io.redirect.valid && t1_valids(i) && io.toDispatch(i).ready && !t1_stalls(i) && (((mapTable.io.snapshot_req(i).ready && freeList.io.snapshot_req(i).ready) || !ssParams.EnableSnapShot.asBool) || !t1_branchInRename(i))
+      t1_fires(i) := !io.redirect.valid && t1_valids(i) && io.toDispatch(i).ready && !t1_stalls(i) &&
+        (!t1_needsPdst(i) || freeList.io.req(i).ready) &&
+        (((mapTable.io.snapshot_req(i).ready && freeList.io.snapshot_req(i).ready) || !ssParams.EnableSnapShot.asBool) || !t1_branchInRename(i))
     }
 
     freeList.io.req.zip(t1_reqs).zipWithIndex.foreach{ case ((req, uop),i) =>
