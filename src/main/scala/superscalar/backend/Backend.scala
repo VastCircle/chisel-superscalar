@@ -291,6 +291,7 @@ class Backend(implicit p: Parameters) extends SSModule {
   // ALU 执行单元连接
   val intIqIdx = ssParams.issueParams.indexWhere(_.iqType == IQ_INT)
   val intQueueIssueWidth = ssParams.issueParams(intIqIdx).issueWidth
+  val fastAluWakeups = Wire(Vec(backendParams.numAluExu, Valid(new FastWakeupMeta)))
 
 
   require(intQueueIssueWidth >= backendParams.numAluExu + backendParams.numBruExu,
@@ -314,7 +315,9 @@ class Backend(implicit p: Parameters) extends SSModule {
     dataPathPort: DecoupledIO[regfile.RegisterReadResp],
     issueQueueIdx: Int,
     issueQueuePortIdx: Int,
-    oldestRedirect: ValidIO[RedirectBundle]
+    oldestRedirect: ValidIO[RedirectBundle],
+    fastWakeup: Option[Valid[FastWakeupMeta]] = None,
+    fastWakeupProducerId: Int = 0
   ): Unit = {
     if (ssParams.issueParams(issueQueueIdx).iqType == IQ_MEM) {
       MemRegisterReadStage.connect(dataPathPort, exuReqIO, oldestRedirect)
@@ -326,6 +329,14 @@ class Backend(implicit p: Parameters) extends SSModule {
       val fire1 = dataPathPort.ready && !flush1
 
       val valid1 = generatePipeControl(fire0, fire1, flush1)
+
+      fastWakeup.foreach { wakeup =>
+        val uop = dataPathPort.bits.uop
+        wakeup.valid := fire0 && uop.dst_rtype =/= RT_X && uop.ldst =/= 0.U
+        wakeup.bits.pdest := uop.pdst
+        wakeup.bits.producerId := fastWakeupProducerId.U
+        wakeup.bits.robPtr := uop.rob_ptr
+      }
 
       dontTouch(flush0)
       dontTouch(flush1)
@@ -351,7 +362,9 @@ class Backend(implicit p: Parameters) extends SSModule {
       dataPathPort = dataPath.io.toExeUnits(intIqIdx)(i),
       issueQueueIdx = intIqIdx,
       issueQueuePortIdx = i,
-      oldestRedirect = backendRedirect
+      oldestRedirect = backendRedirect,
+      fastWakeup = Some(fastAluWakeups(i)),
+      fastWakeupProducerId = i
     )
   }
   
@@ -693,6 +706,7 @@ for (i <- 0 until ssParams.commitWidth) {
   
   for (i <- 0 until ssParams.issueParams.length) {
     issueQueues(i).io.FromWriteBack <> issueQueueWbReqs
+    issueQueues(i).io.FromFastWakeup <> fastAluWakeups
     issueQueues(i).io.redirect := backendRedirect
     dontTouch(issueQueues(i).io.redirect)
   }

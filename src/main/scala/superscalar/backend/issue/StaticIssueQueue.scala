@@ -4,6 +4,7 @@ import chisel3._
 import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
+import superscalar.backend.rob.RobPtr
 
 class StaticIssueQueueIO(params: IssueParams)(implicit p: Parameters) extends IssueQueueIO(params) {
   private val robPtrWidth = log2Ceil(ssParams.robSize) + 1
@@ -95,23 +96,91 @@ class StaticIssueQueue(params: IssueParams)(implicit p: Parameters) extends SSMo
     wb.valid && wb.bits.pdest === prs
   }.reduce(_ || _)
 
+  def fastWakeup(prs: UInt): (Bool, UInt, RobPtr) = {
+    val hits = io.FromFastWakeup.map { wakeup =>
+      wakeup.valid && wakeup.bits.pdest === prs && prs =/= 0.U &&
+        !wakeup.bits.robPtr.needFlush(io.redirect)
+    }
+    val hit = hits.reduce(_ || _)
+    val producerId = Mux(hit,
+      PriorityMux(hits, io.FromFastWakeup.map(_.bits.producerId)), 0.U)
+    val producerRobPtr = Wire(new RobPtr)
+    producerRobPtr := Mux1H(hits, io.FromFastWakeup.map(_.bits.robPtr))
+    (hit, producerId, producerRobPtr)
+  }
+
+  def resolveWakeups(uop: MicroOp, includeWriteBack: Boolean): MicroOp = {
+    val resolved = WireInit(uop)
+    val wb1 = if (includeWriteBack) wakeup(uop.prs1) else false.B
+    val wb2 = if (includeWriteBack) wakeup(uop.prs2) else false.B
+    val wb3 = if (includeWriteBack) wakeup(uop.prs3) else false.B
+    val (fast1, id1, rob1) = fastWakeup(uop.prs1)
+    val (fast2, id2, rob2) = fastWakeup(uop.prs2)
+    val (fast3, id3, rob3) = fastWakeup(uop.prs3)
+
+    resolved.prs1_ready := uop.prs1_ready || wb1 || fast1
+    resolved.prs2_ready := uop.prs2_ready || wb2 || fast2
+    resolved.prs3_ready := uop.prs3_ready || wb3 || fast3
+
+    when (wb1) {
+      resolved.prs1_bypass_level := 0.U
+      resolved.prs1_producer_id := 0.U
+      resolved.prs1_producer_rob_ptr := 0.U.asTypeOf(new RobPtr)
+    }.elsewhen (fast1 && !uop.prs1_ready) {
+      resolved.prs1_bypass_level := 1.U
+      resolved.prs1_producer_id := id1
+      resolved.prs1_producer_rob_ptr := rob1
+    }.elsewhen (uop.prs1_bypass_level === 1.U) {
+      // If the dependent did not win issue in the first fast-wakeup cycle,
+      // it now aligns with the retained second result stage.
+      resolved.prs1_bypass_level := 2.U
+    }
+
+    when (wb2) {
+      resolved.prs2_bypass_level := 0.U
+      resolved.prs2_producer_id := 0.U
+      resolved.prs2_producer_rob_ptr := 0.U.asTypeOf(new RobPtr)
+    }.elsewhen (fast2 && !uop.prs2_ready) {
+      resolved.prs2_bypass_level := 1.U
+      resolved.prs2_producer_id := id2
+      resolved.prs2_producer_rob_ptr := rob2
+    }.elsewhen (uop.prs2_bypass_level === 1.U) {
+      resolved.prs2_bypass_level := 2.U
+    }
+
+    when (wb3) {
+      resolved.prs3_bypass_level := 0.U
+      resolved.prs3_producer_id := 0.U
+      resolved.prs3_producer_rob_ptr := 0.U.asTypeOf(new RobPtr)
+    }.elsewhen (fast3 && !uop.prs3_ready) {
+      resolved.prs3_bypass_level := 1.U
+      resolved.prs3_producer_id := id3
+      resolved.prs3_producer_rob_ptr := rob3
+    }.elsewhen (uop.prs3_bypass_level === 1.U) {
+      resolved.prs3_bypass_level := 2.U
+    }
+    resolved
+  }
+
   // Resolve enqueue-cycle wakeups before the dispatch payload mux. A new
   // resident entry must not miss a writeback that occurs on its enqueue edge.
-  val dispatchUops = VecInit(io.FromDispatch.map { in =>
-    val uop = WireInit(in.bits)
-    uop.prs1_ready := in.bits.prs1_ready || wakeup(in.bits.prs1)
-    uop.prs2_ready := in.bits.prs2_ready || wakeup(in.bits.prs2)
-    uop.prs3_ready := in.bits.prs3_ready || wakeup(in.bits.prs3)
-    uop
-  })
+  val dispatchUops = VecInit(io.FromDispatch.map(in => resolveWakeups(in.bits, includeWriteBack = true)))
+  // Fast wakeup may participate in this cycle's selection. Actual WB wakeup
+  // only updates the resident ready state for the next cycle, preserving the
+  // existing issue timing.
+  val issueUops = VecInit(Entries.map(entry => resolveWakeups(entry.uop, includeWriteBack = false)))
+  val updatedEntryUops = VecInit(Entries.map(entry => resolveWakeups(entry.uop, includeWriteBack = true)))
 
   for ((entry, idx) <- Entries.zipWithIndex) {
     val uop = entry.uop
+    val issueUop = issueUops(idx)
+    val updatedUop = updatedEntryUops(idx)
     agenReady(idx) := entry.valid && uop.uses_stq && uop.fu_code(FC_AGEN) &&
-      !entry.iw_issued_partial_agen && uop.prs1_ready
+      !entry.iw_issued_partial_agen && issueUop.prs1_ready
     dgenReady(idx) := entry.valid && uop.uses_stq && uop.fu_code(FC_DGEN) &&
-      !entry.iw_issued_partial_dgen && uop.prs2_ready
-    val allReady = uop.prs1_ready && uop.prs2_ready && (uop.prs3_ready || !params.isFp.B)
+      !entry.iw_issued_partial_dgen && issueUop.prs2_ready
+    val allReady = issueUop.prs1_ready && issueUop.prs2_ready &&
+      (issueUop.prs3_ready || !params.isFp.B)
     issueReady(idx) := entry.valid && (allReady || agenReady(idx) || dgenReady(idx))
 
     val cancelAgen = io.FromDataPathFlush.map { f =>
@@ -139,9 +208,18 @@ class StaticIssueQueue(params: IssueParams)(implicit p: Parameters) extends SSMo
           (entry.iw_issued_partial_dgen || issuedDgen(idx)) && !cancelDgen
       }
       // All other payload fields hold their physical register until enqueue.
-      entry.uop.prs1_ready := uop.prs1_ready || wakeup(uop.prs1)
-      entry.uop.prs2_ready := uop.prs2_ready || wakeup(uop.prs2)
-      entry.uop.prs3_ready := uop.prs3_ready || wakeup(uop.prs3)
+      entry.uop.prs1_ready := updatedUop.prs1_ready
+      entry.uop.prs2_ready := updatedUop.prs2_ready
+      entry.uop.prs3_ready := updatedUop.prs3_ready
+      entry.uop.prs1_bypass_level := updatedUop.prs1_bypass_level
+      entry.uop.prs2_bypass_level := updatedUop.prs2_bypass_level
+      entry.uop.prs3_bypass_level := updatedUop.prs3_bypass_level
+      entry.uop.prs1_producer_id := updatedUop.prs1_producer_id
+      entry.uop.prs2_producer_id := updatedUop.prs2_producer_id
+      entry.uop.prs3_producer_id := updatedUop.prs3_producer_id
+      entry.uop.prs1_producer_rob_ptr := updatedUop.prs1_producer_rob_ptr
+      entry.uop.prs2_producer_rob_ptr := updatedUop.prs2_producer_rob_ptr
+      entry.uop.prs3_producer_rob_ptr := updatedUop.prs3_producer_rob_ptr
     }
   }
 
@@ -207,7 +285,7 @@ class StaticIssueQueue(params: IssueParams)(implicit p: Parameters) extends SSMo
   for (port <- 0 until params.issueWidth) {
     val grant = grantsOH(port)
     io.toDataPath(port).valid := grant.orR
-    io.toDataPath(port).bits := Mux1H(grant, Entries.map(_.uop))
+    io.toDataPath(port).bits := Mux1H(grant, issueUops)
     io.toDataPath(port).bits.iw_issued_partial_agen := (grant & agenReady.asUInt).orR
     io.toDataPath(port).bits.iw_issued_partial_dgen := (grant & dgenReady.asUInt).orR
   }

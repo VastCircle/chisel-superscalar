@@ -168,14 +168,149 @@ class DataPathWritebackTest extends AnyFlatSpec with ChiselScalatestTester {
     }
   }
 
+  it should "hold a bypassed operand stable while the DataPath t1 response is blocked" in {
+    test(new DataPath) { dut =>
+      init(dut)
+      val req = dut.io.fromIssueQueues(0)(0)
+      val resp = dut.io.toExeUnits(0)(0)
+      val forwarded = BigInt("123456789abcdef0", 16)
+
+      resp.ready.poke(false.B)
+      req.bits.prs1.poke(40.U)
+      req.bits.prs2.poke(0.U)
+      req.bits.prs1_bypass_level.poke(1.U)
+      req.bits.prs1_producer_id.poke(0.U)
+      req.bits.prs1_producer_rob_ptr.value.poke(10.U)
+      req.bits.prs1_producer_rob_ptr.flag.poke(false.B)
+      req.valid.poke(true.B)
+      write(dut, 0, 40, forwarded)
+      dut.clock.step() // RF read and final-write-stage bypass are captured together.
+
+      req.valid.poke(false.B)
+      dut.io.writeBack.foreach(_.valid.poke(false.B))
+      resp.valid.expect(true.B)
+      resp.bits.prs1_data.expect(forwarded.U)
+      dut.clock.step() // The bypass pulse expires while t1 remains blocked.
+
+      resp.valid.expect(true.B)
+      resp.bits.prs1_data.expect(forwarded.U)
+      dut.clock.step(2)
+      resp.valid.expect(true.B)
+      resp.bits.prs1_data.expect(forwarded.U)
+
+      resp.ready.poke(true.B)
+      dut.clock.step()
+      resp.valid.expect(false.B)
+    }
+  }
+
+  it should "forward the retained second bypass level to a one-cycle-deferred read" in {
+    test(new DataPath) { dut =>
+      init(dut)
+      val req = dut.io.fromIssueQueues(0)(0)
+      val resp = dut.io.toExeUnits(0)(0)
+      val forwarded = BigInt("fedcba9876543210", 16)
+
+      // The producer result enters Bypass1 first.
+      write(dut, 0, 41, forwarded)
+      dut.clock.step()
+      dut.io.writeBack.foreach(_.valid.poke(false.B))
+
+      // Defer the consumer's RF read one cycle. At its t1 edge, Bypass1 has
+      // expired but Bypass2 covers the simultaneous RF write/read boundary.
+      resp.ready.poke(false.B)
+      req.bits.prs1.poke(41.U)
+      req.bits.prs2.poke(0.U)
+      req.bits.prs1_bypass_level.poke(2.U)
+      req.bits.prs1_producer_id.poke(0.U)
+      req.bits.prs1_producer_rob_ptr.value.poke(10.U)
+      req.bits.prs1_producer_rob_ptr.flag.poke(false.B)
+      req.valid.poke(true.B)
+      dut.clock.step()
+      req.valid.poke(false.B)
+      resp.valid.expect(true.B)
+      resp.bits.prs1_data.expect(forwarded.U)
+
+      dut.clock.step()
+      resp.valid.expect(true.B)
+      resp.bits.prs1_data.expect(forwarded.U)
+      resp.ready.poke(true.B)
+      dut.clock.step()
+      resp.valid.expect(false.B)
+    }
+  }
+
+  it should "filter younger results from both bypass levels during redirect" in {
+    test(new DataPath) { dut =>
+      init(dut)
+      val req = dut.io.fromIssueQueues(0)(0)
+      val resp = dut.io.toExeUnits(0)(0)
+      dut.io.archRegRead(0).addr.poke(42.U)
+
+      write(dut, 0, 42, 0xfeed, rob = 5)
+      dut.clock.step() // Result is in Bypass1.
+      dut.io.writeBack.foreach(_.valid.poke(false.B))
+      // The RF read and write occur on the next same edge. Keep redirect
+      // asserted through t1 so the newly visible Bypass2 source is filtered.
+      redirect(dut, rob = 4)
+      zero(req.bits)
+      req.bits.rob_ptr.value.poke(3.U) // Older consumer survives this redirect.
+      req.bits.prs1.poke(42.U)
+      req.bits.prs1_bypass_level.poke(2.U)
+      req.bits.prs1_producer_id.poke(0.U)
+      req.bits.prs1_producer_rob_ptr.value.poke(5.U)
+      req.bits.prs1_producer_rob_ptr.flag.poke(false.B)
+      req.valid.poke(true.B)
+      dut.clock.step()
+      req.valid.poke(false.B)
+
+      resp.valid.expect(true.B)
+      resp.bits.prs1_data.expect(0.U)
+    }
+  }
+
+  it should "reject a bypass result with a mismatched producer identity" in {
+    test(new DataPath) { dut =>
+      init(dut)
+      val req = dut.io.fromIssueQueues(0)(0)
+      val resp = dut.io.toExeUnits(0)(0)
+      dut.io.archRegRead(0).addr.poke(43.U)
+
+      write(dut, 0, 43, 0xcafe, rob = 20)
+      dut.clock.step() // Producer reaches Bypass1.
+      dut.io.writeBack.foreach(_.valid.poke(false.B))
+
+      req.bits.prs1.poke(43.U)
+      req.bits.prs2.poke(0.U)
+      req.bits.prs1_bypass_level.poke(2.U)
+      req.bits.prs1_producer_id.poke(0.U)
+      req.bits.prs1_producer_rob_ptr.value.poke(19.U)
+      req.bits.prs1_producer_rob_ptr.flag.poke(false.B)
+      req.valid.poke(true.B)
+      dut.clock.step() // Bypass2 has the same pdest but a different ROB identity.
+      req.valid.poke(false.B)
+
+      resp.valid.expect(true.B)
+      resp.bits.prs1_data.expect(0.U)
+    }
+  }
+
   it should "preserve zero and write-port priority and discard pending writes on reset" in {
     test(new DataPath) { dut =>
       init(dut)
       dut.io.archRegRead(0).addr.poke(0.U)
       dut.io.archRegRead(1).addr.poke(14.U)
+      val req = dut.io.fromIssueQueues(0)(0)
+      val resp = dut.io.toExeUnits(0)(0)
+      req.bits.prs1.poke(14.U)
+      req.bits.prs2.poke(0.U)
+      req.valid.poke(true.B)
       write(dut, 0, 0, 0xffff)
       for (i <- 1 until dut.io.writeBack.length) write(dut, i, 14, BigInt(0x100 + i))
       dut.clock.step()
+      req.valid.poke(false.B)
+      resp.valid.expect(true.B)
+      resp.bits.prs1_data.expect((0x100 + dut.io.writeBack.length - 1).U)
       dut.io.writeBack.foreach(_.valid.poke(false.B))
       dut.clock.step(2)
       dut.io.archRegRead(0).data.expect(0.U)

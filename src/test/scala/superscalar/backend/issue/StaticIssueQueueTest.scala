@@ -27,6 +27,7 @@ class StaticIssueQueueTest extends AnyFlatSpec with ChiselScalatestTester {
   private def init(dut: StaticIssueQueue, mem: Boolean = false): Unit = {
     zero(dut.io.FromDispatch)
     zero(dut.io.FromWriteBack)
+    zero(dut.io.FromFastWakeup)
     zero(dut.io.redirect)
     zero(dut.io.FromDataPathFlush)
     zero(dut.io.FromDataPath)
@@ -113,6 +114,61 @@ class StaticIssueQueueTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.toDataPath(0).valid.expect(true.B)
       assert(id(dut, 0) == 129)
       dut.io.toDataPath(0).bits.rob_ptr.flag.expect(true.B)
+      dut.io.toDataPath(0).ready.poke(true.B)
+      dut.clock.step()
+      dut.io.empty.expect(true.B)
+    }
+  }
+
+  it should "issue on a same-cycle metadata wakeup and retain producer identity" in {
+    test(new StaticIssueQueue(IssueParams(1, 1, 4, IQ_INT))).withAnnotations(annotations("fast-wakeup-same-cycle")) { dut =>
+      init(dut)
+      input(dut, 0, 20, ready = false)
+      dut.io.FromDispatch(0).bits.prs2_ready.poke(true.B)
+      dut.clock.step()
+      zero(dut.io.FromDispatch)
+
+      dut.io.FromFastWakeup(0).valid.poke(true.B)
+      dut.io.FromFastWakeup(0).bits.pdest.poke(17.U)
+      dut.io.FromFastWakeup(0).bits.producerId.poke(2.U)
+      dut.io.FromFastWakeup(0).bits.robPtr.value.poke(19.U)
+      dut.io.FromFastWakeup(0).bits.robPtr.flag.poke(false.B)
+
+      dut.io.toDataPath(0).valid.expect(true.B)
+      dut.io.toDataPath(0).bits.prs1_ready.expect(true.B)
+      dut.io.toDataPath(0).bits.prs1_bypass_level.expect(1.U)
+      dut.io.toDataPath(0).bits.prs1_producer_id.expect(2.U)
+      dut.io.toDataPath(0).bits.prs1_producer_rob_ptr.value.expect(19.U)
+      dut.io.toDataPath(0).ready.poke(true.B)
+      dut.clock.step()
+      dut.io.empty.expect(true.B)
+    }
+  }
+
+  it should "advance an unissued fast source to Bypass2 for the deferred issue cycle" in {
+    test(new StaticIssueQueue(IssueParams(1, 1, 4, IQ_INT))).withAnnotations(annotations("fast-wakeup-deferred")) { dut =>
+      init(dut)
+      input(dut, 0, 21, ready = false)
+      dut.io.FromDispatch(0).bits.prs2_ready.poke(true.B)
+      dut.clock.step()
+      zero(dut.io.FromDispatch)
+
+      dut.io.FromFastWakeup(0).valid.poke(true.B)
+      dut.io.FromFastWakeup(0).bits.pdest.poke(17.U)
+      dut.io.FromFastWakeup(0).bits.producerId.poke(1.U)
+      dut.io.FromFastWakeup(0).bits.robPtr.value.poke(20.U)
+      dut.io.FromFastWakeup(0).bits.robPtr.flag.poke(false.B)
+      dut.io.toDataPath(0).valid.expect(true.B)
+      dut.io.toDataPath(0).bits.prs1_bypass_level.expect(1.U)
+      // Do not accept the issue in the fast-wakeup cycle.
+      dut.clock.step()
+
+      zero(dut.io.FromFastWakeup)
+      dut.io.toDataPath(0).valid.expect(true.B)
+      dut.io.toDataPath(0).bits.prs1_ready.expect(true.B)
+      dut.io.toDataPath(0).bits.prs1_bypass_level.expect(2.U)
+      dut.io.toDataPath(0).bits.prs1_producer_id.expect(1.U)
+      dut.io.toDataPath(0).bits.prs1_producer_rob_ptr.value.expect(20.U)
       dut.io.toDataPath(0).ready.poke(true.B)
       dut.clock.step()
       dut.io.empty.expect(true.B)

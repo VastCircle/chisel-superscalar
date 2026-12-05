@@ -9,7 +9,7 @@ import org.scalatest.flatspec.AnyFlatSpec
 import superscalar.common._
 
 class IssueQueueTestHarness(params: IssueParams, useStaticQueue: Boolean)(implicit p: Parameters) extends SSModule {
-  val io = IO(new IssueQueueIO(params))
+  val io = if (useStaticQueue) IO(new StaticIssueQueueIO(params)) else IO(new IssueQueueIO(params))
   if (useStaticQueue) {
     val queue = Module(new StaticIssueQueue(params))
     io <> queue.io
@@ -53,6 +53,7 @@ abstract class IssueQueueReadyBehavior(useStaticQueue: Boolean) extends AnyFlatS
   private def init(dut: IssueQueueTestHarness, store: Boolean = false): Unit = {
     zero(dut.io.FromDispatch)
     zero(dut.io.FromWriteBack)
+    zero(dut.io.FromFastWakeup)
     zero(dut.io.redirect)
     zero(dut.io.FromDataPath)
     zero(dut.io.FromDataPathFlush)

@@ -60,6 +60,8 @@ class WriteBackReqBundle(implicit p: Parameters) extends SSBundle {
 class BypassData(implicit p: Parameters) extends SSBundle {
   val pdest = UInt(log2Ceil(ssParams.numPregs).W)
   val data = UInt(ssParams.xlen.W)
+  val producerId = UInt(log2Ceil(BackendParams().numExu max 2).W)
+  val rob_ptr = new superscalar.backend.rob.RobPtr()
 }
 
 /**
@@ -120,8 +122,9 @@ class DataPath(implicit p: Parameters) extends SSModule {
   // 计算总写端口数：numAluExu + numLsuExu + numBruExu
   val totalWritePorts = backendParams.numExu
   
-  // 计算 Bypass 源数量
-  val numBypassSources = totalWritePorts  // 目前只支持 WriteBack Bypass
+  // Bypass1 is the final RF write stage. Keep one additional cycle so a
+  // fast-woken consumer deferred by issue arbitration can still select data.
+  val numBypassSources = totalWritePorts * 2
   
   val io = IO(new Bundle {
     // ========== 读取接口（来自所有 Issue Queue）==========
@@ -169,48 +172,54 @@ class DataPath(implicit p: Parameters) extends SSModule {
   // cancels those notifications separately; recovered allocation cannot reuse
   // the destination before this one-cycle pending write has drained.
   val rfWriteBack = Wire(Vec(totalWritePorts, Valid(new WriteBackReqBundle)))
+  val rfWriteBack2 = Wire(Vec(totalWritePorts, Valid(new WriteBackReqBundle)))
   for (i <- 0 until totalWritePorts) {
     val wb = io.writeBack(i)
     val accepted = wb.valid && !wb.bits.rob_ptr.needFlush(io.redirect)
     rfWriteBack(i).valid := RegNext(accepted, false.B)
     rfWriteBack(i).bits := RegEnable(wb.bits, accepted)
+
+    val bypass1Accepted = rfWriteBack(i).valid &&
+      !rfWriteBack(i).bits.rob_ptr.needFlush(io.redirect)
+    rfWriteBack2(i).valid := RegNext(bypass1Accepted, false.B)
+    rfWriteBack2(i).bits := RegEnable(rfWriteBack(i).bits, bypass1Accepted)
   }
 
   // ========== Bypass 网络核心逻辑 ==========
   
-  /**
-   * getBypassedData - Bypass 网络核心函数
-   * 
-   * 优先级：WriteBack Bypass > RegFile
-   * 
-   * @param prs 源寄存器号
-   * @param regFileData 从寄存器文件读取的数据
-   * @param bypassSources Bypass 源列表（按优先级排序）
-   * @return 最终选择的数据（Bypass 数据或寄存器文件数据）
-   * 
-   */
-  def getBypassedData(
+  /** Return bypass sources eligible for one renamed operand. */
+  def getBypassHits(
     prs: UInt,
-    regFileData: UInt,
+    bypassLevel: UInt,
+    producerId: UInt,
+    producerRobPtr: superscalar.backend.rob.RobPtr,
+    bypassSources: Seq[Valid[BypassData]]
+  ): Seq[Bool] = {
+    bypassSources.zipWithIndex.map { case (bp, idx) =>
+      val identityMatch = if (idx < totalWritePorts) {
+        bypassLevel === 0.U ||
+          (bypassLevel === 1.U && bp.bits.producerId === producerId &&
+            bp.bits.rob_ptr === producerRobPtr)
+      } else {
+        (bypassLevel === 1.U || bypassLevel === 2.U) &&
+          bp.bits.producerId === producerId &&
+          bp.bits.rob_ptr === producerRobPtr
+      }
+      bp.valid && bp.bits.pdest === prs && prs =/= 0.U && identityMatch
+    }
+  }
+
+  def getBypassData(
+    hits: Seq[Bool],
     bypassSources: Seq[Valid[BypassData]]
   ): UInt = {
-    // 特殊处理：0 号寄存器永远返回 0，忽略所有 Bypass
-
-      // 检查每个 Bypass 源是否命中
-    val bypass_hits = bypassSources.map { bp =>
-        bp.valid && bp.bits.pdest === prs && prs =/= 0.U 
-    }
-
-      // 检查是否有任何 Bypass 命中
-    val bypass_valid = bypass_hits.reduce(_ || _)
-      
-      // 使用优先级多路选择器选择最高优先级的 Bypass 数据
-    val bypass_data = PriorityMux(bypass_hits, bypassSources.map(_.bits.data))
-      
-      // 返回最终数据：如果有 Bypass 命中则使用 Bypass 数据，否则使用寄存器文件数据
-    val result = Mux(bypass_valid, bypass_data, regFileData)
-    
-    result
+    // Preserve the RegFile's last-write-port-wins behavior for an illegal
+    // same-pdest collision, while keeping Bypass1 ahead of the older Bypass2.
+    val bypass1Hits = hits.take(totalWritePorts).reverse
+    val bypass2Hits = hits.drop(totalWritePorts).reverse
+    val bypass1Data = bypassSources.take(totalWritePorts).reverse.map(_.bits.data)
+    val bypass2Data = bypassSources.drop(totalWritePorts).reverse.map(_.bits.data)
+    PriorityMux(bypass1Hits ++ bypass2Hits, bypass1Data ++ bypass2Data)
   }
 
   // 理论上现在不需要bypass ， 因为没有做推测唤醒  
@@ -225,13 +234,25 @@ class DataPath(implicit p: Parameters) extends SSModule {
 
   dontTouch(bypassSources)
   
-  // WriteBack Bypass（优先级高）
+  // Bypass1: newest result in the final RF write stage. It has priority over
+  // the retained Bypass2 value if both levels match the same physical source.
   for (i <- 0 until totalWritePorts) {
     val wb = rfWriteBack(i)
     val flush = wb.bits.rob_ptr.needFlush(io.redirect)
     bypassSources(i).valid := wb.valid && !flush
     bypassSources(i).bits.pdest := wb.bits.pdest
     bypassSources(i).bits.data := wb.bits.data
+    bypassSources(i).bits.producerId := i.U
+    bypassSources(i).bits.rob_ptr := wb.bits.rob_ptr
+
+    val wb2 = rfWriteBack2(i)
+    val flush2 = wb2.bits.rob_ptr.needFlush(io.redirect)
+    val idx = totalWritePorts + i
+    bypassSources(idx).valid := wb2.valid && !flush2
+    bypassSources(idx).bits.pdest := wb2.bits.pdest
+    bypassSources(idx).bits.data := wb2.bits.data
+    bypassSources(idx).bits.producerId := i.U
+    bypassSources(idx).bits.rob_ptr := wb2.bits.rob_ptr
   }
   
   // ========== 实例化 RegFile 子模块 ==========
@@ -332,11 +353,54 @@ class DataPath(implicit p: Parameters) extends SSModule {
       val t1_uop = RegEnable(t0_req.bits, t0_fire)
       
       // ========== 应用 Bypass 网络 ==========
-      // 使用 getBypassedData 函数检测 RAW 冒险并选择最新数据
-      val t1_rs1_data = getBypassedData(t1_prs1, t1_rf_rs1_data, bypassSources)
-      val t1_rs2_data = getBypassedData(t1_prs2, t1_rf_rs2_data, bypassSources)
+      // A registered WB bypass can expire while this t1 request is blocked.
+      // Capture the selected value once it appears so valid/bits stay stable.
+      val t1_rs1_hits = getBypassHits(t1_prs1, t1_uop.prs1_bypass_level,
+        t1_uop.prs1_producer_id, t1_uop.prs1_producer_rob_ptr, bypassSources)
+      val t1_rs2_hits = getBypassHits(t1_prs2, t1_uop.prs2_bypass_level,
+        t1_uop.prs2_producer_id, t1_uop.prs2_producer_rob_ptr, bypassSources)
+      val t1_rs1_hit = t1_rs1_hits.reduce(_ || _)
+      val t1_rs2_hit = t1_rs2_hits.reduce(_ || _)
+      val t1_rs1_bypass = getBypassData(t1_rs1_hits, bypassSources)
+      val t1_rs2_bypass = getBypassData(t1_rs2_hits, bypassSources)
+      val t1_rs1_bypass_hold = Reg(UInt(ssParams.xlen.W))
+      val t1_rs2_bypass_hold = Reg(UInt(ssParams.xlen.W))
+      val t1_rs1_bypass_hold_valid = RegInit(false.B)
+      val t1_rs2_bypass_hold_valid = RegInit(false.B)
+
+      when (t1_fire || flush1 || t0_fire) {
+        t1_rs1_bypass_hold_valid := false.B
+        t1_rs2_bypass_hold_valid := false.B
+      }.elsewhen (t1_valid && t1_rs1_hit) {
+        t1_rs1_bypass_hold := t1_rs1_bypass
+        t1_rs1_bypass_hold_valid := true.B
+      }
+      when (t1_fire || flush1 || t0_fire) {
+        t1_rs2_bypass_hold_valid := false.B
+      }.elsewhen (t1_valid && t1_rs2_hit) {
+        t1_rs2_bypass_hold := t1_rs2_bypass
+        t1_rs2_bypass_hold_valid := true.B
+      }
+
+      val t1_rs1_data = Mux(t1_rs1_bypass_hold_valid, t1_rs1_bypass_hold,
+        Mux(t1_rs1_hit, t1_rs1_bypass, t1_rf_rs1_data))
+      val t1_rs2_data = Mux(t1_rs2_bypass_hold_valid, t1_rs2_bypass_hold,
+        Mux(t1_rs2_hit, t1_rs2_bypass, t1_rf_rs2_data))
       val t1_rs3_data = if (numReadPorts >= 3) {
-        getBypassedData(t1_prs3, t1_rf_rs3_data, bypassSources)
+        val t1_rs3_hits = getBypassHits(t1_prs3, t1_uop.prs3_bypass_level,
+          t1_uop.prs3_producer_id, t1_uop.prs3_producer_rob_ptr, bypassSources)
+        val t1_rs3_hit = t1_rs3_hits.reduce(_ || _)
+        val t1_rs3_bypass = getBypassData(t1_rs3_hits, bypassSources)
+        val t1_rs3_bypass_hold = Reg(UInt(ssParams.xlen.W))
+        val t1_rs3_bypass_hold_valid = RegInit(false.B)
+        when (t1_fire || flush1 || t0_fire) {
+          t1_rs3_bypass_hold_valid := false.B
+        }.elsewhen (t1_valid && t1_rs3_hit) {
+          t1_rs3_bypass_hold := t1_rs3_bypass
+          t1_rs3_bypass_hold_valid := true.B
+        }
+        Mux(t1_rs3_bypass_hold_valid, t1_rs3_bypass_hold,
+          Mux(t1_rs3_hit, t1_rs3_bypass, t1_rf_rs3_data))
       } else {
         0.U  // 不需要 rs3 的执行单元，默认为 0
       }
@@ -383,9 +447,9 @@ class DataPath(implicit p: Parameters) extends SSModule {
   assert(regFile.io.writePorts.length == totalWritePorts,
     s"RegFile write ports (${regFile.io.writePorts.length}) must match total write ports ($totalWritePorts)")
   
-  // 验证 Bypass 源数量配置一致性
-  assert(numBypassSources == totalWritePorts,
-    s"Bypass sources ($numBypassSources) must match total write ports ($totalWritePorts)")
+  // Each EXU writeback contributes one source to each registered bypass level.
+  assert(numBypassSources == totalWritePorts * 2,
+    s"Bypass sources ($numBypassSources) must cover two levels for $totalWritePorts write ports")
   
   // 验证 MixedVec 配置一致性
   assert(io.fromIssueQueues.length == ssParams.issueParams.length,

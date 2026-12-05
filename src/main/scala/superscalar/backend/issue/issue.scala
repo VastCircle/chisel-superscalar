@@ -4,6 +4,7 @@ import chisel3._
 import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
+import superscalar.backend.BackendParams
 import superscalar.backend.BackendBundles._
 import scala.math.max
 import superscalar._
@@ -29,6 +30,8 @@ class IssueSlot(implicit p: Parameters) extends SSBundle {
 }
 
 class IssueQueueIO(params: IssueParams)(implicit p: Parameters) extends SSBundle {
+  private val backendParams = BackendParams()
+
   val FromDispatch = Vec(params.dispatchWidth, Flipped(Valid(new MicroOp)))
   val toDispatch = UInt((log2Ceil(params.numEntries) + 1).W)
 
@@ -40,6 +43,7 @@ class IssueQueueIO(params: IssueParams)(implicit p: Parameters) extends SSBundle
   val FromDataPathFlush = Flipped(Vec(params.issueWidth, Valid(new MicroOp)))
 
   val FromWriteBack = Flipped(Vec(ssParams.writebackWidth, Valid(new ExuOutBundle)))
+  val FromFastWakeup = Flipped(Vec(backendParams.numAluExu, Valid(new FastWakeupMeta)))
 
   val redirect = Flipped(Valid(new RedirectBundle))
 

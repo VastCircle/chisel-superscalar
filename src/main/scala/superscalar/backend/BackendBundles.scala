@@ -133,6 +133,13 @@ object BackendBundles {
     val pdest = UInt(backendParams.pregIdxWidth.W)
   }
 
+  /** Fixed-latency producer notification. Deliberately carries no result data. */
+  class FastWakeupMeta(implicit p: Parameters) extends SSBundle {
+    val pdest = UInt(log2Ceil(ssParams.numPregs).W)
+    val producerId = UInt(log2Ceil(ssParams.writebackWidth max 2).W)
+    val robPtr = new RobPtr
+  }
+
   /**
    * ROB 条目 (RobEntry)
    * ROB 中的指令条目

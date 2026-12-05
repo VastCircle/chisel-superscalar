@@ -159,6 +159,20 @@ class MicroOp(implicit p: Parameters) extends SSBundle
   val prs1_ready        = Bool()
   val prs2_ready        = Bool()
   val prs3_ready        = Bool()
+
+  // Issue-to-DataPath source provenance for fast wakeup/bypass. Level 0 keeps
+  // the existing RF/WB behavior; levels 1 and 2 name the producer result
+  // stage explicitly and require the matching producer identity below.
+  val prs1_bypass_level = UInt(2.W)
+  val prs2_bypass_level = UInt(2.W)
+  val prs3_bypass_level = UInt(2.W)
+  private val bypassProducerIdWidth = log2Ceil(ssParams.writebackWidth max 2)
+  val prs1_producer_id = UInt(bypassProducerIdWidth.W)
+  val prs2_producer_id = UInt(bypassProducerIdWidth.W)
+  val prs3_producer_id = UInt(bypassProducerIdWidth.W)
+  val prs1_producer_rob_ptr = new RobPtr
+  val prs2_producer_rob_ptr = new RobPtr
+  val prs3_producer_rob_ptr = new RobPtr
   // val ppred_busy       = Bool()
 
   // val stale_pdst       = UInt(maxPregSz.W)
