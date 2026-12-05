@@ -42,6 +42,25 @@ DDR latency or establish a physical clock frequency.
 
 ## Run and report
 
+For a capacity-only experiment, `--core-config baseline-ftq32` uses all baseline
+parameters with `ftqSize = 32` instead of 16. Generate into a separate directory
+and reuse the same workload ELF, memory model and DiffTest reference to compare
+IPC, FTQ-full stalls and frontend-empty cycles. Prediction/training timing can
+change when capacity changes, so compare predictor accuracy as well.
+
+The `three-wide` profile widens decode, rename, dispatch and commit to three
+instructions while retaining two ALUs and the current single LSU channel. Its
+ROB is 96 entries, LDQ/STQ are 24 entries, and the integer issue queue has five
+ports for two ALUs, BRU, CSR and MGU. `large` is an alias for `three-wide`.
+
+For a fetch-width experiment, `--core-config three-wide-fetch8` keeps every
+three-wide backend/queue parameter and changes only `fetchWidth=8`,
+`bankWidth=8` and `fetchBytes=16`. Fetch width counts 16-bit instruction parcels,
+so this doubles a fetch block from 8 to 16 bytes; decode and commit stay at
+three instructions per cycle. Prediction-table geometry and update timing
+can change with the fetch-block organization, so compare committed prediction
+accuracy and stalls as well as IPC.
+
 ```sh
 python3 tools/perf/run_vcs.py \
   --simv "$out/design/build/simv" \
@@ -99,6 +118,37 @@ attempts may therefore appear in these metrics. A zero denominator produces
 frontend starvation/backpressure and retirement stalls are also retained. Stall
 counters overlap; do not sum them into a 100% breakdown. Transactions crossing
 window boundaries mean allocations and refills need not be equal.
+
+The opt-in frontend scopes localize starvation without changing the core's
+interfaces. `ibuffer.output_empty` is counted at the same visible output
+boundary as `core.frontend_empty_cycles`; `output_blocked` means at least one
+valid output lane is held by the backend. `output_refill_bubble` counts accepted
+IFU packets arriving while that visible output group is empty. The occupancy
+metric is the sum of per-cycle queue occupancy divided by window cycles.
+
+`ifu.f0_fire` through `f3_fire` count stage transfers; the matching `*_stall`
+events exclude flushed work. `icache.req_blocked`, `s1_held`, `s2_wait_slot`,
+and `s2_wait_fill` identify demand-pipe pressure separately from cache misses.
+`ftq.no_entry` means the IFU cursor caught the BPU cursor (with same-cycle
+bypass excluded), while `ftq.ifu_req_blocked` means an entry was offered but IFU
+could not accept it. `ftq.full` is the FTQ allocation condition, and
+`ftq.bpu_s1_blocked` counts cycles a valid BPU stage-1 result cannot transfer.
+Full, redirect blackout, BPU blocking, IBuffer empty, and backend backpressure
+can overlap; treat them as boundary evidence, not mutually exclusive causes.
+`ftq.head_complete`, `training_pending`, and `retire` show whether entries are
+waiting for IFU completion, predictor training, or retirement to release FTQ
+capacity. These counts also overlap and help identify why the FTQ stays
+occupied.
+
+Newer logs split valid BPU S1 stalls into mutually exclusive
+`bpu_s1_blocked_full_only`, `bpu_s1_blocked_redirect_only`, and
+`bpu_s1_blocked_full_and_redirect`; their sum must equal `bpu_s1_blocked`.
+`full_retire_s1_credit_opportunity` counts a valid S1 offer blocked by a full
+FTQ on a cycle when the FTQ head retires and redirect gating is clear. It
+measures a missed same-cycle allocation credit, not a proposed control change.
+Retirement reasons use a fixed priority: redirect/S2 override, incomplete head,
+training-valid, update-pending, then retire. For a nonempty FTQ,
+`retire_candidate` must equal the sum of those disjoint reasons and `retire`.
 
 ## Calibration and checks
 

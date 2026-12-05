@@ -107,6 +107,42 @@ case class SSCoreParams(
 object SSCoreConfigs {
   def apply(name: String, base: SSCoreParams = SSCoreParams()): SSCoreParams = name match {
     case "baseline" => base
+    case "baseline-ftq32" => base.copy(ftqSize = 32)
+    case "three-wide" | "large" => base.copy(
+      numWays = 3,
+      fetchWidth = 4,
+      bankWidth = 4,
+      fetchBytes = 8,
+      decodeWidth = 3,
+      renameWidth = 3,
+      dispatchWidth = 3,
+      commitWidth = 3,
+      issueWidth = 3,
+      // Keep the execution cluster at the baseline ALU count while widening
+      // the frontend and retirement path to three instructions.
+      numALUs = 2,
+      numLSUs = 1,
+      robEntries = 96,
+      robSize = 96,
+      numPregs = 128,
+      loadQueueSize = 24,
+      storeQueueSize = 24,
+      ftqSize = 32,
+      IbufferSize = 32,
+      EnableSnapShot = true,
+      issueParams = Seq(
+        IssueParams(issueWidth = 1, numEntries = 20, iqType = IQ_MEM, dispatchWidth = 3, numReadPortsPerExu = 2),
+        // Two ALUs + BRU + CSR + MGU share the integer issue queue.
+        IssueParams(issueWidth = 5, numEntries = 24, iqType = IQ_INT, dispatchWidth = 3, numReadPortsPerExu = 2)
+      ),
+      writebackWidth = 6
+    )
+    // Capacity and backend match three-wide; only the fetch block is wider.
+    case "three-wide-fetch8" => apply("three-wide", base).copy(
+      fetchWidth = 8,
+      bankWidth = 8,
+      fetchBytes = 16
+    )
     case "mega" => base.copy(
       numWays = 4,
       fetchWidth = 8,
@@ -132,7 +168,7 @@ object SSCoreConfigs {
       ),
       writebackWidth = 8
     )
-    case other => throw new IllegalArgumentException(s"Unknown core config '$other'; expected baseline or mega")
+    case other => throw new IllegalArgumentException(s"Unknown core config '$other'; expected baseline, baseline-ftq32, three-wide/large, three-wide-fetch8 or mega")
   }
 
   def parseArgs(args: Array[String]): (String, Array[String]) = {
@@ -142,7 +178,7 @@ object SSCoreConfigs {
     while (i < args.length) {
       args(i) match {
         case "--core-config" =>
-          require(i + 1 < args.length, "--core-config requires baseline or mega")
+          require(i + 1 < args.length, "--core-config requires baseline, baseline-ftq32, three-wide/large, three-wide-fetch8 or mega")
           name = args(i + 1)
           i += 2
         case value if value.startsWith("--core-config=") =>

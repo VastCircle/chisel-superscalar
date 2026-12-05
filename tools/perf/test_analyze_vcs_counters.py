@@ -69,6 +69,68 @@ class CounterReportTest(unittest.TestCase):
         self.assertEqual(analyze(log)["windows"][0]["counts"]["bpu_control"]["prediction_port_stall_cycles"], 7)
         self.assertEqual(analyze(log)["windows"][0]["metrics"]["prediction_port_stall_fraction"]["value"], .07)
 
+    def test_ftq_pressure_and_training_metrics(self):
+        log = sample()
+        for scope, name, value in (("ftq", "head_complete", 60), ("ftq", "retire", 30),
+                                   ("ftq", "training_pending", 20), ("ftq", "retire_candidate", 50),
+                                   ("ftq", "retire_block_update_pending", 20),
+                                   ("bpu_training", "updates_sent", 10)):
+            old = f"scope={scope} name={name} value= 0"
+            new = f"scope={scope} name={name} value= {value}"
+            log = log.replace(old, new)
+        report = analyze(log)
+        self.assertTrue(report["valid"], report)
+        metrics = report["windows"][0]["metrics"]
+        self.assertEqual(metrics["ftq.head_complete_fraction"]["value"], .6)
+        self.assertEqual(metrics["ftq.retire_fraction"]["value"], .3)
+        self.assertEqual(metrics["ftq.training_pending_cycles_per_update"]["value"], 2)
+
+    def test_ftq_block_reason_partitions_and_same_cycle_credit_metric(self):
+        log = sample()
+        values = {
+            "bpu_s1_blocked": 3,
+            "bpu_s1_blocked_full_only": 1,
+            "bpu_s1_blocked_redirect_only": 1,
+            "bpu_s1_blocked_full_and_redirect": 1,
+            "full_retire_s1_credit_opportunity": 1,
+            "retire_candidate": 10,
+            "retire_block_redirect": 1,
+            "retire_block_incomplete": 3,
+            "retire_block_training_valid": 2,
+            "retire_block_update_pending": 2,
+            "retire": 2,
+        }
+        for name, value in values.items():
+            old = f"scope=ftq name={name} value= 0"
+            new = f"scope=ftq name={name} value= {value}"
+            log = log.replace(old, new)
+        report = analyze(log)
+        self.assertTrue(report["valid"], report)
+        self.assertEqual(
+            report["windows"][0]["metrics"]["ftq.full_retire_credit_opportunities_per_s1_stall"]["value"],
+            1/3,
+        )
+        self.assertFalse(analyze(log.replace(
+            "scope=ftq name=bpu_s1_blocked_full_and_redirect value= 1",
+            "scope=ftq name=bpu_s1_blocked_full_and_redirect value= 0",
+        ))["valid"])
+        self.assertFalse(analyze(log.replace(
+            "scope=ftq name=retire_block_update_pending value= 2",
+            "scope=ftq name=retire_block_update_pending value= 1",
+        ))["valid"])
+
+    def test_new_ftq_reason_counters_are_optional_for_older_logs(self):
+        names = (
+            "bpu_s1_blocked_full_only", "bpu_s1_blocked_redirect_only",
+            "bpu_s1_blocked_full_and_redirect", "full_retire_s1_credit_opportunity",
+            "retire_candidate", "retire_block_redirect", "retire_block_incomplete",
+            "retire_block_training_valid", "retire_block_update_pending",
+        )
+        log = sample()
+        for name in names:
+            log = "\n".join(line for line in log.splitlines() if f"scope=ftq name={name} " not in line)
+        self.assertTrue(analyze(log)["valid"])
+
     def test_padded_and_out_of_order_window(self):
         report = analyze(sample())
         self.assertTrue(report["valid"], report)

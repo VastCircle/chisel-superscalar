@@ -225,6 +225,26 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
   io.empty := validEntries === 0.U && !outputVisibleValid.asUInt.orR
   io.count := validEntries +& PopCount(outputVisibleValid)
 
+  // Passive frontend-boundary counters. These distinguish an empty output
+  // register from backend backpressure and expose the refill bubble when a
+  // packet arrives while the output group is empty.
+  superscalar.perf.PerformanceAnalysis.observe("ibuffer", Seq(
+    "cycles" -> 1.U(1.W),
+    "input_valid" -> io.in.valid.asUInt,
+    "input_ready" -> io.in.ready.asUInt,
+    "input_fire" -> io.in.fire.asUInt,
+    "input_instructions" -> actual_enq_num,
+    "input_blocked" -> (io.in.valid && !io.in.ready && !flush).asUInt,
+    "output_valid" -> outputVisibleValid.asUInt.orR,
+    "output_fire" -> PopCount(io.out.ibuf.map(_.fire)),
+    "output_blocked" -> outputBlocked.asUInt,
+    "output_empty" -> (!outputVisibleValid.asUInt.orR).asUInt,
+    "output_refill_bubble" -> (io.in.fire && !outputVisibleValid.asUInt.orR).asUInt,
+    // Count the queue and output register without io.count's over-wide IO type.
+    "queue_occupancy" -> (validEntries +& PopCount(outputVisibleValid)),
+    "flush" -> flush.asUInt
+  ))
+
   // ========== 断言检查 ==========
   when(do_enq) {
     assert(actual_enq_num <= available_space, "IBuffer overflow!")

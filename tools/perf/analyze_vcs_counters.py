@@ -9,18 +9,32 @@ import re
 SCHEMA = {
     "core": "cycles retired_instructions retire_idle_cycles retire_full_cycles frontend_empty_cycles frontend_backpressured_cycles frontend_accepted_slots",
     "bpu": "prediction_requests s1_taken_predictions s2_overrides cfi_resolved conditional_resolved direction_mispredicts target_mispredicts total_mispredicts correct_predictions conditional_direction_correct",
-    "bpu_control": "prediction_port_stall_cycles",
+    "bpu_control": "prediction_port_stall_cycles s0_fire s1_fire s2_fire s0_blocked s1_blocked s2_blocked redirect_flush predictor_reset",
+    "bpu_resolution": "s2_override s2_path_changed",
     "bpu_commit": "cfi_commits conditional_commits conditional_with_snapshot conditional_without_snapshot raw_direction_correct s2_direction_correct raw_correct_s2_wrong raw_wrong_s2_correct btb_misses btb_type_misses raw_correct_taken_btb_miss raw_correct_taken_type_miss raw_correct_taken_fetch_masked raw_correct_taken_not_selected other_adoption_losses taken_conditional_commits cfi_training_selected conditional_training_selected conditional_training_omitted multi_cfi_commit_cycles",
     "bpu_training": "updates_sent conditional_updates_sent",
     "bpu_gshare": "lookup_reads training_writes training_write_bypass_hits",
-    "ifu": "jal_instructions jal_corrections jal_missing_predictions jal_wrong_targets jal_correct_predictions cut_younger_slots s3_stall_cycles",
+    "ifu": "f0_fire f1_fire f2_fire f3_fire f0_stall f1_stall f2_stall jal_instructions jal_corrections jal_missing_predictions jal_wrong_targets jal_correct_predictions cut_younger_slots s3_stall_cycles f0_flush f1_flush f2_flush f3_flush redirect_flush icache_req_fire icache_resp_fire icache_resp_take trailing_half_save empty_packet_drop packet_instructions",
     "ifu_branch": "conditional_candidates conditional_corrections conditional_missing_predictions conditional_wrong_targets conditional_correct_predictions",
-    "icache": "probe_accepts classified tag_hits tag_misses refill_bypass array_service miss_wait existing_mshr_wait miss_allocations refill_lines tlb_wait_cycles array_wait_cycles mshr_slot_wait_cycles refill_wait_cycles",
+    "icache": "req_valid req_fire req_blocked resp_valid resp_fire resp_blocked s1_held s2_wait_slot s2_wait_fill probe_accepts classified tag_hits tag_misses refill_bypass array_service miss_wait existing_mshr_wait miss_allocations refill_lines tlb_wait_cycles array_wait_cycles mshr_slot_wait_cycles refill_wait_cycles",
+    "ibuffer": "cycles input_valid input_ready input_fire input_instructions input_blocked output_valid output_fire output_blocked output_empty output_refill_bubble queue_occupancy flush",
+    "ftq": "cycles occupancy bpu_s1_fire bpu_s2_fire bpu_s1_blocked bpu_s1_blocked_full_only bpu_s1_blocked_redirect_only bpu_s1_blocked_full_and_redirect full_retire_s1_credit_opportunity bpu_s2_blocked bpu_alloc bpu_s2_update bpu_s2_override can_alloc full no_entry ifu_req_valid ifu_req_fire ifu_req_blocked bpu_bypass s2_bypass frontend_redirect backend_redirect ifu_correction redirect_blackout head_complete training_pending retire_candidate retire_block_redirect retire_block_incomplete retire_block_training_valid retire_block_update_pending retire",
     "dcache_load": "probe_accepts attempts classified tag_hits tag_misses mshr_forwarded_misses array_hit_and_mshr_forward array_replays mshr_requests mshr_accepted mshr_full_replays s0_blocked_cycles s1_held_cycles",
     "dcache_store": "lookup_attempts tag_hits tag_misses miss_accepted replay_results hit_responses s2_held_cycles",
     "dcache_memory": "acquire_requests acquire_blocked_cycles refill_lines response_beats response_blocked_cycles writeback_or_probe_requests",
+    "rob_recovery": "exact_snapshot_redirects older_snapshot_redirects no_snapshot_redirects walk_redirects walk_starts walk_restarts walk_stopped_by_exact_snapshot walk_cycles walk_instructions walk_completes",
+    "rename_snapshot": "skipped_lanes skipped_cycles capture_lanes",
+    "rename_snapshot_freelist": "used_slots full_cycles captures retired redirect_uses_snapshot redirect_exact_snapshot redirect_no_snapshot",
+    "rename_snapshot_map": "used_slots captures retired redirect_uses_snapshot redirect_exact_snapshot redirect_no_snapshot",
 }
 SCHEMA = {scope: set(names.split()) for scope, names in SCHEMA.items()}
+OPTIONAL_COUNTERS = {
+    (scope, name)
+    for scope, names in SCHEMA.items()
+    for name in names
+    if scope in {"bpu_control", "bpu_resolution", "ifu", "icache", "ibuffer", "ftq", "rob_recovery", "rename_snapshot", "rename_snapshot_freelist", "rename_snapshot_map"}
+    and not (scope == "bpu_control" and name == "prediction_port_stall_cycles")
+}
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 RECORD = re.compile(r"\[PERF_(BEGIN|WINDOW|EVENT|WARNING)\]([^\r\n]*)")
 FIELDS = re.compile(r"([A-Za-z][A-Za-z0-9_]*)\s*=\s*([A-Za-z0-9_.]+)")
@@ -47,7 +61,8 @@ def validate_window(window):
             errors.append("unknown scope " + scope)
             continue
         for name in sorted(schema - events.keys()):
-            errors.append("missing counter " + scope + "." + name)
+            if (scope, name) not in OPTIONAL_COUNTERS:
+                errors.append("missing counter " + scope + "." + name)
         for name in sorted(events.keys() - schema):
             errors.append("unknown counter " + scope + "." + name)
     header = window["window"]
@@ -106,6 +121,22 @@ def validate_window(window):
         c = counts["ifu_branch"]
         check(c["conditional_correct_predictions"] + c["conditional_missing_predictions"] + c["conditional_wrong_targets"] == c["conditional_candidates"], "IFU conditional prediction partition mismatch")
         check(c["conditional_missing_predictions"] + c["conditional_wrong_targets"] == c["conditional_corrections"], "IFU conditional correction partition mismatch")
+    if "ftq" in counts:
+        c = counts["ftq"]
+        s1_split = {"bpu_s1_blocked", "bpu_s1_blocked_full_only", "bpu_s1_blocked_redirect_only", "bpu_s1_blocked_full_and_redirect"}
+        retire_split = {"retire_candidate", "retire_block_redirect", "retire_block_incomplete",
+                        "retire_block_training_valid", "retire_block_update_pending", "retire"}
+        if s1_split <= c.keys():
+            check(c["bpu_s1_blocked"] == c["bpu_s1_blocked_full_only"] +
+                  c["bpu_s1_blocked_redirect_only"] + c["bpu_s1_blocked_full_and_redirect"],
+                  "FTQ BPU S1 blocked-reason partition mismatch")
+        if retire_split <= c.keys():
+            check(c["retire_candidate"] == c["retire_block_redirect"] + c["retire_block_incomplete"] +
+                  c["retire_block_training_valid"] + c["retire_block_update_pending"] + c["retire"],
+                  "FTQ retirement-reason partition mismatch")
+        if {"full_retire_s1_credit_opportunity", "bpu_s1_blocked_full_only"} <= c.keys():
+            check(c["full_retire_s1_credit_opportunity"] <= c["bpu_s1_blocked_full_only"],
+                  "FTQ retirement-credit opportunity exceeds full-only S1 stalls")
     if "bpu_gshare" in counts:
         c = counts["bpu_gshare"]
         check(c["training_write_bypass_hits"] <= c["training_writes"], "GShare bypass hits exceed writes")
@@ -146,6 +177,51 @@ def validate_window(window):
         for name, value in events.items():
             if name.endswith("_cycles"):
                 metrics[scope + "." + name + "_fraction"] = ratio(value, core["cycles"])
+    fraction_events = {
+        "input_blocked", "output_empty", "output_blocked", "output_refill_bubble",
+        "f0_stall", "f1_stall", "f2_stall", "f0_flush", "f1_flush", "f2_flush", "f3_flush",
+        "redirect_flush", "req_blocked", "resp_blocked", "s1_held", "s2_wait_slot", "s2_wait_fill",
+        "s0_blocked", "s1_blocked", "s2_blocked", "redirect_blackout", "bpu_s1_blocked",
+        "bpu_s2_blocked", "bpu_s1_fire", "bpu_s2_fire", "bpu_alloc", "bpu_s1_blocked_full_only",
+        "bpu_s1_blocked_redirect_only", "bpu_s1_blocked_full_and_redirect",
+        "full_retire_s1_credit_opportunity", "full", "no_entry",
+        "ifu_req_blocked", "frontend_redirect", "backend_redirect", "ifu_correction",
+        "training_pending", "head_complete", "retire_candidate", "retire_block_redirect",
+        "retire_block_incomplete", "retire_block_training_valid", "retire_block_update_pending", "retire"
+    }
+    for scope, events in counts.items():
+        for name in fraction_events.intersection(events):
+            metrics[scope + "." + name + "_fraction"] = ratio(events[name], core["cycles"])
+    if "ibuffer" in counts:
+        metrics["ibuffer.queue_occupancy_average"] = ratio(
+            counts["ibuffer"]["queue_occupancy"], counts["ibuffer"]["cycles"]
+        )
+    if "ftq" in counts:
+        metrics["ftq.occupancy_average"] = ratio(
+            counts["ftq"]["occupancy"], counts["ftq"]["cycles"]
+        )
+        if "full_retire_s1_credit_opportunity" in counts["ftq"]:
+            metrics["ftq.full_retire_credit_opportunities_per_s1_stall"] = ratio(
+                counts["ftq"]["full_retire_s1_credit_opportunity"], counts["ftq"]["bpu_s1_blocked"]
+            )
+        if "bpu_training" in counts:
+            metrics["ftq.training_pending_cycles_per_update"] = ratio(
+                counts["ftq"]["training_pending"], counts["bpu_training"]["updates_sent"]
+            )
+    if "rob_recovery" in counts:
+        c = counts["rob_recovery"]
+        metrics["rob_recovery.snapshot_use_rate"] = ratio(
+            c["exact_snapshot_redirects"] + c["older_snapshot_redirects"],
+            c["exact_snapshot_redirects"] + c["older_snapshot_redirects"] + c["no_snapshot_redirects"]
+        )
+        metrics["rob_recovery.walk_cycles_fraction"] = ratio(c["walk_cycles"], core["cycles"])
+    if "rename_snapshot" in counts:
+        c = counts["rename_snapshot"]
+        metrics["rename_snapshot.skipped_cycle_fraction"] = ratio(c["skipped_cycles"], core["cycles"])
+    if "rename_snapshot_freelist" in counts:
+        c = counts["rename_snapshot_freelist"]
+        metrics["rename_snapshot.full_cycle_fraction"] = ratio(c["full_cycles"], core["cycles"])
+        metrics["rename_snapshot.average_live_slots"] = ratio(c["used_slots"], core["cycles"])
     window.update(valid=not errors and header["complete"] == 1, metrics=metrics)
 
 

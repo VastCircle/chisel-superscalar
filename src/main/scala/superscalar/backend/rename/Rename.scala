@@ -145,6 +145,8 @@ class Rename(implicit p: Parameters) extends SSModule {
 
     assert(mapTable.io.snapshot_resp.valid === freeList.io.snapshot_resp.valid)
     assert(mapTable.io.snapshot_resp.rob_ptr === freeList.io.snapshot_resp.rob_ptr)
+    assert(mapTable.io.snapshot_resp.checkpoint_ptr === freeList.io.snapshot_resp.checkpoint_ptr)
+    assert(mapTable.io.snapshot_resp.exact_match === freeList.io.snapshot_resp.exact_match)
     // ========== Stage 1: 读取映射表和查询忙状态 ==========
 
     // 1. 准备读取请求，从当前的微指令中提取逻辑寄存器
@@ -251,11 +253,25 @@ class Rename(implicit p: Parameters) extends SSModule {
     // freeList.io.req := t0_freeListReqs
 
     // t1_fire 已经是 dispatch 和 issue 的握手了
+    val snapshotReadyForLane = (0 until ssParams.renameWidth).map { i =>
+      (mapTable.io.snapshot_req(i).ready && freeList.io.snapshot_req(i).ready) ||
+        !ssParams.EnableSnapShot.asBool
+    }
+
     for (i <- 0 until ssParams.renameWidth) {
       t1_fires(i) := !io.redirect.valid && t1_valids(i) && io.toDispatch(i).ready && !t1_stalls(i) &&
-        (!t1_needsPdst(i) || freeList.io.req(i).ready) &&
-        (((mapTable.io.snapshot_req(i).ready && freeList.io.snapshot_req(i).ready) || !ssParams.EnableSnapShot.asBool) || !t1_branchInRename(i))
+        (!t1_needsPdst(i) || freeList.io.req(i).ready)
     }
+
+    val snapshotSkippedLanes = VecInit((0 until ssParams.renameWidth).map { i =>
+      t1_fires(i) && ssParams.EnableSnapShot.asBool && t1_branchInRename(i) &&
+        !snapshotReadyForLane(i)
+    })
+    superscalar.perf.PerformanceAnalysis.observe("rename_snapshot", Seq(
+      "skipped_lanes" -> PopCount(snapshotSkippedLanes),
+      "skipped_cycles" -> snapshotSkippedLanes.asUInt.orR.asUInt,
+      "capture_lanes" -> PopCount(mapTable.io.snapshot_req.map(_.fire))
+    ))
 
     freeList.io.req.zip(t1_reqs).zipWithIndex.foreach{ case ((req, uop),i) =>
       req.valid := t1_fires(i) && (uop.ldst =/= 0.U) && uop.dst_rtype =/= RT_X
@@ -303,10 +319,13 @@ class Rename(implicit p: Parameters) extends SSModule {
 
 
     for (i <- 0 until ssParams.renameWidth) {
-      mapTable.io.snapshot_req(i).valid := t1_branchInRename(i) && t1_fires(i) && ssParams.EnableSnapShot.asBool
+      mapTable.io.snapshot_req(i).valid := t1_branchInRename(i) && t1_fires(i) &&
+        ssParams.EnableSnapShot.asBool && snapshotReadyForLane(i)
       mapTable.io.snapshot_req(i).bits.robPtr := t1_branchRobPtr(i)
-      freeList.io.snapshot_req(i).valid := t1_branchInRename(i) && t1_fires(i) && ssParams.EnableSnapShot.asBool
+      freeList.io.snapshot_req(i).valid := t1_branchInRename(i) && t1_fires(i) &&
+        ssParams.EnableSnapShot.asBool && snapshotReadyForLane(i)
       freeList.io.snapshot_req(i).bits.robPtr := t1_branchRobPtr(i)
+      assert(mapTable.io.snapshot_req(i).fire === freeList.io.snapshot_req(i).fire)
     }
 
 
@@ -351,6 +370,7 @@ class Rename(implicit p: Parameters) extends SSModule {
 
       uop := t1_reqs(index)  // 先把原来的微指令传递过去
       out_uop.bits := uop
+      out_uop.bits.has_snapshot := mapTable.io.snapshot_req(index).fire
 
       // 更新源操作数的物理寄存器
       // 这里还需要做一次bypass

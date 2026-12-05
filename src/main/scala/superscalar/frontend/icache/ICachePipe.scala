@@ -225,6 +225,15 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   // Count one translated classification, not every held-valid cycle.
   val perfClassified = s1_fire && !s1_flush && !s1_ae && !s1_pf
   superscalar.perf.PerformanceAnalysis.observe("icache", Seq(
+    "req_valid" -> io.req.valid.asUInt,
+    "req_fire" -> io.req.fire.asUInt,
+    "req_blocked" -> (io.req.valid && !io.req.ready).asUInt,
+    "resp_valid" -> io.resp.valid.asUInt,
+    "resp_fire" -> io.resp.fire.asUInt,
+    "resp_blocked" -> (io.resp.valid && !io.resp.ready).asUInt,
+    "s1_held" -> (s1_valid && !s1_fire && !s1_flush).asUInt,
+    "s2_wait_slot" -> (s2_valid && !s2_flush && s2.action === ICachePipeAction.waitSlot).asUInt,
+    "s2_wait_fill" -> (s2_valid && !s2_flush && s2.action === ICachePipeAction.waitFill).asUInt,
     "probe_accepts" -> io.req.fire.asUInt,
     "classified" -> perfClassified.asUInt,
     "tag_hits" -> (perfClassified && s1_cacheHit).asUInt,

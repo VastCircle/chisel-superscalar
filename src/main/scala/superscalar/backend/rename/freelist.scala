@@ -221,43 +221,51 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
 
     enqPtr := enqPtr + PopCount(snapshot_fires)
 
-    val commit_valids_branch =  io.commit.map {req => req.bits.is_branch && req.valid }
+    // The ROB owner bit marks only branches that allocated a checkpoint.
+    val retiredSnapshotCount = PopCount(io.commit.map { req =>
+      req.valid && req.bits.has_snapshot && !req.bits.is_walk
+    })
 
 
     if (ssParams.EnableSnapShot) {
-      deqPtr := deqPtr + PopCount(commit_valids_branch)
+      deqPtr := deqPtr + retiredSnapshotCount
     }
 
-    io.snapshot_resp <> DontCare
+    val redirectRobPtr = io.redirect.bits.robPtr
+    val snapshotMatch = VecInit((0 until ssParams.renameSnapshotNum).map { i =>
+      val idx = deqPtr + i.U
+      val snapshotRobPtrBeforeRedirect = redirectRobPtr > snapshotRobPtr(idx.value) &&
+        redirectRobPtr.value =/= snapshotRobPtr(idx.value).value
+      val redirectKeepsSnapshot = snapshotRobPtrBeforeRedirect ||
+        (!io.redirect.bits.flushItself && redirectRobPtr === snapshotRobPtr(idx.value))
+      redirectKeepsSnapshot && idx < enqPtr
+    })
+    val hasSnapshot = snapshotMatch.asUInt.orR
+    val newestMatchOffset = PriorityEncoder(VecInit(snapshotMatch.reverse).asUInt)
+    val matchedSnapshotIdx = Wire(UInt(log2Ceil(ssParams.renameSnapshotNum).W))
+    matchedSnapshotIdx := (ssParams.renameSnapshotNum - 1).U - newestMatchOffset
+    val matchedSnapshotRingPtr = deqPtr + matchedSnapshotIdx
+    val matchedSnapshotRobPtr = snapshotRobPtr(matchedSnapshotRingPtr.value)
+    val exactSnapshot = hasSnapshot && !io.redirect.bits.flushItself &&
+      matchedSnapshotRobPtr === redirectRobPtr
+
+    io.snapshot_resp.valid := io.redirect.valid && hasSnapshot
+    io.snapshot_resp.rob_ptr := redirectRobPtr
+    io.snapshot_resp.checkpoint_ptr := Mux(
+      hasSnapshot,
+      matchedSnapshotRobPtr,
+      0.U.asTypeOf(new RobPtr)
+    )
+    io.snapshot_resp.exact_match := io.redirect.valid && exactSnapshot
 
     // 当出现 redirect 的时候，恢复快照
     when(io.redirect.valid) {
-      // 根据 redirect 的 robPtr 找到对应的快照
-      val redirect_rob_ptr = io.redirect.bits.robPtr
-      
-      // 查找匹配的快照（找到 robPtr 匹配的快照）
-      val snapshotMatch = VecInit((0 until ssParams.renameSnapshotNum).map { i =>
-          val idx = deqPtr + i.U
-          (snapshotRobPtr(idx.value) === redirect_rob_ptr && idx < enqPtr)
-      })
-
-      val hasMatch = snapshotMatch.asUInt.orR
-      val matchedSnapshotIdx = PriorityEncoder(snapshotMatch)
-      dontTouch(matchedSnapshotIdx)
-
-      io.snapshot_resp.valid := hasMatch
-      io.snapshot_resp.rob_ptr := io.redirect.bits.robPtr
-
-      
-      when(hasMatch) {
-        // 恢复匹配的快照
-        redirectedHeadPtr := snapshotHeadPtr((deqPtr + matchedSnapshotIdx).value)
-        redirectedHeadPtrOH := snapshotHeadPtr((deqPtr + matchedSnapshotIdx).value).toOH
+      when(hasSnapshot) {
+        redirectedHeadPtr := snapshotHeadPtr(matchedSnapshotRingPtr.value)
+        redirectedHeadPtrOH := snapshotHeadPtr(matchedSnapshotRingPtr.value).toOH
         headPtr := redirectedHeadPtr
         headPtrOH := redirectedHeadPtrOH
-        // 回退快照指针到匹配的快照位置
-        // deqPtr := deqPtr + matchedSnapshotIdx
-        enqPtr := deqPtr + matchedSnapshotIdx + 1.U
+        enqPtr := matchedSnapshotRingPtr + 1.U
       }.otherwise {
         // 如果没有匹配的快照，恢复到架构头指针（fallback）
         redirectedHeadPtr := archHeadPtrAfterCommit
@@ -274,6 +282,16 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
       headPtrOH := headPtrOHAllocate
 
     }
+
+    superscalar.perf.PerformanceAnalysis.observe("rename_snapshot_freelist", Seq(
+      "used_slots" -> distanceBetween(enqPtr, deqPtr),
+      "full_cycles" -> (valid_entries === 0.U).asUInt,
+      "captures" -> PopCount(snapshot_fires),
+      "retired" -> retiredSnapshotCount,
+      "redirect_uses_snapshot" -> (io.redirect.valid && hasSnapshot).asUInt,
+      "redirect_exact_snapshot" -> (io.redirect.valid && exactSnapshot).asUInt,
+      "redirect_no_snapshot" -> (io.redirect.valid && !hasSnapshot).asUInt
+    ))
 
 
     // val headPtrNext = Mux(isAllocate, headPtrAllocate, headPtr)

@@ -898,6 +898,60 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
     commitPtr := commitPtr + 1.U
   }
 
+  val retireCandidate = commitPtr =/= bpuPtr
+  val retireRedirectBlocked = retireCandidate && (frontendRedirect.valid || bpu_stage2_override)
+  val retireIncompleteBlocked = retireCandidate && !retireRedirectBlocked &&
+    !commitTracker.io.headComplete
+  val retireTrainingBlocked = retireCandidate && !retireRedirectBlocked &&
+    commitTracker.io.headComplete && commitTracker.io.training.valid
+  val retireUpdateBlocked = retireCandidate && !retireRedirectBlocked &&
+    commitTracker.io.headComplete && !commitTracker.io.training.valid && commitUpdatePending
+  val bpuS1BlockedFullOnly = io.fromBpu.s1.valid && !canAlloc && bpuUpdateReady
+  val bpuS1BlockedRedirectOnly = io.fromBpu.s1.valid && canAlloc && !bpuUpdateReady
+  val bpuS1BlockedFullAndRedirect = io.fromBpu.s1.valid && !canAlloc && !bpuUpdateReady
+  val fullRetireS1CreditOpportunity = !canAlloc && canRetire && io.fromBpu.s1.valid && bpuUpdateReady
+
+  // Passive FTQ accounting. `no_entry` means the IFU cursor caught the BPU
+  // cursor; `ifu_req_blocked` means an entry exists but the IFU/ICache side
+  // cannot accept it. Keeping these separate identifies the real empty-source
+  // boundary without changing pointer or redirect behavior.
+  val ftqNoEntry = (ifuPtr === bpuPtr) && !bpu_bypass_fire && !bpu_stage2_bypass_fire
+  superscalar.perf.PerformanceAnalysis.observe("ftq", Seq(
+    "cycles" -> 1.U(1.W),
+    "occupancy" -> validEntries,
+    "bpu_s1_fire" -> io.fromBpu.s1.fire.asUInt,
+    "bpu_s2_fire" -> io.fromBpu.s2.fire.asUInt,
+    "bpu_s1_blocked" -> (io.fromBpu.s1.valid && !io.fromBpu.s1.ready).asUInt,
+    "bpu_s1_blocked_full_only" -> bpuS1BlockedFullOnly.asUInt,
+    "bpu_s1_blocked_redirect_only" -> bpuS1BlockedRedirectOnly.asUInt,
+    "bpu_s1_blocked_full_and_redirect" -> bpuS1BlockedFullAndRedirect.asUInt,
+    "full_retire_s1_credit_opportunity" -> fullRetireS1CreditOpportunity.asUInt,
+    "bpu_s2_blocked" -> (io.fromBpu.s2.valid && !io.fromBpu.s2.ready).asUInt,
+    "bpu_alloc" -> bpu_stage1_alloc.asUInt,
+    "bpu_s2_update" -> bpu_stage2_update.asUInt,
+    "bpu_s2_override" -> bpu_stage2_override.asUInt,
+    "can_alloc" -> canAlloc.asUInt,
+    "full" -> (!canAlloc).asUInt,
+    "no_entry" -> ftqNoEntry.asUInt,
+    "ifu_req_valid" -> io.toIfu.req.valid.asUInt,
+    "ifu_req_fire" -> io.toIfu.req.fire.asUInt,
+    "ifu_req_blocked" -> (io.toIfu.req.valid && !io.toIfu.req.ready).asUInt,
+    "bpu_bypass" -> bpu_bypass_fire.asUInt,
+    "s2_bypass" -> bpu_stage2_bypass_fire.asUInt,
+    "frontend_redirect" -> frontendRedirect.valid.asUInt,
+    "backend_redirect" -> backend_redirect.valid.asUInt,
+    "ifu_correction" -> ifuCorrection.asUInt,
+    "redirect_blackout" -> (!bpuUpdateReady).asUInt,
+    "head_complete" -> commitTracker.io.headComplete.asUInt,
+    "training_pending" -> (commitTracker.io.training.valid || commitUpdatePending).asUInt,
+    "retire_candidate" -> retireCandidate.asUInt,
+    "retire_block_redirect" -> retireRedirectBlocked.asUInt,
+    "retire_block_incomplete" -> retireIncompleteBlocked.asUInt,
+    "retire_block_training_valid" -> retireTrainingBlocked.asUInt,
+    "retire_block_update_pending" -> retireUpdateBlocked.asUInt,
+    "retire" -> canRetire.asUInt
+  ))
+
   assert(validEntries <= ssParams.ftqSize.U, "FTQ pointers exceed allocated capacity")
 
   // 当 IFU 接受请求后，ifuPtr 前进

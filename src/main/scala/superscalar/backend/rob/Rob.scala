@@ -72,6 +72,7 @@ class RobEntry(implicit p: Parameters) extends SSBundle {
   val cfi_idx = UInt(log2Ceil(ssParams.fetchWidth).W)  // 控制流指令在取指块中的索引
 
   val is_br = Bool() // 是否是分支指令
+  val has_snapshot = Bool()
   val cfi_type = UInt(CFI_SZ.W)
   val actual_taken = Bool()
   val actual_target = UInt(ssParams.vaddrBitsExtended.W)
@@ -329,6 +330,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
         robMem(idx.value).sfence.bits := 0.U.asTypeOf(new SfenceReq)
 
         robMem(idx.value).is_br := uop.br_type =/= B_N
+        robMem(idx.value).has_snapshot := uop.has_snapshot
 
 
       }
@@ -530,6 +532,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     io.commit(i).uses_stq := robMem(idx.value).uses_stq
 
     io.commit(i).is_br := robMem(idx.value).is_br
+    io.commit(i).has_snapshot := robMem(idx.value).has_snapshot
     io.commit(i).cfi_type := robMem(idx.value).cfi_type
     io.commit(i).actual_taken := robMem(idx.value).actual_taken
     io.commit(i).actual_target := robMem(idx.value).actual_target
@@ -553,6 +556,28 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
   // Walk 完成条件：walkPtr 已经到达 walkTarget
   val walkDone = walkPtr >= walkTarget
+  val redirectHasSnapshot = io.redirect.valid && io.snapshot_resp.valid &&
+    io.snapshot_resp.rob_ptr === io.redirect.bits.robPtr
+  val redirectUsesExactSnapshot = redirectHasSnapshot && io.snapshot_resp.exact_match
+  val redirectUsesOlderSnapshot = redirectHasSnapshot && !io.snapshot_resp.exact_match
+  val redirectFallsBackToWalk = io.redirect.valid && !redirectUsesExactSnapshot
+  val redirectWalkStart = Mux(
+    redirectHasSnapshot,
+    io.snapshot_resp.checkpoint_ptr + 1.U,
+    deqPtr
+  )
+  superscalar.perf.PerformanceAnalysis.observe("rob_recovery", Seq(
+    "exact_snapshot_redirects" -> redirectUsesExactSnapshot.asUInt,
+    "older_snapshot_redirects" -> redirectUsesOlderSnapshot.asUInt,
+    "no_snapshot_redirects" -> (io.redirect.valid && !redirectHasSnapshot).asUInt,
+    "walk_redirects" -> redirectFallsBackToWalk.asUInt,
+    "walk_starts" -> (State === s_idle && redirectFallsBackToWalk && !localRedirectValid).asUInt,
+    "walk_restarts" -> (State === s_walk && redirectFallsBackToWalk).asUInt,
+    "walk_stopped_by_exact_snapshot" -> (State === s_walk && redirectUsesExactSnapshot).asUInt,
+    "walk_cycles" -> (State === s_walk).asUInt,
+    "walk_instructions" -> PopCount(io.commit.map(c => c.valid && c.is_walk)),
+    "walk_completes" -> (State === s_walk && walkDone).asUInt
+  ))
   val dispatchedUnique = io.fromDispatch.map(x => x.valid && x.bits.is_unique).reduce(_ || _)
   val dispatchedBlockYounger = io.fromDispatch.map(x => x.valid && x.bits.block_younger).reduce(_ || _)
 
@@ -563,11 +588,11 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
       when (localRedirectValid) {
         State := s_idle
       } .elsewhen (io.redirect.valid) {
-        when (io.snapshot_resp.valid && io.snapshot_resp.rob_ptr === io.redirect.bits.robPtr) {
+        when (redirectUsesExactSnapshot) {
           State := s_idle
         } .otherwise {
           State := s_walk
-          walkPtr := Mux(io.snapshot_resp.valid,io.snapshot_resp.rob_ptr,deqPtr)      //从 redirect.robPtr + 1 开始清空
+          walkPtr := redirectWalkStart
           walkTarget := Mux(io.redirect.bits.flushItself,io.redirect.bits.robPtr - 1.U ,io.redirect.bits.robPtr )  // 保存 walk 开始时的 enqPtr 作为目标
         }
       } .elsewhen (dispatchedBlockYounger) {
@@ -582,8 +607,12 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     is (s_walk) {
       // 如果 walk 过程中又有新的 redirect，重新开始 walk
       when (io.redirect.valid) {
-        walkPtr := Mux(io.snapshot_resp.valid,io.snapshot_resp.rob_ptr,deqPtr)      //从 redirect.robPtr + 1 开始清空
-        walkTarget := Mux(io.redirect.bits.flushItself,io.redirect.bits.robPtr - 1.U ,io.redirect.bits.robPtr )  // 保存 walk 开始时的 enqPtr 作为目标
+        when (redirectUsesExactSnapshot) {
+          State := s_idle
+        }.otherwise {
+          walkPtr := redirectWalkStart
+          walkTarget := Mux(io.redirect.bits.flushItself,io.redirect.bits.robPtr - 1.U ,io.redirect.bits.robPtr )  // 保存 walk 开始时的 enqPtr 作为目标
+        }
       } .elsewhen (walkDone) {
         State := s_idle
       } .otherwise {

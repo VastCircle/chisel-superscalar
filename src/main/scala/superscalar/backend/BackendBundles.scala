@@ -196,6 +196,7 @@ object BackendBundles {
     val isMMIO = Bool()             // Is MMIO operation (skip difftest comparison)
 
     val is_br = Bool()
+    val has_snapshot = Bool()
     val cfi_type = UInt(CFI_SZ.W)
     val actual_taken = Bool()
     val actual_target = UInt(ssParams.vaddrBitsExtended.W)

@@ -296,7 +296,15 @@ class BPU(implicit p: Parameters) extends SSModule {
     assert(!s1_pred_ready, "Stage-2 SRAM write must block a new BPU lookup")
   }
   superscalar.perf.PerformanceAnalysis.observe("bpu_control", Seq(
-    "prediction_port_stall_cycles" -> (s0CanFire && stage2TrainingPortBusy).asUInt
+    "prediction_port_stall_cycles" -> (s0CanFire && stage2TrainingPortBusy).asUInt,
+    "s0_fire" -> s0_fire.asUInt,
+    "s1_fire" -> s1_fire.asUInt,
+    "s2_fire" -> s2_fire.asUInt,
+    "s0_blocked" -> (s0CanFire && !s1_pred_ready).asUInt,
+    "s1_blocked" -> (s1_valid && !s1_fire && !s1_flush).asUInt,
+    "s2_blocked" -> (s2_valid && !s2_fire && !s2_flush).asUInt,
+    "redirect_flush" -> (io.fromFtq.redirect.valid || internalFlush).asUInt,
+    "predictor_reset" -> anyPredictorResetting.asUInt
   ))
   s1_fire := s1OutValid && io.toFtq.s1.ready
   s2_fire := s2OutValid && io.toFtq.s2.ready
@@ -429,6 +437,11 @@ class BPU(implicit p: Parameters) extends SSModule {
         (s2_taken_idx =/= last_s1_taken_idx ||
          last_s1_predicted_pc =/= s2_predicted_pc))
   val s2OverrideCandidate = s2_fire && s2PathChanged
+
+  superscalar.perf.PerformanceAnalysis.observe("bpu_resolution", Seq(
+    "s2_override" -> s2OverrideCandidate.asUInt,
+    "s2_path_changed" -> s2PathChanged.asUInt
+  ))
 
   // S2 overrides the S1 decision for the same fetch block. FTQ consumes
   // this as an in-place prediction update and decides whether IFU replay is

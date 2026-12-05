@@ -447,6 +447,13 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   io.ftqResp.bits := ftqResp
 
   superscalar.perf.PerformanceAnalysis.observe("ifu", Seq(
+    "f0_fire" -> f0_fire.asUInt,
+    "f1_fire" -> f1_fire.asUInt,
+    "f2_fire" -> f2_fire.asUInt,
+    "f3_fire" -> f3_fire.asUInt,
+    "f0_stall" -> (f0_valid && !f0_ready && !f0_flush).asUInt,
+    "f1_stall" -> (f1_valid && !f1_fire && !f1_flush).asUInt,
+    "f2_stall" -> (f2_valid && !f2_fire && !f2_flush).asUInt,
     "jal_instructions" -> (f3_fire && jalChecker.io.hasJal).asUInt,
     "jal_corrections" -> (jalCorrection && jalChecker.io.hasJal).asUInt,
     "jal_missing_predictions" -> (f3_fire && jalChecker.io.hasJal && jalChecker.io.missingPrediction).asUInt,
@@ -454,7 +461,18 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
     "jal_correct_predictions" -> (f3_fire && jalChecker.io.hasJal && !needsJalCorrection).asUInt,
     "cut_younger_slots" -> Mux(f3_fire,
       PopCount(f3_inst_mask.asUInt & ~jalChecker.io.correctedMask), 0.U),
-    "s3_stall_cycles" -> (f3_valid && !f3_flush && !io.toIBuffer.ready).asUInt
+    "s3_stall_cycles" -> (f3_valid && !f3_flush && !io.toIBuffer.ready).asUInt,
+    "f0_flush" -> (f0_valid && f0_flush).asUInt,
+    "f1_flush" -> (f1_valid && f1_flush).asUInt,
+    "f2_flush" -> (f2_valid && f2_flush).asUInt,
+    "f3_flush" -> (f3_valid && f3_flush).asUInt,
+    "redirect_flush" -> redirectFlush.asUInt,
+    "icache_req_fire" -> io.toIcache.fire.asUInt,
+    "icache_resp_fire" -> io.fromIcache.fire.asUInt,
+    "icache_resp_take" -> takeResp.asUInt,
+    "trailing_half_save" -> (f2_fire && f2_save_trailing_half).asUInt,
+    "empty_packet_drop" -> (f2_valid && f2_flush && !f2_inst_mask.asUInt.orR && !f2_save_trailing_half).asUInt,
+    "packet_instructions" -> Mux(f3_fire, PopCount(jalChecker.io.correctedMask), 0.U)
   ))
   val conditionalCandidate = jalChecker.io.hasCfi && jalChecker.io.cfiType === CFI_BR
   superscalar.perf.PerformanceAnalysis.observe("ifu_branch", Seq(

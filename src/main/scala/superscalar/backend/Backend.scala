@@ -623,6 +623,7 @@ class Backend(implicit p: Parameters) extends SSModule {
     rename.io.commit(i).bits.is_branch := rob.io.commit(i).is_br
     rename.io.commit(i).bits.rfWen := rob.io.commit(i).rfWen
     rename.io.commit(i).bits.is_walk := rob.io.commit(i).is_walk
+    rename.io.commit(i).bits.has_snapshot := rob.io.commit(i).has_snapshot
   }
   
   // ========== Task 9: ROB 提交信号连接到 LSU ==========

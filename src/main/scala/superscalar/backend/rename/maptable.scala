@@ -47,6 +47,7 @@ class CommitReq()(implicit p:Parameters) extends SSBundle
   val rfWen = Bool()
   val is_branch = Bool()
   val is_walk = Bool()
+  val has_snapshot = Bool()
 
 }
 
@@ -60,6 +61,8 @@ class SnapshotResp()(implicit p:Parameters) extends SSBundle
 {
   val valid = Bool()
   val rob_ptr = new RobPtr
+  val checkpoint_ptr = new RobPtr
+  val exact_match = Bool()
 }
 
 
@@ -176,8 +179,6 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
     }
 
     dontTouch(wreq)
-
-
     for (ldst <- 0 until ssParams.numLregs) { // 遍历每一个逻辑寄存器
 
       val updates = (ssParams.renameWidth - 1 to 0 by -1).map { i =>
@@ -232,64 +233,64 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
 
     enqPtr := enqPtr + PopCount(snapshot_fires)
 
-    // 提交了之后就清除快照
-    val commit_valids =  io.commit_req.map {req => req.bits.is_branch && req.valid && !req.bits.is_walk}
+    // The ROB carries an owner bit only for branches that actually allocated
+    // a checkpoint. Skipped branches at a full ring never retire a slot.
+    val retiredSnapshotCount = PopCount(io.commit_req.map { req =>
+      req.valid && req.bits.has_snapshot && !req.bits.is_walk
+    })
 
     if (ssParams.EnableSnapShot) {
-      deqPtr := deqPtr + PopCount(commit_valids)
+      deqPtr := deqPtr + retiredSnapshotCount
     }
 
 
-    io.snapshot_resp <> DontCare
+    val redirectRobPtr = io.redirect.bits.robPtr
+    val snapshotMatch = VecInit((0 until ssParams.renameSnapshotNum).map { i =>
+      val idx = deqPtr + i.U
+      val snapshotRobPtrBeforeRedirect = redirectRobPtr > snapshotRobPtr(idx.value) &&
+        redirectRobPtr.value =/= snapshotRobPtr(idx.value).value
+      val redirectKeepsSnapshot = snapshotRobPtrBeforeRedirect ||
+        (!io.redirect.bits.flushItself && redirectRobPtr === snapshotRobPtr(idx.value))
+      redirectKeepsSnapshot && idx < enqPtr
+    })
+    val hasSnapshot = snapshotMatch.asUInt.orR
+    val newestMatchOffset = PriorityEncoder(VecInit(snapshotMatch.reverse).asUInt)
+    val matchedSnapshotIdx = Wire(UInt(log2Ceil(ssParams.renameSnapshotNum).W))
+    matchedSnapshotIdx := (ssParams.renameSnapshotNum - 1).U - newestMatchOffset
+    val matchedSnapshotRingPtr = deqPtr + matchedSnapshotIdx
+    val matchedSnapshotRobPtr = snapshotRobPtr(matchedSnapshotRingPtr.value)
+    val exactSnapshot = hasSnapshot && !io.redirect.bits.flushItself &&
+      matchedSnapshotRobPtr === redirectRobPtr
 
-    // 当出现 redirect 的时候，恢复快照
+    io.snapshot_resp.valid := io.redirect.valid && hasSnapshot
+    io.snapshot_resp.rob_ptr := redirectRobPtr
+    io.snapshot_resp.checkpoint_ptr := Mux(
+      hasSnapshot,
+      matchedSnapshotRobPtr,
+      0.U.asTypeOf(new RobPtr)
+    )
+    io.snapshot_resp.exact_match := io.redirect.valid && exactSnapshot
+
+    // Redirect restores the newest live checkpoint no later than the
+    // redirect boundary. If none exists, rebuild from committed state.
     when(io.redirect.valid) {
-      // 根据 redirect 的 ftqPtr 找到对应的快照
-      val redirect_rob_ptr = io.redirect.bits.robPtr
-      
-      // 查找匹配的快照（找到 ftqPtr 匹配的快照）
-      val snapshotMatch = VecInit((0 until ssParams.renameSnapshotNum).map { i =>
-          val idx = deqPtr + i.U
-          // dontTouch(idx)
-          // val a = idx < enqPtr
-          // dontTouch(a)
-          (snapshotRobPtr(idx.value) === redirect_rob_ptr && idx < enqPtr)
-      })
-      // 如果满了的话， idx.value === enqPtr.value , idx.flag =/= enqPtr.flag
-      // 此时 idx < enqPtr 的结果是1
-
-      val snapshotMatchUInt = snapshotMatch.asUInt
-      dontTouch(snapshotMatchUInt)
-
-
-
-      val hasMatch = snapshotMatch.asUInt.orR
-
-      dontTouch(hasMatch)
-
-      val matchedSnapshotIdx = PriorityEncoder(snapshotMatch)
-      dontTouch(matchedSnapshotIdx)
-
-      val b = deqPtr + matchedSnapshotIdx
-      dontTouch(b)
-      
-      
-      when(hasMatch) {
-        // 恢复匹配的快照
-        map_table := snapshot((deqPtr + matchedSnapshotIdx).value)
-        // 回退快照指针到匹配的快照位置
-        // deqPtr := deqPtr + matchedSnapshotIdx
-        enqPtr := deqPtr + matchedSnapshotIdx + 1.U
-      }.otherwise{
+      when(hasSnapshot) {
+        map_table := snapshot(matchedSnapshotRingPtr.value)
+        enqPtr := matchedSnapshotRingPtr + 1.U
+      }.otherwise {
         map_table := archTableAfterCommit
         enqPtr := deqPtr
       }
-
-    io.snapshot_resp.valid := hasMatch
     }
 
-
-    io.snapshot_resp.rob_ptr := io.redirect.bits.robPtr
+    superscalar.perf.PerformanceAnalysis.observe("rename_snapshot_map", Seq(
+      "used_slots" -> distanceBetween(enqPtr, deqPtr),
+      "captures" -> PopCount(snapshot_fires),
+      "retired" -> retiredSnapshotCount,
+      "redirect_uses_snapshot" -> (io.redirect.valid && hasSnapshot).asUInt,
+      "redirect_exact_snapshot" -> (io.redirect.valid && exactSnapshot).asUInt,
+      "redirect_no_snapshot" -> (io.redirect.valid && !hasSnapshot).asUInt
+    ))
 
     // 这里也会有bypass，这一个cycle 如果目的寄存器都相同，就写入最后的目的寄存器
     // ========== Export Architectural Register Mappings ==========

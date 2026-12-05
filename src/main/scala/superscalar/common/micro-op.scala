@@ -106,6 +106,7 @@ class MicroOp(implicit p: Parameters) extends SSBundle
 
 
   val br_type          = UInt(4.W)
+  val has_snapshot     = Bool()
   // val is_sfb           = Bool()                      // is this a sfb or in the shadow of a sfb
   // val is_fence         = Bool()
   // val is_fencei        = Bool()
@@ -255,6 +256,7 @@ class MicroOp(implicit p: Parameters) extends SSBundle
     this.ftq_offset := ibuf.ftqOffset
     this.pred_taken := ibuf.predTaken
     this.pred_target := ibuf.predTarget
+    this.has_snapshot := false.B
     this.exception := ibuf.exception
     this.exceptionVec := Mux(ibuf.exception, ibuf.exceptionCause, 0.U(16.W))
     this.trapValue := ibuf.exceptionVaddr
