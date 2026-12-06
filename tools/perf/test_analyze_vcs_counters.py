@@ -25,6 +25,8 @@ class CounterReportTest(unittest.TestCase):
                       conditional_without_snapshot=1, raw_direction_correct=6,
                       s2_direction_correct=4, raw_correct_s2_wrong=3, raw_wrong_s2_correct=1,
                       raw_correct_taken_btb_miss=2, raw_correct_taken_fetch_masked=1,
+                      raw_correct_taken_fetch_masked_other=1,
+                      raw_correct_taken_fetch_masked_slot_0=1,
                       cfi_training_selected=8, conditional_training_selected=6,
                       conditional_training_omitted=2)
         for name, value in values.items():
@@ -96,6 +98,8 @@ class CounterReportTest(unittest.TestCase):
             "retire_candidate": 10,
             "retire_block_redirect": 1,
             "retire_block_incomplete": 3,
+            "retire_block_incomplete_unknown": 1,
+            "retire_block_incomplete_waiting": 2,
             "retire_block_training_valid": 2,
             "retire_block_update_pending": 2,
             "retire": 2,
@@ -124,6 +128,7 @@ class CounterReportTest(unittest.TestCase):
             "bpu_s1_blocked_full_only", "bpu_s1_blocked_redirect_only",
             "bpu_s1_blocked_full_and_redirect", "full_retire_s1_credit_opportunity",
             "retire_candidate", "retire_block_redirect", "retire_block_incomplete",
+            "retire_block_incomplete_unknown", "retire_block_incomplete_waiting",
             "retire_block_training_valid", "retire_block_update_pending",
         )
         log = sample()
@@ -179,6 +184,27 @@ class CounterReportTest(unittest.TestCase):
         self.assertTrue(analyze(log, 1)["valid"])
         self.assertFalse(analyze(log.replace("crcstate : 0x8e3a", "crcstate : 0x0000"), 1)["valid"])
         self.assertFalse(analyze(log, 10)["valid"])
+
+    def test_optional_store_forward_reason_partitions(self):
+        log = sample()
+        extra = {
+            ("lsu_forward", "store_forward_blocked"): 4,
+            ("lsu_forward", "store_queue_blocked"): 1,
+            ("lsu_forward", "sbuffer_blocked"): 3,
+            ("lsu_forward", "both_blocked"): 0,
+            ("sbuffer_forward", "blocked"): 3,
+            ("sbuffer_forward", "lookup_invalid"): 1,
+            ("sbuffer_forward", "cam_changed"): 1,
+            ("sbuffer_forward", "lookup_start"): 1,
+        }
+        for (scope, name), value in extra.items():
+            log = log.replace(f"scope={scope} name={name} value= 0",
+                              f"scope={scope} name={name} value= {value}")
+        report = analyze(log)
+        self.assertTrue(report["valid"], report)
+        self.assertEqual(report["windows"][0]["metrics"]["sbuffer_forward.lookup_start_fraction"]["value"], .01)
+        bad = log.replace("scope=sbuffer_forward name=other value= 0", "scope=sbuffer_forward name=other value= 1")
+        self.assertFalse(analyze(bad)["valid"])
 
 
 if __name__ == "__main__":

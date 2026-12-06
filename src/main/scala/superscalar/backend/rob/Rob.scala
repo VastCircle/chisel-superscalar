@@ -62,6 +62,9 @@ class RobEntry(implicit p: Parameters) extends SSBundle {
 
   val uses_ldq         = Bool()
   val uses_stq         = Bool()
+  // Retained only for passive head-stall attribution. The ROB control
+  // continues to use executed; these bits do not affect commit behavior.
+  val fu_code           = Vec(FC_SZ, Bool())
   val is_unique = Bool()
   val flush_on_commit = Bool()
   val sfence = Valid(new SfenceReq)
@@ -324,6 +327,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
         robMem(idx.value).uses_ldq := uop.uses_ldq
         robMem(idx.value).uses_stq := uop.uses_stq
+        robMem(idx.value).fu_code := uop.fu_code
         robMem(idx.value).is_unique := uop.is_unique
         robMem(idx.value).flush_on_commit := uop.flush_on_commit
         robMem(idx.value).sfence.valid := false.B
@@ -495,6 +499,29 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
   // 3.3 输出 Commit 信号 & 更新 ROB 状态
   val commitCount = PopCount(commitMask)
+
+  // Passive ROB-head attribution. A head that is present, valid and not
+  // executed is classified by its decoded FU; the classes are mutually
+  // exclusive through the final other bucket. head_executed separates
+  // execution latency from commit/serialization latency.
+  val headPresentForPerf = enqPtr =/= deqPtr
+  val headActiveForPerf = headPresentForPerf && State === s_idle && !io.redirect.valid && headEntry.valid
+  val headWaitExecute = headActiveForPerf && !headEntry.executed
+  val headWaitLoad = headWaitExecute && headEntry.uses_ldq
+  val headWaitStore = headWaitExecute && !headEntry.uses_ldq && headEntry.uses_stq
+  val headWaitMgu = headWaitExecute && !headEntry.uses_ldq && !headEntry.uses_stq &&
+    (headEntry.fu_code(FC_MUL) || headEntry.fu_code(FC_DIV))
+  val headWaitBru = headWaitExecute && !headEntry.uses_ldq && !headEntry.uses_stq &&
+    !headWaitMgu && headEntry.fu_code(FC_BRU)
+  val headWaitCsr = headWaitExecute && !headEntry.uses_ldq && !headEntry.uses_stq &&
+    !headWaitMgu && !headWaitBru && headEntry.fu_code(FC_CSR)
+  val headWaitAlu = headWaitExecute && !headEntry.uses_ldq && !headEntry.uses_stq &&
+    !headWaitMgu && !headWaitBru && !headWaitCsr && headEntry.fu_code(FC_ALU)
+  val headWaitOther = headWaitExecute && !headWaitLoad && !headWaitStore &&
+    !headWaitMgu && !headWaitBru && !headWaitCsr && !headWaitAlu
+  val headInvalidForPerf = headPresentForPerf && State === s_idle && !io.redirect.valid && !headEntry.valid
+  val headExecutedForPerf = headActiveForPerf && headEntry.executed
+  val headCommitForPerf = commitMask(0)
   
   // Update instruction counter with number of committed instructions
   instrCnt := instrCnt + commitCount
@@ -576,7 +603,20 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     "walk_stopped_by_exact_snapshot" -> (State === s_walk && redirectUsesExactSnapshot).asUInt,
     "walk_cycles" -> (State === s_walk).asUInt,
     "walk_instructions" -> PopCount(io.commit.map(c => c.valid && c.is_walk)),
-    "walk_completes" -> (State === s_walk && walkDone).asUInt
+    "walk_completes" -> (State === s_walk && walkDone).asUInt,
+    "head_wait_execute_cycles" -> headWaitExecute.asUInt,
+    "head_wait_load_cycles" -> headWaitLoad.asUInt,
+    "head_wait_store_cycles" -> headWaitStore.asUInt,
+    "head_wait_mgu_cycles" -> headWaitMgu.asUInt,
+    "head_wait_bru_cycles" -> headWaitBru.asUInt,
+    "head_wait_csr_cycles" -> headWaitCsr.asUInt,
+    "head_wait_alu_cycles" -> headWaitAlu.asUInt,
+    "head_wait_other_cycles" -> headWaitOther.asUInt,
+    "head_invalid_cycles" -> headInvalidForPerf.asUInt,
+    "head_executed_cycles" -> headExecutedForPerf.asUInt,
+    "head_commit_cycles" -> headCommitForPerf.asUInt,
+    "head_redirect_blocked_cycles" -> (headPresentForPerf && io.redirect.valid).asUInt,
+    "head_walk_cycles" -> (State === s_walk).asUInt
   ))
   val dispatchedUnique = io.fromDispatch.map(x => x.valid && x.bits.is_unique).reduce(_ || _)
   val dispatchedBlockYounger = io.fromDispatch.map(x => x.valid && x.bits.block_younger).reduce(_ || _)

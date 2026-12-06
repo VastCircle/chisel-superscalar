@@ -289,6 +289,12 @@ class LoadPipe(params: NonBlockingDCacheParams, perfIndex: Int = 0)(implicit p: 
   // Invalidated SRAM responses are replay attempts, not usable tag lookups.
   // Reissued loads count again; this is not a per-uop first-access metric.
   val perfClassified = s2_fire && !s2_data_array_conflict
+  val s1_hold = s1_valid && !s1_kill && !s1_can_advance
+  val s1_hold_s2_not_ready = s1_hold && !s2_ready
+  val s1_hold_store_forward = s1_hold && io.req.toDcache.s1_block_store_forward
+  val s1_hold_flush = s1_hold && io.req.toDcache.s1_block_flush
+  val s1_hold_other = s1_hold && !s1_hold_s2_not_ready &&
+    !s1_hold_store_forward && !s1_hold_flush
   superscalar.perf.PerformanceAnalysis.observe(s"dcache_load$perfIndex", Seq(
     "probe_accepts" -> s0_fire.asUInt,
     "attempts" -> s2_fire.asUInt,
@@ -302,7 +308,11 @@ class LoadPipe(params: NonBlockingDCacheParams, perfIndex: Int = 0)(implicit p: 
     "mshr_accepted" -> io.mshr_alloc.fire.asUInt,
     "mshr_full_replays" -> (perfClassified && !s2_hit && !s2_mshr_hit && !io.mshr_alloc.ready).asUInt,
     "s0_blocked_cycles" -> (s0_valid && !s0_ready).asUInt,
-    "s1_held_cycles" -> (s1_valid && !s1_kill && !s1_can_advance).asUInt
+    "s1_held_cycles" -> s1_hold.asUInt,
+    "s1_hold_s2_not_ready" -> s1_hold_s2_not_ready.asUInt,
+    "s1_hold_store_forward" -> s1_hold_store_forward.asUInt,
+    "s1_hold_flush" -> s1_hold_flush.asUInt,
+    "s1_hold_other" -> s1_hold_other.asUInt
   ))
   
   // ========== 调试信息 ==========

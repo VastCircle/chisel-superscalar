@@ -249,13 +249,32 @@ class LSU(implicit p: Parameters) extends SSModule {
     //
     // 广播同一个 req 给 SQ/SB 两侧
     storeQueue.io.forward(i).lookupStart := loadUnit.io.storeForward.lookupStart
+    storeQueue.io.forward(i).probeValid := loadUnit.io.storeForward.probeValid
     sbuffer.io.forward(i).lookupStart := loadUnit.io.storeForward.lookupStart
+    sbuffer.io.forward(i).probeValid := loadUnit.io.storeForward.probeValid
     storeQueue.io.forward(i).req.valid := loadUnit.io.storeForward.req.valid
     storeQueue.io.forward(i).req.bits  := loadUnit.io.storeForward.req.bits
     sbuffer.io.forward(i).req.valid := loadUnit.io.storeForward.req.valid
     sbuffer.io.forward(i).req.bits  := loadUnit.io.storeForward.req.bits
     // ready 汇总
     loadUnit.io.storeForward.req.ready := storeQueue.io.forward(i).req.ready && sbuffer.io.forward(i).req.ready
+
+    // The DCache S1 attribution already tells us that the LoadUnit is held
+    // by the joined store-forward ready.  Split that hold at the two
+    // responders before looking inside SBuffer; this also guards against a
+    // future StoreQueue backpressure change being silently misattributed.
+    val forwardBlocked = loadUnit.io.dcache.toDcache.s1_block_store_forward
+    val sqForwardBlocked = forwardBlocked && !storeQueue.io.forward(i).req.ready
+    val sbForwardBlocked = forwardBlocked && !sbuffer.io.forward(i).req.ready
+    val bothForwardBlocked = sqForwardBlocked && sbForwardBlocked
+    val forwardHeadBlocked = loadUnit.io.dcache.toDcache.s1_block_store_forward_head
+    superscalar.perf.PerformanceAnalysis.observe("lsu_forward", Seq(
+      "store_forward_blocked" -> forwardBlocked.asUInt,
+      "store_queue_blocked" -> sqForwardBlocked.asUInt,
+      "sbuffer_blocked" -> sbForwardBlocked.asUInt,
+      "both_blocked" -> bothForwardBlocked.asUInt,
+      "store_forward_head" -> forwardHeadBlocked.asUInt
+    ))
 
     val sq_valid = storeQueue.io.forward(i).resp.valid
     val sb_valid = sbuffer.io.forward(i).resp.valid

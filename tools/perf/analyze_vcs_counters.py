@@ -11,18 +11,24 @@ SCHEMA = {
     "bpu": "prediction_requests s1_taken_predictions s2_overrides cfi_resolved conditional_resolved direction_mispredicts target_mispredicts total_mispredicts correct_predictions conditional_direction_correct",
     "bpu_control": "prediction_port_stall_cycles s0_fire s1_fire s2_fire s0_blocked s1_blocked s2_blocked redirect_flush predictor_reset",
     "bpu_resolution": "s2_override s2_path_changed",
-    "bpu_commit": "cfi_commits conditional_commits conditional_with_snapshot conditional_without_snapshot raw_direction_correct s2_direction_correct raw_correct_s2_wrong raw_wrong_s2_correct btb_misses btb_type_misses raw_correct_taken_btb_miss raw_correct_taken_type_miss raw_correct_taken_fetch_masked raw_correct_taken_not_selected other_adoption_losses taken_conditional_commits cfi_training_selected conditional_training_selected conditional_training_omitted multi_cfi_commit_cycles",
+    "bpu_commit": "cfi_commits conditional_commits conditional_with_snapshot conditional_without_snapshot raw_direction_correct s2_direction_correct raw_correct_s2_wrong raw_wrong_s2_correct btb_misses btb_type_misses raw_correct_taken_btb_miss raw_correct_taken_type_miss raw_correct_taken_fetch_masked raw_correct_taken_fetch_masked_before_start raw_correct_taken_fetch_masked_last_parcel raw_correct_taken_fetch_masked_last_parcel_rvc raw_correct_taken_fetch_masked_last_parcel_rvi raw_correct_taken_fetch_masked_other raw_correct_taken_not_selected other_adoption_losses taken_conditional_commits cfi_training_selected conditional_training_selected conditional_training_omitted raw_correct_taken_fetch_masked_slot_0 raw_correct_taken_fetch_masked_slot_1 raw_correct_taken_fetch_masked_slot_2 raw_correct_taken_fetch_masked_slot_3 raw_correct_taken_fetch_masked_slot_4 raw_correct_taken_fetch_masked_slot_5 raw_correct_taken_fetch_masked_slot_6 raw_correct_taken_fetch_masked_slot_7 multi_cfi_commit_cycles",
     "bpu_training": "updates_sent conditional_updates_sent",
     "bpu_gshare": "lookup_reads training_writes training_write_bypass_hits",
     "ifu": "f0_fire f1_fire f2_fire f3_fire f0_stall f1_stall f2_stall jal_instructions jal_corrections jal_missing_predictions jal_wrong_targets jal_correct_predictions cut_younger_slots s3_stall_cycles f0_flush f1_flush f2_flush f3_flush redirect_flush icache_req_fire icache_resp_fire icache_resp_take trailing_half_save empty_packet_drop packet_instructions",
     "ifu_branch": "conditional_candidates conditional_corrections conditional_missing_predictions conditional_wrong_targets conditional_correct_predictions",
     "icache": "req_valid req_fire req_blocked resp_valid resp_fire resp_blocked s1_held s2_wait_slot s2_wait_fill probe_accepts classified tag_hits tag_misses refill_bypass array_service miss_wait existing_mshr_wait miss_allocations refill_lines tlb_wait_cycles array_wait_cycles mshr_slot_wait_cycles refill_wait_cycles",
     "ibuffer": "cycles input_valid input_ready input_fire input_instructions input_blocked output_valid output_fire output_blocked output_empty output_refill_bubble queue_occupancy flush",
-    "ftq": "cycles occupancy bpu_s1_fire bpu_s2_fire bpu_s1_blocked bpu_s1_blocked_full_only bpu_s1_blocked_redirect_only bpu_s1_blocked_full_and_redirect full_retire_s1_credit_opportunity bpu_s2_blocked bpu_alloc bpu_s2_update bpu_s2_override can_alloc full no_entry ifu_req_valid ifu_req_fire ifu_req_blocked bpu_bypass s2_bypass frontend_redirect backend_redirect ifu_correction redirect_blackout head_complete training_pending retire_candidate retire_block_redirect retire_block_incomplete retire_block_training_valid retire_block_update_pending retire",
-    "dcache_load": "probe_accepts attempts classified tag_hits tag_misses mshr_forwarded_misses array_hit_and_mshr_forward array_replays mshr_requests mshr_accepted mshr_full_replays s0_blocked_cycles s1_held_cycles",
+    "ftq": "cycles occupancy bpu_s1_fire bpu_s2_fire bpu_s1_blocked bpu_s1_blocked_full_only bpu_s1_blocked_redirect_only bpu_s1_blocked_full_and_redirect full_retire_s1_credit_opportunity bpu_s2_blocked bpu_alloc bpu_s2_update bpu_s2_override can_alloc full no_entry ifu_req_valid ifu_req_fire ifu_req_blocked bpu_bypass s2_bypass frontend_redirect backend_redirect ifu_correction redirect_blackout head_complete training_pending retire_candidate retire_block_redirect retire_block_incomplete retire_block_incomplete_unknown retire_block_incomplete_waiting retire_block_training_valid retire_block_update_pending retire",
+    "dcache_load": "probe_accepts attempts classified tag_hits tag_misses mshr_forwarded_misses array_hit_and_mshr_forward array_replays mshr_requests mshr_accepted mshr_full_replays s0_blocked_cycles s1_held_cycles s1_hold_s2_not_ready s1_hold_store_forward s1_hold_flush s1_hold_other",
+    "lsu_forward": "store_forward_blocked store_queue_blocked sbuffer_blocked both_blocked store_forward_head",
+    "sbuffer_forward": "blocked lookup_invalid cam_changed lookup_start enq_conflict active_read_not_ready inflight_read_not_ready other",
+    "issueq_int": "ready_entries_cycles p0_candidate_cycles p0_grant_cycles p0_fire_cycles p0_arbitration_blocked_cycles p0_downstream_blocked_cycles p1_candidate_cycles p1_grant_cycles p1_fire_cycles p1_arbitration_blocked_cycles p1_downstream_blocked_cycles p2_candidate_cycles p2_grant_cycles p2_fire_cycles p2_arbitration_blocked_cycles p2_downstream_blocked_cycles p3_candidate_cycles p3_grant_cycles p3_fire_cycles p3_arbitration_blocked_cycles p3_downstream_blocked_cycles p4_candidate_cycles p4_grant_cycles p4_fire_cycles p4_arbitration_blocked_cycles p4_downstream_blocked_cycles p5_candidate_cycles p5_grant_cycles p5_fire_cycles p5_arbitration_blocked_cycles p5_downstream_blocked_cycles p6_candidate_cycles p6_grant_cycles p6_fire_cycles p6_arbitration_blocked_cycles p6_downstream_blocked_cycles alu_port_candidate_cycles alu_grant_cycles alu_fire_cycles bru_port_candidate_cycles bru_grant_cycles bru_fire_cycles csr_port_candidate_cycles csr_grant_cycles csr_fire_cycles mgu_port_candidate_cycles mgu_grant_cycles mgu_fire_cycles div_port_candidate_cycles div_grant_cycles div_fire_cycles agen_port_candidate_cycles agen_grant_cycles agen_fire_cycles dgen_port_candidate_cycles dgen_grant_cycles dgen_fire_cycles",
+    "issueq_mem": "ready_entries_cycles p0_candidate_cycles p0_grant_cycles p0_fire_cycles p0_arbitration_blocked_cycles p0_downstream_blocked_cycles alu_port_candidate_cycles alu_grant_cycles alu_fire_cycles bru_port_candidate_cycles bru_grant_cycles bru_fire_cycles csr_port_candidate_cycles csr_grant_cycles csr_fire_cycles mgu_port_candidate_cycles mgu_grant_cycles mgu_fire_cycles div_port_candidate_cycles div_grant_cycles div_fire_cycles agen_port_candidate_cycles agen_grant_cycles agen_fire_cycles dgen_port_candidate_cycles dgen_grant_cycles dgen_fire_cycles",
+    "issueq_fp": "ready_entries_cycles p0_candidate_cycles p0_grant_cycles p0_fire_cycles p0_arbitration_blocked_cycles p0_downstream_blocked_cycles p1_candidate_cycles p1_grant_cycles p1_fire_cycles p1_arbitration_blocked_cycles p1_downstream_blocked_cycles p2_candidate_cycles p2_grant_cycles p2_fire_cycles p2_arbitration_blocked_cycles p2_downstream_blocked_cycles p3_candidate_cycles p3_grant_cycles p3_fire_cycles p3_arbitration_blocked_cycles p3_downstream_blocked_cycles p4_candidate_cycles p4_grant_cycles p4_fire_cycles p4_arbitration_blocked_cycles p4_downstream_blocked_cycles p5_candidate_cycles p5_grant_cycles p5_fire_cycles p5_arbitration_blocked_cycles p5_downstream_blocked_cycles p6_candidate_cycles p6_grant_cycles p6_fire_cycles p6_arbitration_blocked_cycles p6_downstream_blocked_cycles alu_port_candidate_cycles alu_grant_cycles alu_fire_cycles bru_port_candidate_cycles bru_grant_cycles bru_fire_cycles csr_port_candidate_cycles csr_grant_cycles csr_fire_cycles mgu_port_candidate_cycles mgu_grant_cycles mgu_fire_cycles div_port_candidate_cycles div_grant_cycles div_fire_cycles agen_port_candidate_cycles agen_grant_cycles agen_fire_cycles dgen_port_candidate_cycles dgen_grant_cycles dgen_fire_cycles",
+    "issueq_other": "ready_entries_cycles p0_candidate_cycles p0_grant_cycles p0_fire_cycles p0_arbitration_blocked_cycles p0_downstream_blocked_cycles alu_port_candidate_cycles alu_grant_cycles alu_fire_cycles bru_port_candidate_cycles bru_grant_cycles bru_fire_cycles csr_port_candidate_cycles csr_grant_cycles csr_fire_cycles mgu_port_candidate_cycles mgu_grant_cycles mgu_fire_cycles div_port_candidate_cycles div_grant_cycles div_fire_cycles agen_port_candidate_cycles agen_grant_cycles agen_fire_cycles dgen_port_candidate_cycles dgen_grant_cycles dgen_fire_cycles",
     "dcache_store": "lookup_attempts tag_hits tag_misses miss_accepted replay_results hit_responses s2_held_cycles",
     "dcache_memory": "acquire_requests acquire_blocked_cycles refill_lines response_beats response_blocked_cycles writeback_or_probe_requests",
-    "rob_recovery": "exact_snapshot_redirects older_snapshot_redirects no_snapshot_redirects walk_redirects walk_starts walk_restarts walk_stopped_by_exact_snapshot walk_cycles walk_instructions walk_completes",
+    "rob_recovery": "exact_snapshot_redirects older_snapshot_redirects no_snapshot_redirects walk_redirects walk_starts walk_restarts walk_stopped_by_exact_snapshot walk_cycles walk_instructions walk_completes head_wait_execute_cycles head_wait_load_cycles head_wait_store_cycles head_wait_mgu_cycles head_wait_bru_cycles head_wait_csr_cycles head_wait_alu_cycles head_wait_other_cycles head_invalid_cycles head_executed_cycles head_commit_cycles head_redirect_blocked_cycles head_walk_cycles",
     "rename_snapshot": "skipped_lanes skipped_cycles capture_lanes",
     "rename_snapshot_freelist": "used_slots full_cycles captures retired redirect_uses_snapshot redirect_exact_snapshot redirect_no_snapshot",
     "rename_snapshot_map": "used_slots captures retired redirect_uses_snapshot redirect_exact_snapshot redirect_no_snapshot",
@@ -33,6 +39,13 @@ OPTIONAL_COUNTERS = {
     for scope, names in SCHEMA.items()
     for name in names
     if scope in {"bpu_control", "bpu_resolution", "ifu", "icache", "ibuffer", "ftq", "rob_recovery", "rename_snapshot", "rename_snapshot_freelist", "rename_snapshot_map"}
+    or scope in {"lsu_forward", "sbuffer_forward"}
+    or scope in {"issueq_int", "issueq_mem", "issueq_fp", "issueq_other"}
+    or (scope == "bpu_commit" and (name.startswith("raw_correct_taken_fetch_masked_") or name in {
+        "raw_correct_taken_fetch_masked_before_start", "raw_correct_taken_fetch_masked_last_parcel",
+        "raw_correct_taken_fetch_masked_last_parcel_rvc", "raw_correct_taken_fetch_masked_last_parcel_rvi",
+        "raw_correct_taken_fetch_masked_other"
+    }))
     and not (scope == "bpu_control" and name == "prediction_port_stall_cycles")
 }
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
@@ -117,6 +130,28 @@ def validate_window(window):
         losses = sum(c[k] for k in ("raw_correct_taken_btb_miss", "raw_correct_taken_type_miss", "raw_correct_taken_fetch_masked", "raw_correct_taken_not_selected", "other_adoption_losses"))
         check(losses == c["raw_correct_s2_wrong"], "BPU adoption loss partition mismatch")
         check(c["btb_misses"] + c["btb_type_misses"] <= known, "BPU BTB classification count out of range")
+        mask_parts = {
+            "raw_correct_taken_fetch_masked_before_start",
+            "raw_correct_taken_fetch_masked_last_parcel",
+            "raw_correct_taken_fetch_masked_other",
+        }
+        if mask_parts <= c.keys():
+            check(c["raw_correct_taken_fetch_masked"] == sum(c[name] for name in mask_parts),
+                  "BPU fetch-mask attribution partition mismatch")
+        last_parcel_parts = {
+            "raw_correct_taken_fetch_masked_last_parcel",
+            "raw_correct_taken_fetch_masked_last_parcel_rvc",
+            "raw_correct_taken_fetch_masked_last_parcel_rvi",
+        }
+        if last_parcel_parts <= c.keys():
+            check(c["raw_correct_taken_fetch_masked_last_parcel"] ==
+                  c["raw_correct_taken_fetch_masked_last_parcel_rvc"] +
+                  c["raw_correct_taken_fetch_masked_last_parcel_rvi"],
+                  "BPU last-parcel compression partition mismatch")
+        slot_parts = {f"raw_correct_taken_fetch_masked_slot_{i}" for i in range(8)}
+        if slot_parts <= c.keys():
+            check(c["raw_correct_taken_fetch_masked"] == sum(c[name] for name in slot_parts),
+                  "BPU fetch-mask slot partition mismatch")
     if "ifu_branch" in counts:
         c = counts["ifu_branch"]
         check(c["conditional_correct_predictions"] + c["conditional_missing_predictions"] + c["conditional_wrong_targets"] == c["conditional_candidates"], "IFU conditional prediction partition mismatch")
@@ -134,9 +169,47 @@ def validate_window(window):
             check(c["retire_candidate"] == c["retire_block_redirect"] + c["retire_block_incomplete"] +
                   c["retire_block_training_valid"] + c["retire_block_update_pending"] + c["retire"],
                   "FTQ retirement-reason partition mismatch")
+        incomplete_parts = {"retire_block_incomplete",
+                            "retire_block_incomplete_unknown",
+                            "retire_block_incomplete_waiting"}
+        if incomplete_parts <= c.keys():
+            check(c["retire_block_incomplete"] ==
+                  c["retire_block_incomplete_unknown"] +
+                  c["retire_block_incomplete_waiting"],
+                  "FTQ incomplete-head attribution partition mismatch")
         if {"full_retire_s1_credit_opportunity", "bpu_s1_blocked_full_only"} <= c.keys():
             check(c["full_retire_s1_credit_opportunity"] <= c["bpu_s1_blocked_full_only"],
                   "FTQ retirement-credit opportunity exceeds full-only S1 stalls")
+    if "dcache_load0" in counts:
+        for scope in load_scopes:
+            c = counts[scope]
+            hold_parts = {"s1_hold_s2_not_ready", "s1_hold_store_forward",
+                          "s1_hold_flush", "s1_hold_other"}
+            if hold_parts <= c.keys():
+                check(c["s1_held_cycles"] == sum(c[name] for name in hold_parts),
+                      scope + " S1 hold reason partition mismatch")
+    if "lsu_forward" in counts:
+        c = counts["lsu_forward"]
+        check(c["store_forward_blocked"] + c["both_blocked"] ==
+              c["store_queue_blocked"] + c["sbuffer_blocked"],
+              "LSU store-forward responder partition mismatch")
+        check(c["store_forward_head"] <= c["store_forward_blocked"],
+              "LSU head forwarding blocks exceed total forwarding blocks")
+    if "sbuffer_forward" in counts:
+        c = counts["sbuffer_forward"]
+        reasons = ("lookup_invalid", "cam_changed", "lookup_start", "enq_conflict",
+                   "active_read_not_ready", "inflight_read_not_ready", "other")
+        check(c["blocked"] == sum(c[name] for name in reasons),
+              "SBuffer forward block-reason partition mismatch")
+    if "rob_recovery" in counts:
+        c = counts["rob_recovery"]
+        head_types = ("head_wait_load_cycles", "head_wait_store_cycles",
+                      "head_wait_mgu_cycles", "head_wait_bru_cycles",
+                      "head_wait_csr_cycles", "head_wait_alu_cycles",
+                      "head_wait_other_cycles")
+        if all(name in c for name in head_types + ("head_wait_execute_cycles",)):
+            check(c["head_wait_execute_cycles"] == sum(c[name] for name in head_types),
+                  "ROB head execution-wait type partition mismatch")
     if "bpu_gshare" in counts:
         c = counts["bpu_gshare"]
         check(c["training_write_bypass_hits"] <= c["training_writes"], "GShare bypass hits exceed writes")
@@ -173,6 +246,15 @@ def validate_window(window):
         metrics["committed_gshare_snapshot_coverage_rate"] = ratio(c["conditional_with_snapshot"], c["conditional_commits"])
         metrics["conditional_training_selection_rate"] = ratio(c["conditional_training_selected"], c["conditional_commits"])
         metrics["committed_conditional_btb_hit_rate"] = ratio(c["conditional_with_snapshot"] - c["btb_misses"], c["conditional_with_snapshot"])
+        if c["raw_correct_taken_fetch_masked"]:
+            metrics["bpu_masked_last_parcel_fraction"] = ratio(
+                c.get("raw_correct_taken_fetch_masked_last_parcel", 0),
+                c["raw_correct_taken_fetch_masked"]
+            )
+            metrics["bpu_masked_before_start_fraction"] = ratio(
+                c.get("raw_correct_taken_fetch_masked_before_start", 0),
+                c["raw_correct_taken_fetch_masked"]
+            )
     for scope, events in counts.items():
         for name, value in events.items():
             if name.endswith("_cycles"):
@@ -187,7 +269,11 @@ def validate_window(window):
         "full_retire_s1_credit_opportunity", "full", "no_entry",
         "ifu_req_blocked", "frontend_redirect", "backend_redirect", "ifu_correction",
         "training_pending", "head_complete", "retire_candidate", "retire_block_redirect",
-        "retire_block_incomplete", "retire_block_training_valid", "retire_block_update_pending", "retire"
+        "retire_block_incomplete", "retire_block_incomplete_unknown", "retire_block_incomplete_waiting",
+        "retire_block_training_valid", "retire_block_update_pending", "retire",
+        "store_forward_blocked", "store_queue_blocked", "sbuffer_blocked", "both_blocked",
+        "blocked", "lookup_invalid", "cam_changed", "lookup_start", "enq_conflict",
+        "active_read_not_ready", "inflight_read_not_ready", "other"
     }
     for scope, events in counts.items():
         for name in fraction_events.intersection(events):

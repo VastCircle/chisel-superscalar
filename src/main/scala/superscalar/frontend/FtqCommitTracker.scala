@@ -64,6 +64,10 @@ class FtqCommitTracker(implicit p: Parameters) extends SSModule with HasCircular
     val trainIssue = Input(Bool())
     val retire = Input(Valid(new FtqPtr))
     val headComplete = Output(Bool())
+    // Passive attribution of an incomplete head. Unknown has priority when
+    // both unknown and waiting parcels are present.
+    val headHasUnknown = Output(Bool())
+    val headHasWaiting = Output(Bool())
     val training = Output(Valid(new FtqTrainingRecord))
     val redirectHistory = Output(Valid(UInt(ssParams.bpuGHRWidth.W)))
     val done = Output(Vec(ssParams.ftqSize, Vec(ssParams.bankWidth, Bool())))
@@ -257,6 +261,14 @@ class FtqCommitTracker(implicit p: Parameters) extends SSModule with HasCircular
   }
 
   val headOwned = ownerValid(io.head.value) && ownerFlag(io.head.value) === io.head.flag
+  val headUnknownSlots = VecInit((0 until ssParams.bankWidth).map { slot =>
+    headOwned && states(io.head.value)(slot) === unknown
+  })
+  val headWaitingSlots = VecInit((0 until ssParams.bankWidth).map { slot =>
+    headOwned && states(io.head.value)(slot) === waiting
+  })
+  io.headHasUnknown := headUnknownSlots.asUInt.orR
+  io.headHasWaiting := headWaitingSlots.asUInt.orR
   io.headComplete := headOwned && io.done(io.head.value).reduce(_ && _)
   val pendingCfis = VecInit((0 until ssParams.bankWidth).map { slot =>
     cfiCommitted(io.head.value)(slot) && !cfiTrained(io.head.value)(slot)

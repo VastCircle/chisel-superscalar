@@ -242,6 +242,11 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   // DCache data 访问
   io.dcache.toDcache.s1_paddr := s1_paddr
   io.dcache.toDcache.s1_kill := s1_dcache_kill_with_pmp
+  io.dcache.toDcache.s1_block_store_forward := s1_valid &&
+    !s1_dcache_kill_with_pmp && !s1_forward_ready
+  io.dcache.toDcache.s1_block_store_forward_head :=
+    io.dcache.toDcache.s1_block_store_forward && s1_req.uop.rob_ptr === io.robHead
+  io.dcache.toDcache.s1_block_flush := s1_valid && s1_flush
   // DCache has its own S1 register, but the request also depends on the
   // store-forwarding lookup.  Keep both pipelines on the same transfer.
   io.dcache.toDcache.s1_allow := s1_valid && s2_ready && !s1_flush && s1_forward_ready
@@ -249,6 +254,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   // Store 前递查询
 
   io.storeForward.lookupStart := RegNext(s0_fire, false.B)
+  io.storeForward.probeValid := s1_valid && !s1_dcache_kill_with_pmp
   io.storeForward.req.valid := s1_fire && !s1_uncache &&
     !(s1_pmp_available && s1_pmp_exception)
   io.storeForward.req.bits.vaddr := s1_req.vaddr

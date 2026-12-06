@@ -670,6 +670,17 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
     io.enq.fire || io.dcacheResp.valid || sbuffer_out_s0_read_fire,
     true.B
   )
+  // Keep the reason counters at the responder boundary.  `req.valid` cannot
+  // be used here because LoadUnit asserts it only after this ready path has
+  // succeeded; probeValid remains high while S1 is actually held.
+  val forwardProbeBlocked = Wire(Vec(nFwdPorts, Bool()))
+  val forwardProbeLookupInvalid = Wire(Vec(nFwdPorts, Bool()))
+  val forwardProbeCamChanged = Wire(Vec(nFwdPorts, Bool()))
+  val forwardProbeLookupStart = Wire(Vec(nFwdPorts, Bool()))
+  val forwardProbeEnq = Wire(Vec(nFwdPorts, Bool()))
+  val forwardProbeActiveRead = Wire(Vec(nFwdPorts, Bool()))
+  val forwardProbeInflightRead = Wire(Vec(nFwdPorts, Bool()))
+  val forwardProbeOther = Wire(Vec(nFwdPorts, Bool()))
   for (p <- 0 until nFwdPorts) {
     val forwardPaddr = io.forward(p).req.bits.paddr
     val forwardVaddr = io.forward(p).req.bits.vaddr
@@ -723,6 +734,22 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
     // SBufferData gives writes priority on its single RW ports.
     io.forward(p).req.ready := lookupMatches && !io.enq.valid && dataModule.io.fwdRead(p).active.ready &&
       dataModule.io.fwdRead(p).inflight.ready
+    forwardProbeBlocked(p) := io.forward(p).probeValid && !io.forward(p).req.ready
+    // Priority makes this a disjoint attribution of the ready expression.
+    forwardProbeLookupInvalid(p) := io.forward(p).probeValid && !lookupValid
+    forwardProbeCamChanged(p) := io.forward(p).probeValid && lookupValid && forwardCamChanged
+    forwardProbeLookupStart(p) := io.forward(p).probeValid && lookupValid &&
+      !forwardCamChanged && io.forward(p).lookupStart
+    forwardProbeEnq(p) := io.forward(p).probeValid && lookupMatches && io.enq.valid
+    forwardProbeActiveRead(p) := io.forward(p).probeValid && lookupMatches &&
+      !io.enq.valid && !dataModule.io.fwdRead(p).active.ready
+    forwardProbeInflightRead(p) := io.forward(p).probeValid && lookupMatches &&
+      !io.enq.valid && dataModule.io.fwdRead(p).active.ready &&
+      !dataModule.io.fwdRead(p).inflight.ready
+    forwardProbeOther(p) := forwardProbeBlocked(p) &&
+      !forwardProbeLookupInvalid(p) && !forwardProbeCamChanged(p) &&
+      !forwardProbeLookupStart(p) && !forwardProbeEnq(p) &&
+      !forwardProbeActiveRead(p) && !forwardProbeInflightRead(p)
     val f0_fire = io.forward(p).req.fire
     when (f0_fire) {
       assert(lookupPTag === forwardPTag && lookupVTag === forwardVTag,
@@ -799,6 +826,17 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
     io.forward(p).resp.bits.mask := forwardMask
     io.forward(p).resp.bits.stq_idx := 0.U
   }
+
+  superscalar.perf.PerformanceAnalysis.observe("sbuffer_forward", Seq(
+    "blocked" -> PopCount(forwardProbeBlocked).asUInt,
+    "lookup_invalid" -> PopCount(forwardProbeLookupInvalid).asUInt,
+    "cam_changed" -> PopCount(forwardProbeCamChanged).asUInt,
+    "lookup_start" -> PopCount(forwardProbeLookupStart).asUInt,
+    "enq_conflict" -> PopCount(forwardProbeEnq).asUInt,
+    "active_read_not_ready" -> PopCount(forwardProbeActiveRead).asUInt,
+    "inflight_read_not_ready" -> PopCount(forwardProbeInflightRead).asUInt,
+    "other" -> PopCount(forwardProbeOther).asUInt
+  ))
   
   // ========== 辅助函数实现 ==========
   def entryInflightVisible(i: Int): Bool = {

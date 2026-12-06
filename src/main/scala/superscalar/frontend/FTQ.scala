@@ -622,6 +622,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
       monitor.io.commits(i).pc := c.pc
       monitor.io.commits(i).slot := c.cfi_idx
       monitor.io.commits(i).taken := c.actual_taken
+      monitor.io.commits(i).isRVC := c.isRVC
       monitor.io.commits(i).trainingSelected := c.valid && !c.is_walk && c.is_br && c.resolved
     }
     PerformanceAnalysis.observe("bpu_commit", BpuCommitPerformanceMonitor.eventNames.zip(monitor.io.events))
@@ -902,6 +903,11 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   val retireRedirectBlocked = retireCandidate && (frontendRedirect.valid || bpu_stage2_override)
   val retireIncompleteBlocked = retireCandidate && !retireRedirectBlocked &&
     !commitTracker.io.headComplete
+  // A head may contain both unknown and waiting parcels. Count it as unknown
+  // first because IFU writeback precedes the ROB-waiting state.
+  val retireIncompleteUnknown = retireIncompleteBlocked && commitTracker.io.headHasUnknown
+  val retireIncompleteWaiting = retireIncompleteBlocked && !commitTracker.io.headHasUnknown &&
+    commitTracker.io.headHasWaiting
   val retireTrainingBlocked = retireCandidate && !retireRedirectBlocked &&
     commitTracker.io.headComplete && commitTracker.io.training.valid
   val retireUpdateBlocked = retireCandidate && !retireRedirectBlocked &&
@@ -947,6 +953,8 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
     "retire_candidate" -> retireCandidate.asUInt,
     "retire_block_redirect" -> retireRedirectBlocked.asUInt,
     "retire_block_incomplete" -> retireIncompleteBlocked.asUInt,
+    "retire_block_incomplete_unknown" -> retireIncompleteUnknown.asUInt,
+    "retire_block_incomplete_waiting" -> retireIncompleteWaiting.asUInt,
     "retire_block_training_valid" -> retireTrainingBlocked.asUInt,
     "retire_block_update_pending" -> retireUpdateBlocked.asUInt,
     "retire" -> canRetire.asUInt

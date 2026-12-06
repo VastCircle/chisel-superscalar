@@ -134,6 +134,11 @@ class StoreForwardIO(implicit p: Parameters) extends SSBundle {
   // Address tags remain stable after this cycle until the request leaves S1.
   // SRAM-backed responders use this cycle to register the line CAM result.
   val lookupStart = Input(Bool())
+  // Passive probe for a load that is currently held in LoadUnit S1 while the
+  // joined forwarding ready is being evaluated.  This is deliberately
+  // separate from req.valid: req.valid is asserted only when the load is
+  // allowed to leave S1, so it cannot explain why a held load did not fire.
+  val probeValid = Input(Bool())
   val req = Flipped(Decoupled(new Bundle {
     val vaddr = UInt(ssParams.vaddrBitsExtended.W)
     val paddr = UInt(PAddrBits.W)
@@ -333,6 +338,10 @@ class DCacheLoadIO(params:NonBlockingDCacheParams)(implicit p: Parameters) exten
     // example SBuffer store-forwarding SRAM) is unavailable.  DCache must
     // not advance its own S1 state until this permission is asserted.
     val s1_allow = Output(Bool())
+    // Passive reason tags for S1 hold attribution. These do not feed control.
+    val s1_block_store_forward = Output(Bool())
+    val s1_block_store_forward_head = Output(Bool())
+    val s1_block_flush = Output(Bool())
     val s2_kill = Output(Bool())
 
   }

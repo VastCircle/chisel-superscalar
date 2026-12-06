@@ -250,6 +250,55 @@ class StaticIssueQueue(params: IssueParams)(implicit p: Parameters) extends SSMo
   }
   val grantsOH = VecInit(grantSeqRev.reverse.map(_._2))
 
+  // Passive issue-port attribution. These counters intentionally observe the
+  // existing candidate/grant/fire signals without changing arbitration. A
+  // candidate may match multiple compatible ports; port candidate counts are
+  // therefore demand counts, while grant/fire counts represent actual
+  // selection and acceptance.
+  val issuePerfScope = params.iqType match {
+    case IQ_MEM => "issueq_mem"
+    case IQ_INT => "issueq_int"
+    case IQ_FP  => "issueq_fp"
+    case _      => "issueq_other"
+  }
+  val issuePerfEvents = scala.collection.mutable.ArrayBuffer.empty[(String, UInt)]
+  issuePerfEvents += "ready_entries_cycles" -> PopCount(issueReady).asUInt
+  for (port <- 0 until params.issueWidth) {
+    val candidate = portMasks(port).orR
+    val grant = grantsOH(port).orR
+    val fire = io.toDataPath(port).fire
+    issuePerfEvents += s"p${port}_candidate_cycles" -> candidate.asUInt
+    issuePerfEvents += s"p${port}_grant_cycles" -> grant.asUInt
+    issuePerfEvents += s"p${port}_fire_cycles" -> fire.asUInt
+    issuePerfEvents += s"p${port}_arbitration_blocked_cycles" -> (candidate && !grant).asUInt
+    issuePerfEvents += s"p${port}_downstream_blocked_cycles" -> (grant && !io.toDataPath(port).ready).asUInt
+  }
+  val perfFuCodes = Seq(
+    "alu" -> FC_ALU,
+    "bru" -> FC_BRU,
+    "csr" -> FC_CSR,
+    "mgu" -> FC_MUL,
+    "div" -> FC_DIV,
+    "agen" -> FC_AGEN,
+    "dgen" -> FC_DGEN
+  )
+  for ((name, fu) <- perfFuCodes) {
+    val fuPortCandidates = VecInit((0 until params.issueWidth).map { port =>
+      (0 until depth).map(idx => portMasks(port)(idx) && Entries(idx).uop.fu_code(fu)).reduce(_ || _)
+    })
+    val fuGrants = VecInit((0 until params.issueWidth).map { port =>
+      (grantsOH(port) & VecInit(Entries.map(_.uop.fu_code(fu))).asUInt).orR
+    })
+    val fuFires = VecInit((0 until params.issueWidth).map { port =>
+      io.toDataPath(port).fire &&
+        io.toDataPath(port).bits.fu_code(fu)
+    })
+    issuePerfEvents += s"${name}_port_candidate_cycles" -> PopCount(fuPortCandidates).asUInt
+    issuePerfEvents += s"${name}_grant_cycles" -> PopCount(fuGrants).asUInt
+    issuePerfEvents += s"${name}_fire_cycles" -> PopCount(fuFires).asUInt
+  }
+  superscalar.perf.PerformanceAnalysis.observe(issuePerfScope, issuePerfEvents.toSeq)
+
   // Keep the DIV probe on the implementation used by the core. The oldest
   // resident DIV remains visible while its operands or divider port are
   // blocked, and the masks distinguish FU matching, eligibility, and grant.
