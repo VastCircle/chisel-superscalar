@@ -31,8 +31,7 @@ class AguUnit(implicit p: Parameters) extends SSModule
 
   io.fu_type := fu_type
 
-
-  // ========== 输入信号 ==========
+  // 输入信号
   val valid = io.req.valid
   val uop = io.req.bits.uop
   val base = io.req.bits.prs1_data  // 基址寄存器
@@ -48,8 +47,7 @@ class AguUnit(implicit p: Parameters) extends SSModule
   // 地址计算：基址 + 偏移（only meaningful for AGEN）
   val addr = base + offset.asSInt.pad(ssParams.xlen).asUInt
 
-  // ========== Task 4.2: 地址对齐检查 ==========
-
+  // Task 4.2: 地址对齐检查
 
   // 根据访存大小检查对齐
   // mem_size: 0=byte, 1=half, 2=word, 3=double
@@ -60,7 +58,7 @@ class AguUnit(implicit p: Parameters) extends SSModule
     3.U -> (addr(2, 0) =/= 0.U)       // Double: addr[2:0] 必须为 0
   ))
 
-  // ========== Task 4.3: 访存请求生成 ==========
+  // Task 4.3: 访存请求生成
 
   // 生成访存请求到 LSU
   // - AGEN: send address request
@@ -78,14 +76,12 @@ class AguUnit(implicit p: Parameters) extends SSModule
   // io.memReq.bits.size := uop.mem_size  // 访存大小
   // io.memReq.bits.signed := uop.mem_signed  // 符号扩展标记
 
-  // ========== RV64I 访存指令支持 ==========
+  // RV64I 访存指令支持
   //
   // RV64I 扩展访存指令：
   // - LWU: 32 位无符号加载 (mem_size=2, mem_signed=false)
   // - LD:  64 位加载 (mem_size=3, mem_signed=true/false)
   // - SD:  64 位存储 (mem_size=3)
-
-
 
   // 输入握手信号
   // AGU 总是 ready（单周期执行），除非 LSU 不能接收请求

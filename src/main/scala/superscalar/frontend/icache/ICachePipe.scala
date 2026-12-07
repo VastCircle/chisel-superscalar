@@ -92,7 +92,7 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   val s1_valid,s2_valid = WireInit(false.B)
   val s2 = RegInit(0.U.asTypeOf(new ICachePipeS2(cacheConfig, nMSHR)))
 
-  // ========== Stage 0: request arbitration and TLB / SRAM lookup ==========
+  // Stage 0: request arbitration and TLB / SRAM lookup
   s0_flush := io.redirect || io.fencei
   s1_flush := io.redirect || io.fencei
   s2_flush := io.redirect || io.fencei
@@ -103,13 +103,11 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   val s0_can_go = s1_ready && io.tlb.req.ready && !s0_flush && io.read_ready
   val s0_tlb_req_valid = io.req.valid && s1_ready && !s0_flush && io.read_ready
 
-
   io.req.ready := s0_can_go
 
   val s1_req  = RegEnable(s0_req, s0_fire)
   val s1_set_idx = RegEnable(ICacheUtils.setIndex(cacheConfig, s0_req.start_pc), s0_fire)
   val s1_row_idx = RegEnable(ICacheUtils.rowIndex(cacheConfig, s0_req.start_pc), s0_fire)
-
 
   // A refill response is a one-cycle pulse, while the request waiting in
   // s1 may be blocked by s2.  Retain the matching line word until s1 can
@@ -121,8 +119,6 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   val s1_refill_bypass_way = Reg(UInt(log2Ceil(numWays).W))
   val s1_refill_bypass_tag = Reg(UInt(tagBits.W))
   val s1_refill_bypass_data = RegInit(0.U.asTypeOf(Vec(refillCycles, UInt(wordBits.W))))
-
-
 
   // Tag/data SRAMs and TLB response all return one cycle later.
   // Hold/bypass keeps them aligned with the request sitting in s1.
@@ -157,8 +153,6 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
       s1_refill_bypass_data(s1_row_idx), s1_data_ways(way))
   })
 
-
-
   io.tlb.req.valid := s0_tlb_req_valid || (s1_wait_itlb && s1_tlb_miss)
   io.tlb.req.bits.vaddr := Mux(s1_wait_itlb && s1_tlb_miss, s1_req.start_pc, s0_req.start_pc)
   s0_fire := s0_valid && s0_can_go
@@ -178,7 +172,7 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   io.miss_alloc.bits.tag := s2.alloc_tag
   io.miss_alloc.bits.repl_way := s2.alloc_repl_way
 
-  // ========== Stage 1: tag compare and miss classification ==========
+  // Stage 1: tag compare and miss classification
   s1_valid := generatePipeControl(s0_fire,s1_fire,s1_flush)
 
   // Keep the request resident in s1 while ITLB translation is still missing.
@@ -187,7 +181,6 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   val s1_can_advance = !s1_tlbresp.miss && s2_ready && io.read_ready &&
     (!s1_pmp_needed || s1_pmp_usable)
   s1_fire := s1_valid && s1_can_advance
-
 
   val s1_to_s2 = WireInit(0.U.asTypeOf(new ICachePipeS2(cacheConfig, nMSHR)))
 
@@ -201,7 +194,6 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
   val s1_pf = s1_tlbresp.exception && ICacheUtils.pageFault(s1_tlbresp.exc_cause)
   val s1_req_tag = ICacheUtils.tagOf(cacheConfig, s1_paddr)
 
-
   val s1_hit_vec = Wire(Vec(numWays, Bool()))
   for (w <- 0 until numWays) {
     val vb_idx = Cat(w.U(log2Ceil(numWays).W), s1_set_idx)
@@ -210,7 +202,6 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
 
   val s1_cache_hit = s1_hit_vec.asUInt.orR
   val s1_cache_data = Mux(s1_cache_hit, Mux1H(s1_hit_vec, s1_refill_data_ways), 0.U)
-
 
   io.miss_probe_pblock := s1_pblock
   io.miss_probe_valid := s1_valid && !s1_tlbresp.miss && !s1_ae && !s1_pf
@@ -288,10 +279,9 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
     s1_resp.need_alloc := true.B
   }
 
-
   s1_to_s2 := s1_resp
 
-  // ========== Stage 2: wait/resp state ==========
+  // Stage 2: wait/resp state
 
   s2_valid := generatePipeControl(s1_fire, s2_fire, s2_flush)
   when(s1_fire) {
@@ -380,7 +370,6 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
     s1_pmp_hold_exception := s1_tlbresp.pmp_exception
   }
 
-
   when(io.redirect || io.fencei) {
     // Redirect only flushes the frontend demand state.
     // Existing backend refills keep running and may still populate the cache.
@@ -394,6 +383,5 @@ class ICachePipe(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Parameters) 
       s1_wait_itlb := false.B
     }
   }
-
 
 }

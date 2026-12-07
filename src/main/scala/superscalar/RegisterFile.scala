@@ -36,4 +36,3 @@ class RegisterFile(implicit p: Parameters) extends SSModule {
     }
   }
 }
-

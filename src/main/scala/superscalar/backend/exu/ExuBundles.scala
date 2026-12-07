@@ -109,10 +109,7 @@ class AguExuIO(implicit p: Parameters) extends BaseExuIO {
   // 输出：访存请求到 LSU
   val mem_req = Decoupled(new MemoryRequest)
 
-
-
 }
-
 
 trait BaseExuIO extends SSBundle {
   val fu_type = Output(Vec(FC_SZ, Bool()))

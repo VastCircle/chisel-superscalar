@@ -15,7 +15,6 @@ import superscalar.system.SimPrintIO
 import freechips.rocketchip.tile.{TileKey, TileInterrupts}
 import superscalar.tile.SuperscalarTileParams
 
-
 // import ced for circt.stage in Chisel 7.0.0
 // Use chisel3.emitSystemVerilog or chisel3.emitVerilog instead
 
@@ -43,23 +42,20 @@ class SuperscalarSim(implicit p: Parameters) extends SSModule with HasDiffTestIn
   val simPrint = IO(Output(new SimPrintIO)).suggestName("sim_print")
   val u280Debug = IO(Output(new U280DebugSignals))
 
-  // ========== Memory Interfaces ==========
+  // Memory Interfaces
   // Instruction memory interface
   // val imem = IO(new MemIO)
 
   // Data memory interface (TODO: connect when LSU is implemented)
   // val dmem = IO(new MemIO)
 
-
   val initPC_internal = WireDefault("h80000000".U(64.W))  // Default reset vector
   val start_internal = WireDefault(true.B)                 // Start immediately after reset
 
-  // ========== Optional UART Interface ==========
+  // Optional UART Interface
   // TODO: Connect UART when implemented
 
-
-
-  // ========== Instantiate Core ==========
+  // Instantiate Core
   val core = Module(new Core)
 
   // Connect initialization signals (use internal defaults)
@@ -86,6 +82,7 @@ class SuperscalarSim(implicit p: Parameters) extends SSModule with HasDiffTestIn
   u280Debug.stall_trigger := noCommitCycles >= (1 << 20).U
 
   val fabric = Module(LazyModule(new SuperscalarTLBusFabric).module)
+
   core.io.imem <> fabric.io.imem
   core.io.dmem <> fabric.io.dmem
   core.io.uncache_mem <> fabric.io.uncacheMem
@@ -143,6 +140,7 @@ class SuperscalarSim(implicit p: Parameters) extends SSModule with HasDiffTestIn
       val hundredths = decimalChar(value % 10.U)
       (hundreds, tens, ones, tenths, hundredths)
     }
+
     val (overallHundreds, overallTens, overallOnes, overallTenths, overallHundredths) =
       percentageChars(overallAccuracy)
     val (conditionalHundreds, conditionalTens, conditionalOnes, conditionalTenths, conditionalHundredths) =
@@ -170,7 +168,7 @@ class SuperscalarSim(implicit p: Parameters) extends SSModule with HasDiffTestIn
   // TODO: Connect UART when implemented
   // uart.tx := true.B  // Default high
 
-  // ========== Connect Top-Level IOs for Difftest ==========
+  // Connect Top-Level IOs for Difftest
   override def connectTopIOs(difftest: DifftestTopIO): Seq[Data] = {
     difftest.uart := DontCare
     difftest.uart.out.valid := simPrint.valid
@@ -264,9 +262,7 @@ object GenerateSimTop extends App {
     DifftestModule.top(new SuperscalarSim)
   )
 
-
   // (new ChiselStage).execute(firrtlOpts, Seq(ChiselGeneratorAnnotation(gen)) ++ firtoolOptions)
-
 
   val endTime = System.currentTimeMillis()
   val duration = (endTime - startTime) / 1000.0

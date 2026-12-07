@@ -49,7 +49,6 @@ class MissQueueIO(params: NonBlockingDCacheParams)(implicit p: Parameters) exten
 
     val refill_data = Output(UInt((params.blockBytes * 8).W))
 
-
     val from_main_pipe = Input(new Bundle {
       val s2_valid = Bool()
       val s2_mshr_id  = UInt(log2Ceil(params.nMSHRs).W)
@@ -122,11 +121,10 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   import params._
   private val backendParams = BackendParams()
 
-  // ========== 创建独立的 MissEntry 模块 ==========
+  // 创建独立的 MissEntry 模块
   val entries = (0 until nMSHRs).map(i => Module(new MissEntry(params)))
 
-
-  // ========== 辅助函数 ==========
+  // 辅助函数
   def getBlockAddr(paddr: UInt): UInt = {
     paddr(pAddrBits-1, params.offsetBits)
   }
@@ -141,7 +139,7 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
 
   io.mshr_ready := VecInit(entries.map(_.io.refill_ready))
 
-  // ========== 空闲 MSHR 查找 ==========
+  // 空闲 MSHR 查找
   val primary_ready_vec = VecInit(entries.map(_.io.primary_ready))
   val has_free = primary_ready_vec.reduce(_||_)
   val free_idx = PriorityEncoder(primary_ready_vec)
@@ -178,7 +176,7 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     (can_issue, alloc_idx, can_merge)
   }
 
-  // ========== 分配仲裁器 ==========
+  // 分配仲裁器
   val alloc_arb = Module(new RRArbiter(new AllocReqInfo, nLoadPipes + 2))
 
   val load_alloc_idx = Wire(Vec(nLoadPipes, UInt(log2Ceil(nMSHRs).W)))
@@ -282,7 +280,7 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
 
   }
 
-  // ========== 内存接口仲裁 ==========
+  // 内存接口仲裁
   // Acquire 仲裁
   val acquire_arb = Module(new Arbiter(new Bundle {
     val paddr = UInt(pAddrBits.W)
@@ -376,7 +374,7 @@ class MissQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   //   printf(p"[MissQueue] mem_grant fire mshr=${io.mem_grant.bits.id} first=${io.mem_grant.bits.is_first} last=${io.mem_grant.bits.is_last} data=0x${Hexadecimal(io.mem_grant.bits.data)} sink=${io.mem_grant.bits.sink}\n")
   // }
 
-  // ========== 数据前递逻辑 ==========
+  // 数据前递逻辑
   for (i <- 0 until nLoadPipes) {
     val fwd_paddr = io.forward(i).paddr
 

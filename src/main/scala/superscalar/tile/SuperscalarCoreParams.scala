@@ -17,6 +17,7 @@ case class SuperscalarCoreParams(
   mulDiv: Option[MulDivParams] = Some(MulDivParams()),
   fpu: Option[FPUParams] = None
 ) extends CoreParams {
+  // Privilege modes and instruction-set capabilities.
   val useVM = true
   val useHypervisor = false
   val useSupervisor = true
@@ -28,10 +29,14 @@ case class SuperscalarCoreParams(
   val useZba = false
   val useZbb = false
   val useZbs = false
+
+  // Frontend and retirement widths exposed to the Rocket Chip integration.
   val fetchWidth = ss.fetchWidth
   val decodeWidth = ss.decodeWidth
   val retireWidth = ss.commitWidth
   val instBits = 32
+
+  // Interrupts, protection and debug capabilities.
   val nLocalInterrupts = 0
   val useNMI = false
   val nPMPs = 8
@@ -40,11 +45,15 @@ case class SuperscalarCoreParams(
   val useBPWatch = false
   val mcontextWidth = 0
   val scontextWidth = 0
+
+  // Architectural counters and optional state.
   val nPerfCounters = 0
   val haveBasicCounters = true
   val haveFSDirty = false
   val misaWritable = false
   val haveCFlush = false
+
+  // Address translation and trap-vector configuration.
   val nL2TLBEntries = 0
   val nL2TLBWays = 0
   val nPTECacheEntries = 0
@@ -53,6 +62,7 @@ case class SuperscalarCoreParams(
   val traceHasWdata = false
   val xLen = ss.xlen
   val pgLevels = 3
+
   def lrscCycles = 80
 
   def toSSCoreParams(tileId: Int): SSCoreParams = ss.copy(id = tileId)
@@ -70,7 +80,10 @@ case class SuperscalarTileParams(
   val baseName = "superscalartile"
   val uniqueName = s"${baseName}_$tileId"
 
-  def instantiate(crossing: HierarchicalElementCrossingParamsLike, lookup: LookupByHartIdImpl)(implicit p: Parameters): SuperscalarTile = {
+  def instantiate(
+    crossing: HierarchicalElementCrossingParamsLike,
+    lookup: LookupByHartIdImpl
+  )(implicit p: Parameters): SuperscalarTile = {
     new SuperscalarTile(this, crossing, lookup)
   }
 }

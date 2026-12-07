@@ -29,7 +29,7 @@ class Composer(stages: Seq[PredictorStage])(implicit p: Parameters) extends SSMo
     val split_metas = Output(Vec(stages.length, UInt(ssParams.bpuMaxMetaLength.W)))
   })
 
-  // ========== 预测阶段：组合meta ==========
+  // 预测阶段：组合meta
   // 按照stages顺序，从低位到高位拼接各预测器的meta
   // 例如：meta = uBTB_meta | (GShare_meta << uBTB_size) | (L1BTB_meta << (uBTB_size + GShare_size))
 
@@ -56,7 +56,7 @@ class Composer(stages: Seq[PredictorStage])(implicit p: Parameters) extends SSMo
 
   io.composed_meta := composed_meta
 
-  // ========== 更新阶段：拆分meta ==========
+  // 更新阶段：拆分meta
   // 反向拆分：从组合的meta中提取各预测器的meta
   // 按照stages的逆序，从高位到低位提取
 
@@ -79,7 +79,7 @@ class Composer(stages: Seq[PredictorStage])(implicit p: Parameters) extends SSMo
     }
   }
 
-  // ========== 调试信息 ==========
+  // 调试信息
   if (totalMetaSize > 0) {
     // printf(p"[Composer] Total meta size: $totalMetaSize bits\n")
     for (i <- stages.indices) {

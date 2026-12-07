@@ -7,7 +7,6 @@ import superscalar.common._
 import superscalar.backend.BackendParams
 import utility._
 
-
 class LdqPtr(entries: Int) extends CircularQueuePtr[LdqPtr](
       entries
     ) {
@@ -55,12 +54,11 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
   load_uncache_buffer.io.sq_drain_ptr := io.from_store_queue.drain_ptr
   load_uncache_buffer.io.redirect := io.redirect
 
-
   // 分配指针和提交指针
   val alloc_ptr = RegInit(LdqPtr(false.B, 0.U))
   val commit_ptr = RegInit(LdqPtr(false.B, 0.U))
 
-  // ========== dispatch 阶段分配表项 ==========
+  // dispatch 阶段分配表项
   // 计算可用空间
   val num_free = (size.U -  distanceBetween(alloc_ptr,commit_ptr)).asTypeOf(UInt((log2Ceil(size) + 1).W))
 
@@ -156,8 +154,7 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
     }
   }
 
-
-  // ========== 多端口 RAW 违例检测逻辑 ==========
+  // 多端口 RAW 违例检测逻辑
   // Select one oldest candidate with a balanced combinational tree. The
   // previous foldLeft made every candidate depend on the selected result of
   // the preceding candidate, creating a linear age/mux chain.
@@ -220,7 +217,7 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
 
   }
 
-  // ========== 多端口提交逻辑 ==========
+  // 多端口提交逻辑
   for (i <- 0 until ssParams.commitWidth) {
     when (io.commit(i).valid) {
       val idx = io.commit(i).bits.lq_idx
@@ -233,11 +230,9 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
     }
   }
 
-
   commit_ptr := commit_ptr + PopCount(io.commit.map(_.valid))
 
-
-  // ========== 重发逻辑 ==========
+  // 重发逻辑
   // 1. 当 MSHR 完成 refill 时，设置所有使用该 MSHR 的 entry 的 mshr_can_replay 标志
   io.mshr_ready.zipWithIndex.foreach { case (ready, mshrIdx) =>
     when (ready) {
@@ -265,8 +260,6 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
 
   val tlb_wakeup_rr = RegNext(RegNext(io.tlb_wakeup))
 
-
-
   entries.zipWithIndex.foreach { case (entry, idx) =>
     when (entry.valid && entry.need_replay && !entry.paddr.valid &&
       (entry.replay_case === LoadReplayCauses.tlbMiss.U) &&
@@ -280,12 +273,10 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
     }
   }
 
-
   // 2. 选择可以 replay 的 entry（直接检查 entry 的标志位，无需 Mux）
   val need_replay_vec = entries.zipWithIndex.map { case (e, idx) =>
     e.valid && e.need_replay && can_replay_regs(idx)
   }
-
 
   val replay_idx = PriorityEncoder(need_replay_vec)
   val replay_entry = entries(replay_idx)
@@ -302,7 +293,7 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
     can_replay_regs(replay_idx) := false.B  // 完成 replay 后清除标志
   }
 
-  // ========== Flush 逻辑 ==========
+  // Flush 逻辑
   // 只清空比分支指令年轻的条目（rob_idx > flush_robIdx）
   when (io.redirect.valid) {
     alloc_ptr := io.redirect.bits.ldq_ptr
@@ -332,7 +323,7 @@ class LoadQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCirc
     }
   }
 
-  // ========== 性能计数器 ==========
+  // 性能计数器
   // val perfAllocCount = RegInit(0.U(32.W))
   // val perfCommitCount = RegInit(0.U(32.W))
 

@@ -9,7 +9,6 @@ import superscalar.backend.BackendParams
 import superscalar.backend.rob.RobPtr
 import superscalar._
 
-
 class LoadQueueUncacheBuffer(implicit p: Parameters) extends SSModule {
   private val backendParams = BackendParams()
 

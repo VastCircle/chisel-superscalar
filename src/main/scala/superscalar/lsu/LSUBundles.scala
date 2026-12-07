@@ -199,7 +199,6 @@ class LoadQueueAllocReq(implicit p: Parameters) extends SSBundle {
 class LoadQueueUpdateReq(implicit p: Parameters) extends SSBundle {
   private val dcacheParams = dcache.NonBlockingDCacheParams()
 
-
   val lq_idx = UInt(log2Ceil(BackendParams().loadQueueSize).W)
   val vaddr = UInt(ssParams.vaddrBitsExtended.W)
   val paddr = Valid(UInt(pAddrBits.W))
@@ -220,7 +219,6 @@ class LoadQueueCommitReq(implicit p: Parameters) extends SSBundle {
 
   val lq_idx = UInt(log2Ceil(backendParams.loadQueueSize).W)
 
-
 }
 
 /**
@@ -236,8 +234,6 @@ class LoadReplayReq(implicit p: Parameters) extends SSBundle {
   val paddr = UInt(pAddrBits.W)
   val paddr_valid = Bool()
 }
-
-
 
 class FromMissQueueIO(implicit p: Parameters) extends SSBundle {
   // 来自 DCache/MissQueue 的信息，用于控制 Load replay 等
@@ -358,7 +354,6 @@ class DCacheLoadIO(params:NonBlockingDCacheParams)(implicit p: Parameters) exten
     val s2_data_array_conflict = Input(Bool())
   }
 
-
 }
 
 /**
@@ -441,7 +436,6 @@ class RedirectReq(implicit p: Parameters) extends SSBundle {
   val ftq_ptr = new superscalar.frontend.FtqPtr
   val ftq_offset = UInt(log2Ceil(ssParams.decodeWidth).W)
 }
-
 
 // These bundles support the LSU refactoring to use unified interfaces
 
@@ -535,7 +529,6 @@ class LoadQueueIO(implicit p: Parameters) extends SSBundle {
 
   val debug_snapshot = Input(Bool())
 
-
 }
 
 /**
@@ -596,26 +589,25 @@ class LSUIO(implicit p: Parameters) extends SSBundle {
   private val backendParams = BackendParams()
   private val dcacheParams = dcache.NonBlockingDCacheParams()
 
-  // ========== From Dispatch (NEW) ==========
+  // From Dispatch (NEW)
   // Multi-entry allocation interface
   val allocate = Vec(ssParams.dispatchWidth, Flipped(Valid(new MicroOp)))
   val todispatch = Flipped(new superscalar.backend.dispatch.FromLSUIO)
 
-  // ========== From Execution Units ==========
+  // From Execution Units
   val mem_req = Vec(backendParams.numLsuExu, Flipped(Decoupled(new superscalar.backend.exu.MemoryRequest)))
 
   val write_back = Vec(backendParams.numLsuExu, Valid(new ExuOutBundle))
 
-  // ========== From ROB ==========
+  // From ROB
   val commit = Vec(ssParams.commitWidth, Flipped(new CommitSignal))
   val rob_head = Input(new RobPtr)
 
-  // ========== Control Signals ==========
+  // Control Signals
   val redirect = Flipped(Valid(new RedirectBundle))
   val lsu_redirect = Output(Vec(backendParams.numStorePipe, Valid(new RedirectBundle)))
 
-
-  // ========== External Interfaces ==========
+  // External Interfaces
   val tlb = Vec(backendParams.numLsuExu * 2 + 1, new TLBReq)
 
   val dmem = new TLBundle(SSTileLink.dmemBundleParams(ssParams.idBits))

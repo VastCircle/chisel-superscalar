@@ -94,7 +94,7 @@ class LoadPipe(params: NonBlockingDCacheParams, perfIndex: Int = 0)(implicit p: 
 
   import params._
 
-  // ========== 流水线控制信号 ==========
+  // 流水线控制信号
   val s0_valid = WireInit(false.B)
   val s1_valid = RegInit(false.B)
   val s2_valid = RegInit(false.B)
@@ -121,14 +121,13 @@ class LoadPipe(params: NonBlockingDCacheParams, perfIndex: Int = 0)(implicit p: 
   dontTouch(s1_ready)
   dontTouch(s2_ready)
 
-  // ========== Stage 0: Tag Access ==========
+  // Stage 0: Tag Access
   s0_valid := io.req.to_dcache.s0_valid
   s0_fire := s0_valid && s1_ready && io.meta_array_read.ready &&
     io.tag_array_read.ready && io.data_array_read.ready
   s0_ready := s1_ready && io.meta_array_read.ready &&
     io.tag_array_read.ready && io.data_array_read.ready
   io.req.from_dcache.s0_ready := s0_ready
-
 
   val s0_vaddr = io.req.to_dcache.s0_vaddr
   val s0_idx = s0_vaddr(untagBits-1, offsetBits)
@@ -151,7 +150,7 @@ class LoadPipe(params: NonBlockingDCacheParams, perfIndex: Int = 0)(implicit p: 
   io.meta_array_read.req.valid := s0_fire
   io.meta_array_read.req.bits := s0_idx
 
-  // ========== Stage 1: Tag Compare and Data Access ==========
+  // Stage 1: Tag Compare and Data Access
   // 这里不加flush 因为可以直接控制req.valid的
   when (s0_fire) {
     s1_valid := true.B
@@ -211,7 +210,7 @@ class LoadPipe(params: NonBlockingDCacheParams, perfIndex: Int = 0)(implicit p: 
     s1_array_conflict := true.B
   }
 
-  // ========== Stage 2: Data Response and Miss Handling ==========
+  // Stage 2: Data Response and Miss Handling
 
   when (s1_fire) {
     s2_valid := true.B
@@ -261,7 +260,6 @@ class LoadPipe(params: NonBlockingDCacheParams, perfIndex: Int = 0)(implicit p: 
   io.mshr_alloc.bits.vaddr := s2_vaddr
 
   s2_ready := true.B  // s2 总是 ready
-
 
   // // ========== Stage 3: Update Replacement ==========
   // when (io.flush) {
@@ -315,7 +313,7 @@ class LoadPipe(params: NonBlockingDCacheParams, perfIndex: Int = 0)(implicit p: 
     "s1_hold_other" -> s1_hold_other.asUInt
   ))
 
-  // ========== 调试信息 ==========
+  // 调试信息
   when (s2_fire && s2_hit) {
     // printf(p"[LoadPipe] Hit: paddr=0x${Hexadecimal(s2_paddr)}, data=0x${Hexadecimal(s2_data)}\n")
   }
@@ -324,7 +322,7 @@ class LoadPipe(params: NonBlockingDCacheParams, perfIndex: Int = 0)(implicit p: 
     // printf(p"[LoadPipe] Miss: paddr=0x${Hexadecimal(s2_paddr)}\n")
   }
 
-  // ========== 断言 ==========
+  // 断言
   // 确保最多只有一路命中
   assert(PopCount(s1_tag_hit) <= 1.U || !s1_valid, "Multiple ways hit in LoadPipe")
 

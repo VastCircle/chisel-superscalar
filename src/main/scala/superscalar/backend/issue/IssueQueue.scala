@@ -21,7 +21,6 @@ case class IssueParams(
   def totalReadPorts: Int = issueWidth * numReadPortsPerExu
 }
 
-
 class IssueSlot(implicit p: Parameters) extends SSBundle {
   val valid = Bool() // 代表发射队列有效,这个是需要维护的
   val uop = new MicroOp() // 发射队列的微操作
@@ -71,7 +70,6 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
   private val idxWidth = max(log2Ceil(depth), 1)
   private val enqCountWidth = log2Ceil(params.dispatchWidth + 1)
 
-
   // 每一个发射队列的表项
   val entries = RegInit(VecInit(Seq.fill(depth)(0.U.asTypeOf(new IssueSlot()))))
 
@@ -120,17 +118,13 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
   val valid_maps = VecInit(entries.map(_.valid) ++ io.dis_uops.map(_.valid))
   val uop_maps = VecInit(entries.map(_.uop) ++ io.dis_uops.map(_.bits))
 
-
   // dontTouch(valid_maps)
-
 
   val move_distances = valid_maps.scanLeft(0.U.asTypeOf(UInt(enqCountWidth.W))) { (acc, v) =>
     Mux(!v && acc =/= params.dispatchWidth.U, acc + 1.U, acc)
   }
 
-
   // will_valids 需要计算本周期issue 出去的指令的
-
 
   // 外部压缩输入的valid
   val enq_valids = VecInit.fill(depth)(false.B)
@@ -149,9 +143,7 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
   // 初始化为本来的表项
   val enq_entrys = WireInit(entry_next_enq)
 
-
   val from_dispatch = VecInit.fill(ssParams.dispatchWidth)(0.U.asTypeOf(new IssueSlot()))
-
 
   from_dispatch.zipWithIndex.foreach { case (entry, i) =>
     entry.valid := io.dis_uops(i).valid
@@ -160,16 +152,13 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
     entry.iw_issued_partial_dgen :=  false.B
   }
 
-
   // val next_enq_valids = VecInit(entry_next_enq_valids ++ io.FromDispatch.map(_.valid))
   // val next_enq_uops = VecInit(entry_next_enq_uops ++ io.FromDispatch.map(_.bits))
 
   val next_enq_entrys = VecInit(entry_next_enq ++ from_dispatch)
 
-
   val clears = (0 until depth).map (move_distances(_) =/= 0.U)
   // 代表槽位i 需要进行移位置
-
 
   // 这里是不包含自己内部的处理的
   for (i <- 0 until depth) {
@@ -181,7 +170,6 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
       }
     }
   }
-
 
   dontTouch(enq_valids)
   dontTouch(enq_uops)
@@ -201,7 +189,6 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
   // 哪些指令可以发射了
   entries.zipWithIndex.foreach { case (entry, idx) =>
 
-
     val ps1_hit = io.wb_results.map {i => i.bits.pdest === entry.uop.prs1 && i.valid}.reduce(_ || _).asBool
     val ps2_hit = io.wb_results.map {i => i.bits.pdest === entry.uop.prs2 && i.valid}.reduce(_ || _).asBool
     val ps3_hit = io.wb_results.map {i => i.bits.pdest === entry.uop.prs3 && i.valid}.reduce(_ || _).asBool
@@ -218,7 +205,6 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
     val agen_ready = is_store && need_agen && ps1_ready
     val dgen_ready = is_store && need_dgen && ps2_ready
     val all_ready = ps1_ready && ps2_ready && (ps3_ready ||  !params.isFp.B)
-
 
     val iss_ready = all_ready || agen_ready || dgen_ready
 
@@ -246,9 +232,6 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
     // Flush 逻辑：只清空比分支指令年轻的指令（rob_idx > flush_robIdx）
 
     entry := enq_entrys(idx)
-
-
-
 
     // next_enq_valid 在 转为 false 的时候会快一拍
     // 在拉高的时候并不会快一拍
@@ -304,8 +287,6 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
   //   entry_next_enq_uops(idx).iw_issued_partial_agen := issuedAgen(idx)
   //   entry_next_enq_uops(idx).iw_issued_partial_dgen := issuedDgen(idx)
 
-
-
     dontTouch(iss_ready)
     dontTouch(agen_ready)
     dontTouch(dgen_ready)
@@ -314,12 +295,6 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
     agen_readys(idx) := agen_ready && entry.valid
     dgen_readys(idx) := dgen_ready && entry.valid
   }
-
-
-
-
-
-
 
   // 功能单元匹配函数
   def fuMatch(entry: IssueSlot, port_mask: Vec[Bool]): Bool =
@@ -378,7 +353,6 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
       (w, sel_oh) :: prior_grants
   }.map(_._2)
 
-
   dontTouch(io.fu_types)
 
   val grants_oh = VecInit(grant_seq_rev.reverse) // 保存每一个端口选择的表项
@@ -434,7 +408,6 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
 
     Mux(is_store, any_issued && agen_done_next && dgen_done_next, any_issued)
   })
-
 
   for (w <- 0 until params.issueWidth) {
     when (port_fires(w)) {

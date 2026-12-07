@@ -58,11 +58,13 @@ class BpuCommitPerformanceMonitor(implicit p: Parameters) extends SSModule {
     val commits = Input(Vec(ssParams.commitWidth, new BpuPerformanceCommit))
     val events = Output(Vec(eventNames.size, UInt(8.W)))
   })
+
   private val snapshots = Reg(Vec(ssParams.ftqSize, new BpuPerformancePrediction))
   private val snapshot_valid = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(false.B)))
   when (io.allocate.valid) {
     snapshot_valid(io.allocate.bits.value) := false.B
   }
+
   when (io.prediction.valid) {
     snapshots(io.prediction.bits.ftq_ptr.value) := io.prediction.bits
     snapshot_valid(io.prediction.bits.ftq_ptr.value) := true.B
@@ -71,18 +73,23 @@ class BpuCommitPerformanceMonitor(implicit p: Parameters) extends SSModule {
   val lane_events = io.commits.map { c =>
     val s = snapshots(c.ftq_ptr.value)
     val block_mask = (~(ssParams.fetchBytes - 1).U(ssParams.vaddrBitsExtended.W))
+
+    // Compare raw direction with the prediction adopted by the frontend.
     val conditional = c.valid && c.conditional
     val known = conditional && snapshot_valid(c.ftq_ptr.value) &&
       s.ftq_ptr === c.ftq_ptr && (s.pc & block_mask) === (c.pc & block_mask) && s.raw_valid(c.slot)
     val raw_correct = s.raw_taken(c.slot) === c.taken
     val s2_taken = s.selected_taken && s.selected_index === c.slot
     val s2_correct = s2_taken === c.taken
+
+    // Attribute lost correct predictions to BTB, masking or selection.
     val loss = known && raw_correct && !s2_correct
     val taken_loss = loss && c.taken
     val btb_miss = taken_loss && !s.btb_hits(c.slot)
     val type_miss = taken_loss && s.btb_hits(c.slot) && !s.btb_branches(c.slot)
     val masked = taken_loss && s.btb_hits(c.slot) && s.btb_branches(c.slot) && !s.fetch_mask(c.slot)
     val not_selected = taken_loss && s.btb_hits(c.slot) && s.btb_branches(c.slot) && s.fetch_mask(c.slot)
+
     val start_slot = s.pc(
       log2Ceil(ssParams.bankWidth) + log2Ceil(ssParams.coreInstBytes) - 1,
       log2Ceil(ssParams.coreInstBytes)
@@ -93,6 +100,7 @@ class BpuCommitPerformanceMonitor(implicit p: Parameters) extends SSModule {
     val masked_last_parcel_rvi = masked_last_parcel && !c.is_rvc
     val masked_other = masked && !masked_before_start && !masked_last_parcel
     val masked_slots = (0 until 8).map(i => masked && c.slot === i.U)
+
     Seq(
       c.valid, conditional, known, conditional && !known,
       known && raw_correct, known && s2_correct, loss, known && !raw_correct && s2_correct,
@@ -104,6 +112,7 @@ class BpuCommitPerformanceMonitor(implicit p: Parameters) extends SSModule {
       conditional && c.training_selected, conditional && !c.training_selected
     ) ++ masked_slots
   }
+
   for (i <- eventNames.indices.dropRight(1)) {
     io.events(i) := PopCount(lane_events.map(_(i)))
   }

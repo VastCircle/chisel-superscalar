@@ -32,14 +32,14 @@ class BruUnit(implicit p: Parameters) extends SSModule
 
   io.fu_type := fu_type
 
-  // ========== 输入信号 ==========
+  // 输入信号
   val valid = io.req.valid
   val uop = io.req.bits.uop
   val rs1_data = io.req.bits.prs1_data
   val rs2_data = io.req.bits.prs2_data
   val inst_len = Mux(uop.is_rvc, 2.U(ssParams.xlen.W), 4.U(ssParams.xlen.W))
 
-  // ========== 立即数解码 ==========
+  // 立即数解码
   val imm = ImmGen(uop.imm_packed, uop.imm_sel)
   // Dedicated jump/AUIPC result paths, as in XiangShan's JumpDataModule.
   // Conditional branches already compare operands below and do not write a
@@ -53,9 +53,7 @@ class BruUnit(implicit p: Parameters) extends SSModule
   val result_data = Mux(uop.br_type === B_N, auipc_result,
     Mux(is_jump, link_address, 0.U(ssParams.xlen.W)))
 
-
-
-  // ========== 分支比较逻辑 ==========
+  // 分支比较逻辑
   val branch_taken = MuxLookup(uop.br_type, false.B)(Seq(
     B_N   -> false.B,
     B_EQ  -> (rs1_data === rs2_data),                    // BEQ: equal
@@ -68,7 +66,7 @@ class BruUnit(implicit p: Parameters) extends SSModule
     B_JR  -> true.B                                      // JALR: always taken
   ))
 
-  // ========== :目标地址计算 ==========
+  // :目标地址计算
   val target_offset = imm(20,0).asSInt
   val target_base = rs1_data.asSInt
   val target_pc = Wire(UInt(ssParams.vaddrBitsExtended.W))
@@ -105,7 +103,6 @@ class BruUnit(implicit p: Parameters) extends SSModule
   raw_branch_prediction_perf.conditional_direction_correct :=
     (valid && is_conditional_branch && !direction_mispredicted).asUInt
 
-
   // 跳转目标对齐检查
   // With C enabled, instruction addresses are two-byte aligned.
   val target_misaligned = target_pc(0)
@@ -114,8 +111,6 @@ class BruUnit(implicit p: Parameters) extends SSModule
     log2Ceil(ssParams.fetchWidth) + log2Ceil(ssParams.coreInstBytes) - 1,
     log2Ceil(ssParams.coreInstBytes)
   )
-
-
 
   // Keep the combinational execution result private to BruUnit. The
   // writeback/recovery register is part of the unit so Backend only sees the
@@ -162,9 +157,6 @@ class BruUnit(implicit p: Parameters) extends SSModule
   io.write_back := writeback_stage.io.out
   io.redirect_candidate := writeback_stage.io.redirect_candidate
   io.branch_prediction_perf := writeback_stage.io.perf_out
-
-
-
 
   // 输入握手信号
   io.req.ready := true.B  // BRU 总是 ready（单周期执行）

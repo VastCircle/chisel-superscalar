@@ -9,7 +9,6 @@ import superscalar.frontend.BPU.{BranchPredictionUpdate, BranchPrediction}
 
 import chisel3.util.random._
 
-
 // L1 BTB 参数（可根据需要调整容量/路数）
 case class L1BTBParams(
   nSets: Int = 256,
@@ -21,8 +20,6 @@ case class L1BTBParams(
 // s1阶段  （匹配/命中检测阶段）
 // s2阶段  （输出返回的结果）
 // s3阶段  （继续输出结果）
-
-
 
 /**
  * L1BTB - Level-1 Branch Target Buffer
@@ -42,11 +39,12 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
       val s0_valid = Input(Bool())
       val s0_vpc = Input(UInt(ssParams.vaddrBitsExtended.W))
     }
+
     val update = Flipped(Decoupled(new BranchPredictionUpdate))
     val lookup_ready = Output(Bool())
     val bpu_resp = Vec(ssParams.bankWidth, new BranchPrediction)
 
-    val meta  = Output(UInt((ssParams.bankWidth * 2).W))
+    val meta = Output(UInt((ssParams.bankWidth * 2).W))
     val doing_reset = Output(Bool())
     val invalidation_busy = Output(Bool())
 
@@ -57,12 +55,13 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
 
   val bankWidth = ssParams.bankWidth
   private val fetchBlockShift = log2Ceil(ssParams.fetchWidth) + 1
-  val nSets         = params.nSets
-  val nWays         = params.nWays
+  val nSets = params.nSets
+  val nWays = params.nWays
+
   // 一个表项存放的是 bankWidth 个 bank 的 meta 和 entry
   // tag 的总位数: 1 是由于两字节对齐, fetchWidth 区分 bank, nSets 区分 set, 剩下作为 tag
-  val tagSz         = ssParams.vaddrBitsExtended - log2Ceil(nSets) - log2Ceil(ssParams.fetchWidth) - 1
-  val offsetSz      = params.offsetSz
+  val tagSz = ssParams.vaddrBitsExtended - log2Ceil(nSets) - log2Ceil(ssParams.fetchWidth) - 1
+  val offsetSz = params.offsetSz
   val nWrBypassEntries = 2
 
   val btbMetaSz = tagSz + 2 + 1 + 2
@@ -71,8 +70,6 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   require(nSets > 1 && isPow2(nSets), "L1BTB sets must be a power of two greater than one")
   require(nWays > 1 && isPow2(nWays), "L1BTB ways must be a power of two greater than one")
 
-
-
   // offset
   // btb 存放的数据
   class L1BTBEntry extends Bundle {
@@ -80,9 +77,9 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   }
 
   class L1BTBMeta extends Bundle {
-    val valid = Bool()     // 表项是否已经被初始化/写入
-    val is_cfi = Bool()   // 是否是控制流指令
-    val is_br = Bool()   // 是否是分支指令
+    val valid = Bool()  // 表项是否已经被初始化/写入
+    val is_cfi = Bool()  // 是否是控制流指令
+    val is_br = Bool()  // 是否是分支指令
     val is_rvc = Bool()
     val rvc_known = Bool()
     val tag = UInt(tagSz.W)
@@ -94,7 +91,8 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
 
   // 复位逻辑
   val doing_reset = RegInit(true.B)
-  val reset_idx   = RegInit(0.U(log2Ceil(nSets).W))
+  val reset_idx = RegInit(0.U(log2Ceil(nSets).W))
+
   reset_idx := reset_idx + doing_reset
   when (reset_idx === (nSets-1).U) { doing_reset := false.B }
 
@@ -103,12 +101,12 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   val meta = Seq.fill(nWays) { SyncReadMem(nSets, Vec(bankWidth, UInt(btbMetaSz.W))) }
   val btb = Seq.fill(nWays) { SyncReadMem(nSets, Vec(bankWidth, UInt(btbEntrySz.W))) }
 
-
-  val s0_idx = io.bpu_req.s0_vpc >> (log2Ceil(ssParams.fetchWidth) + 1) // 其实就是移动了 fetchBytes , 按照取指块为粒度
-  val s0_valid = io.bpu_req.s0_valid && !doing_reset // 握手成功
+  val s0_idx = io.bpu_req.s0_vpc >> (log2Ceil(ssParams.fetchWidth) + 1)  // 其实就是移动了 fetchBytes , 按照取指块为粒度
+  val s0_valid = io.bpu_req.s0_valid && !doing_reset  // 握手成功
 
   private val singlePortedBtb = ssParams.storageType.isSram
   val update_queue = Module(new Queue(new BranchPredictionUpdate, 8, pipe = true))
+
   update_queue.io.enq <> io.update
 
   // Training and invalidation share one ordered mutation pipeline. The SRAM
@@ -124,6 +122,7 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   val update_target_data = Reg(new L1BTBEntry)
 
   val update_read_start = update_state === s_idle && update_queue.io.deq.valid && !doing_reset
+
   update_queue.io.deq.ready := update_state === s_idle && !doing_reset
   val update_read_addr = (update_queue.io.deq.bits.pc >> fetchBlockShift)(log2Ceil(nSets) - 1, 0)
   val update_write = update_state === s_write
@@ -131,6 +130,7 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   val write_conflicts_prediction = update_write &&
     (if (singlePortedBtb) true.B else prediction_set === update_set)
   io.lookup_ready := !doing_reset && !update_read_start && !write_conflicts_prediction
+
   // Kept for existing debug consumers: now includes every ordered mutation.
   io.invalidation_busy := update_queue.io.deq.valid || update_state =/= s_idle
 
@@ -146,7 +146,6 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   val s1_fire = io.stage_fire(1)
   val s2_fire = io.stage_fire(2)
 
-
   val s1_idx = RegEnable(s0_idx, 0.U(s0_idx.getWidth.W), s0_fire)
   val s0_block_pc = io.bpu_req.s0_vpc &
     (~((ssParams.fetchBytes - 1).U(ssParams.vaddrBitsExtended.W)))
@@ -160,11 +159,11 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
     s1_valid := false.B
   }
 
-
   val prediction_read = s0_fire && s0_valid && io.lookup_ready
   when (s0_fire && s0_valid) {
     assert(io.lookup_ready, "L1BTB lookup fired without its SRAM port")
   }
+
   val memory_read = prediction_read || update_read_start
   val memory_read_addr = Mux(update_read_start, update_read_addr, prediction_set)
 
@@ -185,6 +184,7 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
       mem.read(memory_read_addr, memory_read).asTypeOf(Vec(bankWidth, new L1BTBEntry))
     }
   })
+
   val s1_req_rmeta_raw = VecInit(meta.zipWithIndex.map { case (mem, way) =>
     val write_enable = doing_reset || (update_write && update_way_mask(way))
     val write_addr = Mux(doing_reset, reset_idx, update_set)
@@ -207,6 +207,7 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   val update_matches = VecInit(s1_req_rmeta_raw.map { row =>
     row(update_bank).valid && row(update_bank).tag === update_tag
   })
+
   val update_has_match = update_matches.asUInt.orR
   val update_empty = VecInit(s1_req_rmeta_raw.map(row => !row(update_bank).valid))
   val replacement_way = LFSR(16, update_state === s_read_response)(log2Ceil(nWays) - 1, 0)
@@ -230,6 +231,7 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
       entry.valid := false.B
       entry.is_cfi := false.B
     }
+
     when (update_can_modify && update_selected_way === way.U && !update_req.invalidate) {
       entry.tag := update_tag
       entry.is_cfi := true.B
@@ -242,8 +244,10 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
         (update_has_match && s1_req_rmeta_raw(way)(update_bank).rvc_known)
     }
   }
+
   val mutation_candidate_mask = Mux(update_req.invalidate, update_matches.asUInt,
     Mux(update_can_modify, update_matches.asUInt | UIntToOH(update_selected_way, nWays), 0.U))
+
   // Compare only the bank owned by this transaction. Target and metadata
   // have independent write enables: either may change while the other does not.
   val mutation_way_mask = VecInit((0 until nWays).map { way =>
@@ -251,6 +255,7 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
       (merged_meta(way)(update_bank).asUInt =/= s1_req_rmeta_raw(way)(update_bank).asUInt)
   }).asUInt
   val merged_target = Wire(new L1BTBEntry)
+
   merged_target.offset := update_offset
   val mutation_target_needed = update_can_modify && !update_req.invalidate && update_has_target &&
     (!update_has_match ||
@@ -281,10 +286,10 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
     s1_hold_rmeta := s1_req_rmeta_raw
     s1_hold_valid := true.B
   }
+
   val s1_effective_rbtb = Mux(s1_hold_valid, s1_hold_rbtb, s1_req_rbtb_raw)
   val s1_effective_rmeta = Mux(s1_hold_valid, s1_hold_rmeta, s1_req_rmeta_raw)
-  val s1_req_tag   = s1_idx >> log2Ceil(nSets)
-
+  val s1_req_tag = s1_idx >> log2Ceil(nSets)
 
   // A masked write can leave different tags in different banks of a way.
   // Match and select each bank separately; matching one bank never validates
@@ -292,6 +297,7 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   val s1_tag_hits = VecInit((0 until bankWidth).map { bank =>
     VecInit((0 until nWays).map { way =>
       val entry = s1_effective_rmeta(way)(bank)
+
       // Instruction-length metadata is auxiliary state. It never validates
       // a BTB row by itself; otherwise an old RVC bit can open the final
       // parcel after the corresponding CFI entry has been replaced.
@@ -299,23 +305,28 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
         entry.tag === s1_req_tag
     })
   })
+
   val s1_bank_hits = VecInit((0 until bankWidth).map { bank =>
     VecInit((0 until nWays).map { way =>
       s1_tag_hits(bank)(way) && s1_effective_rmeta(way)(bank).valid &&
         s1_effective_rmeta(way)(bank).is_cfi
     })
   })
+
   val s1_hits = VecInit(s1_bank_hits.map(_.asUInt.orR))
   val s1_hit_way_masks = VecInit((0 until nWays).map { way =>
     VecInit((0 until bankWidth).map(bank => s1_bank_hits(bank)(way))).asUInt.orR
   })
+
   val s1_hit = s1_hits.asUInt.orR
   val s1_hit_meta = VecInit((0 until bankWidth).map { bank =>
     VecInit(s1_effective_rmeta.map(_(bank)))(PriorityEncoder(s1_tag_hits(bank)))
   })
+
   val s1_hit_btb = VecInit((0 until bankWidth).map { bank =>
     VecInit(s1_effective_rbtb.map(_(bank)))(PriorityEncoder(s1_tag_hits(bank)))
   })
+
   val s1_tag_hit = VecInit(s1_tag_hits.map(_.asUInt.orR))
 
   val s2_valid = RegInit(false.B)
@@ -328,12 +339,13 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   }.elsewhen (s2_fire) {
     s2_valid := false.B
   }
-  val s2_hit_meta = RegEnable(s1_hit_meta, s1_fire)
-  val s2_hit_btb  = RegEnable(s1_hit_btb, s1_fire)
-  val s2_pc       = RegEnable(s1_pc, s1_fire)
 
+  val s2_hit_meta = RegEnable(s1_hit_meta, s1_fire)
+  val s2_hit_btb = RegEnable(s1_hit_btb, s1_fire)
+  val s2_pc = RegEnable(s1_pc, s1_fire)
 
   val reply_way = LFSR(16, s1_fire)(log2Ceil(nWays)-1, 0)
+
   // Prefer an invalid way on a miss. If the set is full, fall back to the
   // pseudo-random replacement choice. This makes the returned miss metadata
   // useful for cold fills instead of repeatedly evicting way zero.
@@ -343,11 +355,10 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   val alloc_way = Mux(has_empty_way, empty_way, reply_way)
 
   val s1_meta = Wire(new Meta)
+
   s1_meta.way := Mux(s1_hit, PriorityEncoder(s1_hit_way_masks), alloc_way)
 
   val s2_meta = RegEnable(s1_meta, s1_fire)
-
-
 
   // 按照取指块为粒度进行划分
   // 命中时输出预测结果
@@ -361,6 +372,7 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
         io.bpu_resp(i).is_rvc := s2_hit_meta(i).is_rvc
         io.bpu_resp(i).rvc_known := s2_hit_meta(i).rvc_known
       }
+
       when (hit) {
         io.bpu_resp(i).valid := true.B
         io.bpu_resp(i).is_br := s2_hit_meta(i).is_br
@@ -379,7 +391,6 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
     s2_meta.asUInt.pad(ssParams.bpuMaxMetaLength),
     0.U(ssParams.bpuMaxMetaLength.W)
   )
-
 
   superscalar.perf.PerformanceAnalysis.observe("l1btb_update", Seq(
     "accepted" -> io.update.fire.asUInt,
@@ -402,7 +413,6 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   // The update response has its own state and SRAM ownership; prediction
   // flushes intentionally do not cancel accepted committed mutations.
 }
-
 
 object L1BTB {
   def apply()(implicit p: Parameters): L1BTB = {

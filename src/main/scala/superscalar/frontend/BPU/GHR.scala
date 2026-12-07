@@ -56,7 +56,6 @@ class GHR(implicit p: Parameters) extends SSModule {
     spec_ghr
   )
 
-
   // 推测更新（预测时）
   when(io.spec_update.valid) {
     spec_ghr := speculative_next

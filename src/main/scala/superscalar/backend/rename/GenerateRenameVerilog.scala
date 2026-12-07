@@ -11,8 +11,6 @@ import org.chipsalliance.cde.config.{Parameters, Config}
 import freechips.rocketchip.tile.{TileKey, TileParams, RocketTileParams}
 import freechips.rocketchip.subsystem.{SystemBusKey, CacheBlockBytes}
 
-
-
 /**
  * Generate Verilog for Rename module and its submodules for SystemVerilog testing
  */

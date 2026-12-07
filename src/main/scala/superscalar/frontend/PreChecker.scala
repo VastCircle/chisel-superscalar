@@ -11,11 +11,11 @@ import superscalar.frontend.BPU._
  * PreChecker 输出 - 预检查结果
  */
 class PreCheckerResp(implicit p: Parameters) extends SSBundle {
-  val redirect        = Bool()                                // 是否需要重定向
-  val redirect_target  = UInt(ssParams.vaddrBitsExtended.W)            // 重定向目标地址
-  val redirect_idx     = UInt(log2Ceil(ssParams.fetchWidth).W) // 导致重定向的指令索引
-  val ftq_idx          = UInt(log2Ceil(ssParams.ftqSize).W)   // 错误预测的FTQ索引
-  val mispred_type     = UInt(3.W)                            // 错误预测类型
+  val redirect = Bool()  // 是否需要重定向
+  val redirect_target = UInt(ssParams.vaddrBitsExtended.W)  // 重定向目标地址
+  val redirect_idx = UInt(log2Ceil(ssParams.fetchWidth).W)  // 导致重定向的指令索引
+  val ftq_idx = UInt(log2Ceil(ssParams.ftqSize).W)  // 错误预测的FTQ索引
+  val mispred_type = UInt(3.W)  // 错误预测类型
 }
 
 /**
@@ -24,10 +24,10 @@ class PreCheckerResp(implicit p: Parameters) extends SSBundle {
 object MispredictType {
   val width = 3
 
-  val NONE              = 0.U(width.W)  // 无错误预测
-  val JAL_NOT_TAKEN     = 1.U(width.W)  // JAL被预测为不跳转
-  val TARGET_MISMATCH   = 2.U(width.W)  // 跳转目标地址不匹配
-  val BR_TARGET_WRONG   = 3.U(width.W)  // 条件分支目标地址错误
+  val NONE = 0.U(width.W)  // 无错误预测
+  val JAL_NOT_TAKEN = 1.U(width.W)  // JAL被预测为不跳转
+  val TARGET_MISMATCH = 2.U(width.W)  // 跳转目标地址不匹配
+  val BR_TARGET_WRONG = 3.U(width.W)  // 条件分支目标地址错误
   val JALR_TARGET_WRONG = 4.U(width.W)  // JALR目标地址错误（仅用于统计，实际无法在此阶段检查）
 }
 
@@ -54,38 +54,38 @@ object MispredictType {
  */
 class PreChecker(implicit p: Parameters) extends SSModule {
   val io = IO(new Bundle {
-    // ========== 输入：预译码信息 ==========
-    val valid      = Input(Bool())                                      // 输入有效
-    val ftq_idx     = Input(UInt(log2Ceil(ssParams.ftqSize).W))         // FTQ索引
-    val pc         = Input(Vec(ssParams.fetchWidth, UInt(ssParams.vaddrBitsExtended.W)))  // 指令PC
-    val insts      = Input(Vec(ssParams.fetchWidth, UInt(32.W)))       // 指令码
-    val inst_mask   = Input(Vec(ssParams.fetchWidth, Bool()))           // 指令有效掩码
-    val br_dec_sigs  = Input(Vec(ssParams.fetchWidth, new BranchDecodeSignals))  // 预译码信号
+    // 输入：预译码信息
+    val valid = Input(Bool())  // 输入有效
+    val ftq_idx = Input(UInt(log2Ceil(ssParams.ftqSize).W))  // FTQ索引
+    val pc = Input(Vec(ssParams.fetchWidth, UInt(ssParams.vaddrBitsExtended.W)))  // 指令PC
+    val insts = Input(Vec(ssParams.fetchWidth, UInt(32.W)))  // 指令码
+    val inst_mask = Input(Vec(ssParams.fetchWidth, Bool()))  // 指令有效掩码
+    val br_dec_sigs = Input(Vec(ssParams.fetchWidth, new BranchDecodeSignals))  // 预译码信号
 
-    // ========== 输入：BPU预测信息 ==========
+    // 输入：BPU预测信息
     val predictions = Input(Vec(ssParams.bankWidth, new BranchPrediction))  // BPU预测结果
-    val pred_taken   = Input(Bool())                                     // BPU预测是否跳转
-    val pred_target  = Input(UInt(ssParams.vaddrBitsExtended.W))                 // BPU预测的跳转目标
+    val pred_taken = Input(Bool())  // BPU预测是否跳转
+    val pred_target = Input(UInt(ssParams.vaddrBitsExtended.W))  // BPU预测的跳转目标
 
-    // ========== 输出：预检查结果 ==========
+    // 输出：预检查结果
     val resp = Output(new PreCheckerResp)
 
-    // ========== 调试接口 ==========
+    // 调试接口
     val debug = Output(new Bundle {
-      val jal_not_taken_count    = UInt(32.W)  // JAL未跳转错误计数
+      val jal_not_taken_count = UInt(32.W)  // JAL未跳转错误计数
       val target_mismatch_count = UInt(32.W)  // 目标地址不匹配计数
-      val total_redirects      = UInt(32.W)  // 总重定向次数
+      val total_redirects = UInt(32.W)  // 总重定向次数
     })
   })
 
-  // ========== 默认输出 ==========
+  // 默认输出
   io.resp.redirect := false.B
   io.resp.redirect_target := 0.U
   io.resp.redirect_idx := 0.U
   io.resp.ftq_idx := io.ftq_idx
   io.resp.mispred_type := MispredictType.NONE
 
-  // ========== 性能计数器 ==========
+  // 性能计数器
   val jal_not_taken_count = RegInit(0.U(32.W))
   val target_mismatch_count = RegInit(0.U(32.W))
   val total_redirects = RegInit(0.U(32.W))
@@ -94,7 +94,7 @@ class PreChecker(implicit p: Parameters) extends SSModule {
   io.debug.target_mismatch_count := target_mismatch_count
   io.debug.total_redirects := total_redirects
 
-  // ========== PreChecker核心逻辑 ==========
+  // PreChecker核心逻辑
   when(io.valid) {
     // 按顺序检查每条指令
     var found_mispred = false.B
@@ -113,7 +113,7 @@ class PreChecker(implicit p: Parameters) extends SSModule {
         val bank_idx = (i.U >> 1)(log2Ceil(ssParams.bankWidth)-1, 0)  // 每个bank 2条指令
         val bpu_pred = io.predictions(bank_idx)
 
-        // ========== 检查1：JAL指令必定跳转 ==========
+        // 检查1：JAL指令必定跳转
         // 如果是JAL但BPU预测不跳转，或者预测跳转但这不是最后一条指令
         when(cfi_type === CFI_JAL) {
           // JAL指令检查
@@ -125,9 +125,11 @@ class PreChecker(implicit p: Parameters) extends SSModule {
             found_mispred := true.B
             redirect_idx := i.U
             redirect_target := decoded_target
-            mispred_type := Mux(!io.pred_taken,
-                              MispredictType.JAL_NOT_TAKEN,
-                              MispredictType.TARGET_MISMATCH)
+            mispred_type := Mux(
+              !io.pred_taken,
+              MispredictType.JAL_NOT_TAKEN,
+              MispredictType.TARGET_MISMATCH
+            )
 
             // 统计
             when(!io.pred_taken) {
@@ -138,7 +140,7 @@ class PreChecker(implicit p: Parameters) extends SSModule {
           }
         }
 
-        // ========== 检查2：条件分支的目标地址 ==========
+        // 检查2：条件分支的目标地址
         // 如果BPU预测条件分支跳转，检查目标地址是否正确
         .elsewhen(cfi_type === CFI_BR && io.pred_taken) {
           // 只有当BPU预测跳转时才检查目标地址
@@ -155,7 +157,7 @@ class PreChecker(implicit p: Parameters) extends SSModule {
           }
         }
 
-        // ========== 检查3：JALR指令 ==========
+        // 检查3：JALR指令
         // JALR的目标地址依赖寄存器值，无法在此阶段检查
         // 这里只做记录，实际检查在执行阶段
         .elsewhen(cfi_type === CFI_JALR) {
@@ -169,7 +171,7 @@ class PreChecker(implicit p: Parameters) extends SSModule {
       }
     }
 
-    // ========== 输出重定向信息 ==========
+    // 输出重定向信息
     when(found_mispred) {
       io.resp.redirect := true.B
       io.resp.redirect_target := redirect_target
@@ -181,7 +183,7 @@ class PreChecker(implicit p: Parameters) extends SSModule {
     }
   }
 
-  // ========== 断言检查 ==========
+  // 断言检查
   // 确保重定向信号与有效信号一致
   assert(!io.resp.redirect || io.valid, "PreChecker should not redirect when input is invalid")
 

@@ -128,7 +128,7 @@ class BasePredictorIO(implicit p: Parameters) extends SSBundle {
   // BPU broadcasts a pulse only when every relevant predictor can accept it.
   val update_ready = Output(Bool())
 
-  // ========= BPU 统一节拍控制 =========
+  // BPU 统一节拍控制
   // BPU 作为总控单元，为每个 BPU stage 广播“本拍是否推进”的 fire 信号
   // 子预测器需要根据这些 fire 信号来推进 / 保持自己的对外流水线状态
   //
@@ -149,8 +149,6 @@ class BasePredictorIO(implicit p: Parameters) extends SSBundle {
   // 汇总回 BPU：对于各个 stage，如果本拍 BPU 想 fire，
   // 预测器是否已经准备好一个对应的预测结果可以被消费。
   val stage_ready = Output(Vec(3, Bool()))
-
-
 
 }
 

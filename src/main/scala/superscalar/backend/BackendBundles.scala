@@ -24,51 +24,50 @@ object BackendBundles {
   class DynInst(implicit p: Parameters) extends SSBundle {
     private val backendParams = BackendParams()
 
-    // ========== 基本信息 ==========
+    // 基本信息
     val valid = Bool()
     val pc = UInt(ssParams.vaddrBitsExtended.W)
     val inst = UInt(32.W)
 
-    // ========== ROB 和 FTQ 信息 ==========
+    // ROB 和 FTQ 信息
     // val robIdx = UInt(backendParams.robIdxWidth.W)
     val  rob_ptr = new RobPtr
-
 
     val ftq_ptr = UInt(log2Ceil(ssParams.ftqSize).W)
     val ftq_offset = UInt(log2Ceil(ssParams.decodeWidth).W)
 
-    // ========== 功能单元信息 ==========
+    // 功能单元信息
     val fu_type = FUType()
     val fu_op_type = UInt(7.W)
 
-    // ========== 源操作数 ==========
+    // 源操作数
     val psrc = Vec(3, UInt(backendParams.pregIdxWidth.W))  // 物理寄存器索引
     val lsrc = Vec(3, UInt(backendParams.lregIdxWidth.W))  // 逻辑寄存器索引
     val src_type = Vec(3, UInt(2.W))  // 源操作数类型
     val src_ready = Vec(3, Bool())    // 源操作数就绪标志
 
-    // ========== 目的操作数 ==========
+    // 目的操作数
     val pdest = UInt(backendParams.pregIdxWidth.W)  // 物理目的寄存器
     val ldest = UInt(backendParams.lregIdxWidth.W)  // 逻辑目的寄存器
     val old_pdest = UInt(backendParams.pregIdxWidth.W)  // 旧的物理寄存器（用于释放）
     val rf_wen = Bool()  // 寄存器写使能
 
-    // ========== 立即数 ==========
+    // 立即数
     val imm = UInt(ssParams.xlen.W)
 
-    // ========== 分支预测信息 ==========
+    // 分支预测信息
     val pred_taken = Bool()
     val pred_target = UInt(ssParams.vaddrBitsExtended.W)
 
-    // ========== 异常信息 ==========
+    // 异常信息
     val exception_vec = UInt(16.W)
 
-    // ========== LSU 相关 ==========
+    // LSU 相关
     val is_load = Bool()
     val is_store = Bool()
     val mem_width = UInt(3.W)
 
-    // ========== 调试信息 ==========
+    // 调试信息
     val debug_info = new Bundle {
       val issued = Bool()      // 是否已发射
       val executed = Bool()    // 是否已执行
@@ -118,7 +117,6 @@ object BackendBundles {
 
     val is_mmio = Bool()
     val sfence = Valid(new SfenceReq)
-
 
   }
 
@@ -206,7 +204,6 @@ object BackendBundles {
     val is_walk = Bool()
   }
 }
-
 
 class DecodeToRenameIO(implicit p: Parameters) extends SSBundle {
 

@@ -28,6 +28,7 @@ class FtqRespBundle(implicit p: Parameters) extends SSBundle {
   val jal_target = UInt(ssParams.vaddrBitsExtended.W)
   val inst_mask = Vec(ssParams.fetchWidth, Bool())
   val correction = Valid(new IFUPredictionCorrection)
+
   // A low parcel is not yet an instruction that can retire this FTQ entry.
   val trailing_half = Valid(new FtqPtr)
 }
@@ -36,6 +37,7 @@ class IfuToIBufferBundle(implicit p: Parameters) extends SSBundle {
   val ftq_ptr = Vec(ssParams.fetchWidth, new FtqPtr)
   val pc = Vec(ssParams.fetchWidth, UInt(ssParams.xlen.W))
   val insts = Vec(ssParams.fetchWidth, UInt(32.W))
+
   // Instruction positions remain fetch-block halfword offsets even though
   // IBuffer compacts sparse valid slots into a FIFO.
   val is_rvc = Vec(ssParams.fetchWidth, Bool())
@@ -146,6 +148,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
    */
   val f0_ftq_req = io.from_ftq.req.bits
   val f0_ptr = io.from_ftq.ftq_ptr
+
   f0_valid := io.from_ftq.req.valid
   val f0_flush_from_bpu = io.from_ftq.flush_from_bpu.shouldFlushByStage2(f0_ptr) ||
     io.from_ftq.flush_from_bpu.shouldFlushByStage3(f0_ptr)
@@ -157,6 +160,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   when (!redirect_flush) {
     assert(!f1_flush_from_bpu, "BPU correction reached an accepted IFU F1 request")
   }
+
   // S2 completion is independent of FTQ allocation backpressure. A newly
   // allocated block can reach F0 in its S2 cycle, but not F1. Enforce that
   // contract above instead of propagating BPU corrections through the pipe.
@@ -174,6 +178,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   val f0_accept = f0_fire && !f0_flush
 
   val f0_req = Wire(new ICacheFetchReq)
+
   f0_req.ftq_ptr := f0_ptr
   f0_req.epoch := current_epoch
   f0_req.start_pc := f0_ftq_req.start_pc
@@ -237,6 +242,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   }
 
   val f2_predecode = Module(new RVCPreDecode)
+
   f2_predecode.io.base_pc := fetchAlign(f2_resp.start_pc)
   f2_predecode.io.fetch_mask := f2_resp.fetch_mask
   f2_predecode.io.cfi_idx := f2_resp.cfi_idx
@@ -254,19 +260,23 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
       !pending_half_valid && f2_predecode.io.out.inst_mask(i) && f2_first_current_valid === i.U
     }
   })
+
   val f2_save_trailing_half = f2_valid && !f2_base_exception &&
     f2_predecode.io.out.trailing_rvi &&
     // A final RVI cannot be carried across a predicted taken CFI. The next
     // response belongs to the target path, so retaining this low half would
     // merge two unrelated FTQ generations.
     !f2_resp.cfi_idx.valid
+
   val f2_inst_mask = VecInit((0 until ssParams.fetchWidth).map { i =>
     val decoded = Mux(f2_base_exception, f2_base_exception_mask(i), f2_predecode.io.out.inst_mask(i))
     if (i == ssParams.fetchWidth - 1) decoded && !f2_save_trailing_half else decoded
   })
+
   val f2_inst_exception = VecInit((0 until ssParams.fetchWidth).map(i =>
     f2_base_exception && f2_base_exception_mask(i)
   ))
+
   val f2_exception_cause = Mux(
     f2_resp.pf,
     Causes.fetch_page_fault.U(16.W),
@@ -275,6 +285,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   val f2_inst_exception_cause = VecInit((0 until ssParams.fetchWidth).map(i =>
     Mux(f2_inst_exception(i), f2_exception_cause, 0.U(16.W))
   ))
+
   val f2_pcs = f2_predecode.io.out.pc
   val f2_inst = f2_predecode.io.out.raw_inst
   val f2_is_rvc = f2_predecode.io.out.is_rvc
@@ -282,27 +293,33 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
     if (i == 0) Mux(pending_half_valid, pending_half.ftq_ptr, f2_resp.ftq_ptr)
     else f2_resp.ftq_ptr
   })
+
   val f2_ftq_offsets = VecInit((0 until ssParams.fetchWidth).map { i =>
     if (i == 0) Mux(pending_half_valid, pending_half.ftq_offset, 0.U)
     else i.U(log2Ceil(ssParams.fetchWidth).W)
   })
+
   val f2_pred_taken = VecInit((0 until ssParams.fetchWidth).map { i =>
     if (i == 0) Mux(pending_half_valid, pending_half.pred_taken,
       f2_resp.cfi_idx.valid && f2_resp.cfi_idx.bits === 0.U)
     else f2_resp.cfi_idx.valid && f2_resp.cfi_idx.bits === i.U
   })
+
   val f2_pred_target = VecInit((0 until ssParams.fetchWidth).map { i =>
     if (i == 0) Mux(pending_half_valid, pending_half.pred_target, f2_resp.pred_target)
     else f2_resp.pred_target
   })
+
   val f2_raw_valid = VecInit((0 until ssParams.fetchWidth).map { i =>
     if (i == 0) Mux(pending_half_valid, pending_half.raw_valid, f2_resp.raw_pred_valid(i))
     else f2_resp.raw_pred_valid(i)
   })
+
   val f2_raw_taken = VecInit((0 until ssParams.fetchWidth).map { i =>
     if (i == 0) Mux(pending_half_valid, pending_half.raw_taken, f2_resp.raw_pred_taken(i))
     else f2_resp.raw_pred_taken(i)
   })
+
   // Saving a final low parcel is a state transition, not an empty packet to
   // discard. Let it fire once so the pending record is committed; F3 sees the
   // masked-off bubble and drops it without reaching IBuffer.
@@ -327,6 +344,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   val f3_slot_flushed = VecInit((0 until ssParams.fetchWidth).map(i =>
     flushedByBpu(f3_ftq_ptrs(i))
   ))
+
   // An indexed BPU correction can kill only the younger FTQ generation in a
   // packet. A completed cross-block instruction in slot 0 may still belong
   // to the preceding generation, so retain that prefix and mask the killed
@@ -360,10 +378,12 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
     pending_half.valid := f2_save_trailing_half
     when (f2_save_trailing_half) {
       val last = ssParams.fetchWidth - 1
+
       pending_half.half := f2_parcels(last)
       pending_half.pc := f2_predecode.io.out.pc(last)
       pending_half.ftq_ptr := f2_resp.ftq_ptr
       pending_half.ftq_offset := last.U(log2Ceil(ssParams.fetchWidth).W)
+
       // BOOM only saves a trailing half on the sequential path. A taken CFI
       // here would make the following response start at its target instead.
       pending_half.pred_taken := false.B
@@ -400,27 +420,33 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   rvc_expanders.zipWithIndex.foreach { case (expander, i) =>
     expander.io.in := f3_inst(i)
   }
+
   val f3_expanded_inst = VecInit(rvc_expanders.zipWithIndex.map { case (expander, i) =>
     Mux(f3_is_rvc(i), expander.io.out.bits, f3_inst(i))
   })
+
   val f3_rvc_illegal = VecInit(rvc_expanders.zipWithIndex.map { case (expander, i) =>
     f3_inst_mask(i) && !f3_inst_exception(i) && f3_is_rvc(i) && expander.io.ill
   })
+
   val f3_exception = VecInit((0 until ssParams.fetchWidth).map(i =>
     f3_inst_exception(i) || f3_rvc_illegal(i)
   ))
+
   val f3_exception_cause = VecInit((0 until ssParams.fetchWidth).map(i =>
     Mux(f3_rvc_illegal(i), Causes.illegal_instruction.U(16.W), f3_inst_exception_cause(i))
   ))
 
   val f3_brsigs = VecInit((0 until ssParams.fetchWidth).map { i =>
     val bpd_decoder = Module(new BranchDecode)
+
     bpd_decoder.io.inst := f3_expanded_inst(i)
     bpd_decoder.io.pc := f3_pcs(i)
     bpd_decoder.io.out
   })
 
   val jal_checker = Module(new JalPredictionChecker(enableConditional = true))
+
   jal_checker.io.valid_mask := f3_live_inst_mask
   jal_checker.io.exceptions := f3_exception
   jal_checker.io.pc := f3_pcs
@@ -432,6 +458,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   jal_checker.io.raw_prediction.get.taken := f3_raw_taken.asUInt
   val needs_prediction_correction = jal_checker.io.missing_prediction ||
     jal_checker.io.wrong_target || jal_checker.io.false_prediction
+
   // The corrected packet is stable under backpressure. Recover exactly once,
   // when the selected CFI or false-hit instruction is admitted, while keeping
   // the packet prefix that remains valid for this FTQ generation.
@@ -453,6 +480,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   io.to_i_buffer.bits.exception_vaddr := f3_exception_vaddr
   io.to_i_buffer.bits.mmio := f3_inst_mmio
   io.to_i_buffer.bits.cross_page_ipf_fix := false.B
+
   // BPU corrections are resolved at F0. Only backend/fence redirects flush
   // instructions that have already reached the buffer.
   io.to_i_buffer.bits.flush := redirect_flush
@@ -465,6 +493,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
    * ******************************************************************************
    */
   val ftq_resp = Wire(new FtqRespBundle)
+
   ftq_resp.pcs := f3_pcs
   ftq_resp.ftq_ptr := f3_ftq_ptrs
   ftq_resp.ftq_offset := f3_ftq_offsets
@@ -474,6 +503,8 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   ftq_resp.inst_mask := jal_checker.io.corrected_mask.asBools
   ftq_resp.jal_target := jal_checker.io.jal_target
   ftq_resp.target := jal_checker.io.cfi_target
+
+  // Correction ownership and replacement prediction.
   ftq_resp.correction.valid := needs_prediction_correction
   ftq_resp.correction.bits.ftq_ptr := f3_ftq_ptrs(jal_checker.io.cfi_slot)
   ftq_resp.correction.bits.pc := f3_pcs(jal_checker.io.cfi_slot)
@@ -481,6 +512,8 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   ftq_resp.correction.bits.target := jal_checker.io.cfi_target
   ftq_resp.correction.bits.cfi_type := jal_checker.io.cfi_type
   ftq_resp.correction.bits.taken := !jal_checker.io.false_prediction
+
+  // A trailing half belongs to the original FTQ packet.
   ftq_resp.trailing_half.valid := f3_trailing_half &&
     !f3_slot_flushed(ssParams.fetchWidth - 1) && !jal_checker.io.has_cfi
   ftq_resp.trailing_half.bits := f3_ftq_ptrs(ssParams.fetchWidth - 1)
@@ -517,6 +550,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
     "empty_packet_drop" -> (f2_valid && f2_flush && !f2_inst_mask.asUInt.orR && !f2_save_trailing_half).asUInt,
     "packet_instructions" -> Mux(f3_fire, PopCount(jal_checker.io.corrected_mask), 0.U)
   ))
+
   val conditional_candidate = jal_checker.io.has_cfi && jal_checker.io.cfi_type === CFI_BR
   superscalar.perf.PerformanceAnalysis.observe("ifu_branch", Seq(
     "conditional_candidates" -> (f3_fire && conditional_candidate).asUInt,

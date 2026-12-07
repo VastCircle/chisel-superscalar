@@ -7,7 +7,6 @@ import superscalar.common._
 import superscalar.{FtqToBackendIO}
 import utility._
 
-
 class IbufPtr(entries: Int) extends CircularQueuePtr[IbufPtr](
       entries
     ) {
@@ -24,8 +23,6 @@ object IbufPtr {
   def inverse(ptr: IbufPtr)(implicit p: Parameters): IbufPtr =
     apply(!ptr.flag, ptr.value)
 }
-
-
 
 /**
  * IBuffer Entry - 指令缓冲区条目
@@ -76,18 +73,18 @@ class IBufferIO(implicit p: Parameters) extends SSBundle {
 class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelper {
   val io = IO(new IBufferIO)
 
-  // ========== 参数配置 ==========
+  // 参数配置
   // IBuffer总容量：可以存储多个fetch包
 
   require(isPow2(ssParams.ibufferSize))
   require(ssParams.ibufferSize >= ssParams.fetchWidth)
   require(ssParams.ibufferSize >= ssParams.decodeWidth)
 
-  // ========== 存储结构 ==========
+  // 存储结构
   // 使用寄存器数组存储指令
   val ibuffer = Reg(Vec(ssParams.ibufferSize, new IBufEntry))
 
-  // ========== 指针和计数器 ==========
+  // 指针和计数器
   // val head_ptr = RegInit(0.U(log2Ceil(ssParams.IbufferSize).W))  // 读指针（出队）
   // val tail_ptr = RegInit(0.U(log2Ceil(ssParams.IbufferSize).W))  // 写指针（入队）
 
@@ -118,7 +115,7 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
   val flush = io.flush || io.in.bits.flush
   val input_valid_mask = io.in.bits.valid_mask.asBools
 
-  // ========== 入队逻辑 ==========
+  // 入队逻辑
   // 计算本次可以入队的指令数量
   val in_valid_count = PopCount(input_valid_mask)
   val available_space = ssParams.ibufferSize.U - valid_entries
@@ -167,7 +164,7 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
   // occupancy arithmetic do not feed the upstream ready path this cycle.
   io.in.ready := allow_enq && !flush
 
-  // ========== 出队逻辑 ==========
+  // 出队逻辑
   // 准备输出的指令
   val out_valid_count = Mux(valid_entries >= ssParams.decodeWidth.U,
                            ssParams.decodeWidth.U,
@@ -204,7 +201,7 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
 
   // 出队握手
 
-  // ========== 指针更新 ==========
+  // 指针更新
   val do_enq = can_enq && actual_enq_num > 0.U
   val next_valid_entries = (valid_entries +& actual_enq_num) - load_count
 
@@ -220,7 +217,7 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
     allow_enq := next_valid_entries <= (ssParams.ibufferSize - ssParams.fetchWidth).U
   }
 
-  // ========== 状态输出 ==========
+  // 状态输出
   io.full := full
   io.empty := valid_entries === 0.U && !output_visible_valid.asUInt.orR
   io.count := valid_entries +& PopCount(output_visible_valid)
@@ -245,7 +242,7 @@ class IBuffer(implicit p: Parameters) extends SSModule with HasCircularQueuePtrH
     "flush" -> flush.asUInt
   ))
 
-  // ========== 断言检查 ==========
+  // 断言检查
   when(do_enq) {
     assert(actual_enq_num <= available_space, "IBuffer overflow!")
   }

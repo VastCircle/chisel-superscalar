@@ -6,12 +6,9 @@ import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.backend.BackendParams
 
-
-
 // class RegisterReadReq ()(implicit p: Parameters) extends SSBundle {
 //   val addr = Input(UInt(log2Ceil(ssParams.pregSz).W))
 // }
-
 
 class RegisterReadResp ()(implicit p: Parameters) extends SSBundle {
   val prs1_data = UInt(ssParams.xlen.W)
@@ -45,7 +42,6 @@ class WritePort()(implicit p: Parameters) extends SSBundle {
   val addr  = Input(UInt(log2Ceil(ssParams.numPregs).W))
   val data  = Input(UInt(ssParams.xlen.W))
 }
-
 
 /**
  * 物理寄存器文件 (RegFile)
@@ -107,6 +103,5 @@ class IntRegFile(implicit p: Parameters) extends SSModule {
     numWritePorts = backendParams.numIntWritePorts
   ))
   reg_file.io <> io
-
 
 }

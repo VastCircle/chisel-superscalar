@@ -272,12 +272,12 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   val completed_valid = RegNext(dcache_resp_success, false.B)
   val completed_idx = RegNext(io.dcache_resp.bits.id)
 
-  // ========== 状态机 ==========
+  // 状态机
   val x_idle :: x_replace :: x_drain_all :: Nil = Enum(3)
   def needDrain(state: UInt): Bool = state(1)
   val sbuffer_state = RegInit(x_idle)
 
-  // ========== 辅助函数 ==========
+  // 辅助函数
   def getPTag(pa: UInt): UInt = pa(pAddrBits - 1, offsetWidth)
   def getVTag(va: UInt): UInt = va(ssParams.vaddrBitsExtended - 1, offsetWidth)
   def getAddr(ptag: UInt): UInt = Cat(ptag, 0.U(offsetWidth.W))
@@ -297,7 +297,7 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   def getCacheLineOffset(pa: UInt): UInt = pa(5, 0)
   def getCacheLineOffset_align8(pa: UInt): UInt = pa(5, 3) << 3
 
-  // ========== 替换算法（简化版：使用优先级编码） ==========
+  // 替换算法（简化版：使用优先级编码）
   // 对于全相联缓存：
   //   1) 有 invalid 时，优先使用 invalid entry（不向 DCache 发请求）
   //   2) 当没有 invalid 时，必须在「可作为 DCache 请求候选」的 entry 中按年龄选择最老的
@@ -332,7 +332,7 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   assert(!(candidate_has && !has_invalid && replace_algo_not_dcache_candidate),
     "we have way to select, but replace algo selects invalid way")
 
-  // ========== 超时检测 ==========
+  // 超时检测
   val coh_time_out_mask = VecInit((0 until size).map(i =>
     coh_count(i)(log2Ceil(evictCycles+1) - 1) && state_vec(i).isActive()
   ))
@@ -342,7 +342,7 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   val (coh_time_out_idx, coh_has_time_out) = PriorityEncoderWithFlag(coh_time_out_candidates)
   val coh_time_out_oh = PriorityEncoderOH(coh_time_out_candidates)
 
-  // ========== 入队逻辑 ==========
+  // 入队逻辑
   val active_mask = VecInit(state_vec.map(s => s.isActive()))
   val valid_mask = VecInit(state_vec.map(s => s.isValid()))
   val invalid_mask = VecInit(state_vec.map(s => s.isInvalid()))
@@ -418,7 +418,7 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
     }
   }
 
-  // ========== 替换逻辑 ==========
+  // 替换逻辑
   val occupancy = PopCount(active_mask)
   val threshold = (size * 3 / 4).U
   // Committed stores must eventually reach DCache even when the buffer is lightly occupied.
@@ -473,7 +473,6 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   val s1_valid = RegInit(false.B)
   val s1_idx   = Reg(UInt(sbufferIndexWidth.W))
 
-
   // Launch marks the selected entry inflight before S1 becomes visible.
   // Enqueue merges only into active entries, so it cannot modify this row.
   when (s1_valid) {
@@ -518,7 +517,6 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   val s1_data = DataHoldBypass(Cat(data_module.io.evict_read.data.reverse), RegNext(sbuffer_out_s0_read_fire))
   val s1_mask = DataHoldBypass(Cat(mask(s1_idx).reverse), RegNext(sbuffer_out_s0_read_fire))
 
-
   // DCache 写请求（S1 阶段）
   io.dcache.valid := s1_valid
   io.dcache.bits.vaddr := getAddr(vtag(s1_idx))
@@ -526,7 +524,6 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
   io.dcache.bits.data := s1_data
   io.dcache.bits.mask := s1_mask
   io.dcache.bits.id := s1_idx
-
 
   val sbuffer_out_s1_fire = io.dcache.fire
 
@@ -562,7 +559,6 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
       replay_backoff(resp_id) := 0.U
       missq_replay_count(resp_id) := 0.U
 
-
     } .otherwise {
 
     }
@@ -592,7 +588,7 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
     }
   }
 
-  // ========== 状态机更新 ==========
+  // 状态机更新
   val sbuffer_empty = invalid_mask.asUInt.andR
   val empty = sbuffer_empty && !io.enq.valid
 
@@ -663,7 +659,7 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
     }
   }
 
-  // ========== Store-to-Load 前递逻辑（多端口 + SRAM 同步读） ==========
+  // Store-to-Load 前递逻辑（多端口 + SRAM 同步读）
   // A CAM preselection is reusable only if no ownership/tag update occurred
   // at the preceding edge. Reads already wait for queued physical writes.
   val forward_cam_changed = RegNext(
@@ -791,7 +787,6 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
     dontTouch(fwd_active_line_bytes)
     dontTouch(fwd_inflight_line_bytes)
 
-
     // 组装返回数据（F1）
     val offset = f1_paddr(offsetWidth-1, 0)
     val forward_data_bytes = Wire(Vec(8, UInt(8.W)))
@@ -838,7 +833,7 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
     "other" -> PopCount(forward_probe_other).asUInt
   ))
 
-  // ========== 辅助函数实现 ==========
+  // 辅助函数实现
   def entryInflightVisible(i: Int): Bool = {
     state_vec(i).state_inflight && !(dcache_resp_success && io.dcache_resp.bits.id === i.U)
   }
@@ -860,7 +855,7 @@ class SBuffer(size: Int, cacheLineBytes: Int)(implicit p: Parameters) extends SS
     )).asUInt
   }
 
-  // ========== 年龄更新 ==========
+  // 年龄更新
   for (i <- 0 until size) {
     when (active_mask(i) && !coh_time_out_mask(i)) {
       coh_count(i) := coh_count(i) + 1.U

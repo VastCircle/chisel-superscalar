@@ -38,7 +38,7 @@ class BPU(implicit p: Parameters) extends SSModule {
     val branch_prediction_perf = Output(new BranchPredictionPerfEvents)
   })
 
-  // ========== 辅助函数 ==========
+  // 辅助函数
   def bankAlign(addr: UInt) = ~(~addr | (2 * ssParams.bankWidth-1).U)
 
   def nextFetch(addr:UInt) = {
@@ -135,15 +135,13 @@ class BPU(implicit p: Parameters) extends SSModule {
     selected_pred
   }
 
-
-  // ========== 通过工厂创建预测器阶段 ==========
+  // 通过工厂创建预测器阶段
   val predictorStages = PredictorFactory.createPredictorStages
-
 
   // 确保至少有一个预测器
   require(predictorStages.nonEmpty, "至少需要启用一个预测器")
 
-  // ========== 创建Composer模块 ==========
+  // 创建Composer模块
   val composer = Module(new Composer(predictorStages))
 
   // Keep Composer's split metadata deterministic while no commit update is
@@ -156,13 +154,13 @@ class BPU(implicit p: Parameters) extends SSModule {
     0.U(ssParams.bpuMaxMetaLength.W)
   )
 
-  // ========== GHR管理 ==========
+  // GHR管理
   val ghr = Module(new GHR)
   ghr.io.commit_update := io.from_ftq.commit_history
 
   val reset_pc = io.init_pc
 
-  // ========== PC管理 ==========
+  // PC管理
   val s0_pc_reg = RegInit(0.U(ssParams.vaddrBitsExtended.W))
   val start_initialized = RegInit(false.B)
   val start_request = io.start && !start_initialized
@@ -176,7 +174,7 @@ class BPU(implicit p: Parameters) extends SSModule {
     start_initialized := true.B
   }
 
-  // ========== 维护发送给 FTQ 的 bundle（包含所有 stage 的结果）==========
+  // 维护发送给 FTQ 的 bundle（包含所有 stage 的结果）
   val to_ftq_bundle = WireInit(0.U.asTypeOf(new BpuToFtqBundle()))
 
   // 调试信号
@@ -211,11 +209,10 @@ class BPU(implicit p: Parameters) extends SSModule {
   s2_valid := generatePipeControl(s1_fire, s2_fire, s2_flush, s1_flush)
   s3_valid := generatePipeControl(s2_fire, s3_fire, s3_flush, s2_flush)
 
-
   // 使用 valid_reg 作为 s*_valid
   val s0_valid = s0_fire
 
-  // ========== 向所有预测器发送请求 ==========
+  // 向所有预测器发送请求
   // 新请求使用推测历史，而不是提交态 GHR。GHR 模块会对本拍 S1 更新做旁路。
   val s0_ghr = ghr.io.prediction_ghr
   val s0_mask = fetchMask(s0_pc)
@@ -228,7 +225,7 @@ class BPU(implicit p: Parameters) extends SSModule {
     stage.io.req := req
   }
 
-  // ========== 将 BPU 的 fire/flush 广播给各个预测器，并汇总 ready ==========
+  // 将 BPU 的 fire/flush 广播给各个预测器，并汇总 ready
   //
   // stage 编号约定：
   // - 0: Stage 1（uBTB）
@@ -244,7 +241,6 @@ class BPU(implicit p: Parameters) extends SSModule {
     // redirect 时统一 flush
     stage.io.flush := io.from_ftq.redirect.valid || internal_flush
   }
-
 
   // 汇总各级 ready：只有所有挂在该 stage 的预测器都 ready 时，该 stage 才能 fire
   def stageReadyFor(stageIdx: Int): Bool = {
@@ -269,7 +265,6 @@ class BPU(implicit p: Parameters) extends SSModule {
   s1_ready := s1_fire || !s1_valid
   s2_ready := s2_fire || !s2_valid
   // s3_ready := s3_fire || !s3_valid
-
 
   // Fire 信号：当前级 valid 且本级 ready
   // 检查是否有预测器正在复位（如uBTB）
@@ -304,8 +299,7 @@ class BPU(implicit p: Parameters) extends SSModule {
   // s3_fire := s3_valid
   dontTouch(any_predictor_resetting)
 
-
-  // ========== 流水线寄存器（使用 fire 信号控制更新）==========
+  // 流水线寄存器（使用 fire 信号控制更新）
   // Stage 0 -> Stage 1 (1周期延迟，uBTB响应)
   val s1_pc = RegEnable(s0_pc,reset_pc, s0_fire)
   val s1_mask = RegEnable(fetchMask(s0_pc),0.U.asTypeOf(s0_mask), s0_fire)
@@ -324,7 +318,7 @@ class BPU(implicit p: Parameters) extends SSModule {
   val s3_ghr = RegEnable(s2_ghr, s2_fire)
   val s3_ftq_ptr = RegEnable(s2_ftq_ptr, s2_fire)
 
-  // ========== 收集各阶段的预测结果 ==========
+  // 收集各阶段的预测结果
   // Disabled predictor slots must still present a legal, deterministic
   // response. A bare Wire(new PredictorResponse) leaves every field
   // uninitialized and can reintroduce X values into the merge logic.
@@ -345,8 +339,7 @@ class BPU(implicit p: Parameters) extends SSModule {
     WireInit(0.U.asTypeOf(new PredictorResponse))
   )
 
-
-  // ========== 使用Composer组合各预测器的meta ==========
+  // 使用Composer组合各预测器的meta
   // 收集各预测器的meta
   for (i <- predictorStages.indices) {
     composer.io.predict_metas(i) := predictorStages(i).io.meta
@@ -355,7 +348,7 @@ class BPU(implicit p: Parameters) extends SSModule {
   // 获取组合后的meta
   val composed_meta = composer.io.composed_meta
 
-  // ========== 合并不同预测器的结果 ==========
+  // 合并不同预测器的结果
   // Stage1：uBTB 提供完整信息
   // Stage2：L1BTB 提供 is_br/is_jal/predicted_pc，GShare 提供 taken
   val merged_stage1_resp = Wire(Valid(new PredictorResponse))
@@ -365,7 +358,6 @@ class BPU(implicit p: Parameters) extends SSModule {
   merged_stage1_resp.bits := stage1_resp
   merged_stage1_resp.bits.ghr := s1_ghr
   merged_stage1_resp.valid := s1_valid && !s1_flush
-
 
   merged_stage2_resp.valid := s2_valid && !s2_flush
 
@@ -397,7 +389,6 @@ class BPU(implicit p: Parameters) extends SSModule {
     pred
   })
 
-
   merged_stage2_resp.bits := 0.U.asTypeOf(new PredictorResponse)
   merged_stage2_resp.bits.preds := preds
   merged_stage2_resp.bits.ghr := s2_ghr
@@ -409,7 +400,6 @@ class BPU(implicit p: Parameters) extends SSModule {
 
   val s1_prediction_mask = predictionMask(s1_mask)
   val s2_prediction_mask = predictionMask(s2_mask)
-
 
   val (s1_has_taken, s1_taken_idx, s1_predicted_pc) =
     extractTakenInfo(s1_prediction_mask, merged_stage1_resp.bits.preds)
@@ -454,14 +444,12 @@ class BPU(implicit p: Parameters) extends SSModule {
   branch_prediction_perf.s2_overrides := (s2_override_candidate && !s2_flush).asUInt
   io.branch_prediction_perf := branch_prediction_perf
 
-
   dontTouch(s2_has_taken)
   dontTouch(s2_path_changed)
   dontTouch(s2_taken_idx)
   dontTouch(s2_predicted_pc)
 
-
-  // ========== GHR推测更新 ==========
+  // GHR推测更新
   // 只把当前 fetch block 中、第一条预测 taken CFI 之前的条件分支写入历史。
   // 这样既保留前面的 not-taken 分支，也不会把 taken 分支之后的指令带入历史。
   def historyBranchMask(fetch_mask: UInt, preds: Vec[BranchPrediction]): UInt = {
@@ -502,7 +490,7 @@ class BPU(implicit p: Parameters) extends SSModule {
   spec_ghr_update.bits.taken_bits := s1_taken_bits
   ghr.io.spec_update := spec_ghr_update
 
-  // ========== 输出到FTQ ==========
+  // 输出到FTQ
   // 从 extractTakenInfo 结果构建 SelectedBranchPrediction
   // S1 预测结果
   val s1_selected_pred = buildSelectedPrediction(
@@ -595,7 +583,6 @@ class BPU(implicit p: Parameters) extends SSModule {
   dontTouch(s1_selected_pred)
   dontTouch(s2_selected_pred)
 
-
   // Each bundle carries a stable snapshot while its own Decoupled channel is
   // stalled. S1 allocates a new entry; S2 updates the older tagged entry.
   to_ftq_bundle.stage1_pred.valid := s1_valid && !s1_flush
@@ -660,7 +647,7 @@ class BPU(implicit p: Parameters) extends SSModule {
       s2_history_after_prediction)
   )
 
-  // ========== PC更新 ==========
+  // PC更新
   when (start_request) {
     s0_pc_reg := io.init_pc
   }.elsewhen (redirect_req.valid) {
@@ -673,7 +660,7 @@ class BPU(implicit p: Parameters) extends SSModule {
 
   ghr.io.restore := ghr_restore
 
-  // ========== 更新逻辑（指令提交后） ==========
+  // 更新逻辑（指令提交后）
   val update = io.from_ftq.update
   io.from_ftq.update.ready := predictorStages.map(_.io.update_ready).reduceOption(_ && _).getOrElse(true.B)
   val predictor_update_valid = update.fire && (update.bits.is_commit_update ||

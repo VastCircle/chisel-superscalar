@@ -44,7 +44,7 @@ class MicroBTBWrapper(implicit p: Parameters) extends BasePredictor {
   // 直接传递多槽位预测，不再压缩为单个预测
   val s1_ubtb_resp = ubtb.io.bpu_resp
 
-  // ========= 对外响应：按 BPU stageFire(0) 节拍推进 =========
+  // 对外响应：按 BPU stageFire(0) 节拍推进
   //
   // uBTB 本体固定 1 周期延迟，这里在 wrapper 中增加一层
   // “可停拍”的响应缓存：
@@ -85,8 +85,6 @@ class MicroBTBWrapper(implicit p: Parameters) extends BasePredictor {
   io.meta := ubtb.io.meta
   io.resp := s1_resp
 
-
-
   // 对 BPU 的 ready 回报：
   // - SRAM 模式下，reset/update 占用单端口时暂停新的预测读
   // - reg 模式没有端口冲突，保持 ready
@@ -120,7 +118,6 @@ class MicroBTBWrapper(implicit p: Parameters) extends BasePredictor {
 
   // 暴露复位状态
   io.doing_reset := ubtb.io.doing_reset
-
 
   // 辅助函数
   def bankAlign(addr: UInt) = ~(~addr | (2 * ssParams.bankWidth-1).U)

@@ -61,7 +61,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   val pipeline_flush = io.flush
   val coherence_flush = false.B
 
-  // ========== 缓存存储 ==========
+  // 缓存存储
   // Tag 数组
   // FIX:tag_array也需要加入bypass
   val tag_array = SyncReadMem(nSets, Vec(nWays, UInt(tagBits.W)))
@@ -81,6 +81,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   val meta_array_sram = if (useSramMeta) Some(
     SyncReadMem(nSets, Vec(nWays, UInt(2.W)), SyncReadMem.WriteFirst)
   ) else None
+
   // SyncReadMem has no reset value. Clear every row after reset, like the
   // reset sweep used by XiangShan's SRAM metadata arrays.
   val meta_reset_counter = if (useSramMeta) Some(
@@ -89,6 +90,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   val meta_resetting = if (useSramMeta) {
     meta_reset_counter.get < nSets.U
   } else false.B
+
   // A request accepted in the last sweep cycle has its synchronous response
   // one cycle later, after metaResetting has already deasserted. Keep that
   // response invalid as well so no pre-sweep SRAM contents can be observed.
@@ -100,17 +102,19 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
       meta_reset_counter.get := meta_reset_counter.get + 1.U
     }
   }
+
   // 2'b00 Nothing (invalid)
   // 2'b01 Branch (shared)
   // 2'b10 Trunk (exclusive)
   // 2'b11 Dirty (modified)
 
-  // ========== PLRU 替换器 ==========
+  // PLRU 替换器
   val replacer = PLRUReplacer(nSets, nWays)
 
-  // ========== LoadPipe 实例化 ==========
+  // LoadPipe 实例化
   val load_pipes = Seq.tabulate(nLoadPipes)(i => Module(new LoadPipe(params, i)))
   val main_pipe = Module(new MainPipe(params))
+
   // Defaults must precede both load and MainPipe updates. A late DontCare
   // overwrites the load updates and leaves replacement enabled on idle cycles.
   replacer.io.access.valid := false.B
@@ -139,6 +143,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     arbiter.io.in(nLoadPipes).bits := main_pipe.io.meta_array_read.req.bits
     main_pipe.io.meta_array_read.ready := arbiter.io.in(nLoadPipes).ready
     main_pipe.io.tag_array_read.ready := arbiter.io.in(nLoadPipes).ready
+
     // Tag and meta lookups use the same S0 request and owner. In SRAM mode,
     // a tag refill takes the tag port and stalls both pipelines' next lookup.
     arbiter.io.out.ready := !meta_resetting &&
@@ -165,6 +170,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     when (arbiter.io.out.fire) {
       tag_read_owner := PriorityEncoder(VecInit(arbiter.io.in.map(_.fire)))
     }
+
     for (i <- 0 until nLoadPipes) {
       load_pipes(i).io.tag_array_read.resp := Mux(
         tag_read_owner === i.U,
@@ -208,6 +214,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     Some(Module(new RRArbiter(UInt((dataReadReqWidth + 1).W), nLoadPipes + 1)))
   } else None
   val shared_data_array_read_data = Wire(Vec(nBanks, Vec(nWays, UInt(wordBits.W))))
+
   shared_data_array_read_data := 0.U.asTypeOf(shared_data_array_read_data)
 
   if (singlePortedDataArray) {
@@ -218,6 +225,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
 
     for (i <- 0 until nLoadPipes) {
       val req = load_pipes(i).io.data_array_read.req.bits
+
       // The metadata arbiter is the transaction owner.  Restrict the data
       // arbiter to that owner so tag/meta and data cannot be accepted for
       // different requests in one cycle.
@@ -229,6 +237,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     }
 
     val main_req = main_pipe.io.data_array_read.req.bits
+
     arbiter.io.in(nLoadPipes).valid := main_pipe.io.data_array_read.want &&
       meta_read_arbiter.get.io.out.fire &&
       (meta_read_arbiter.get.io.chosen === nLoadPipes.U)
@@ -295,7 +304,6 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
         s1_lookup_set === main_pipe.io.meta_array_write.set)
     load_pipes(i).io.data_array_conflict := lookup_changed
 
-
     // SyncReadMem data returns one cycle after the request. Only bypass the
     // write from the previous cycle; same-cycle write-through would corrupt
     // reads that are supposed to observe the old array contents.
@@ -339,8 +347,9 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     // loadPipes(i).io.flush := io.flush
   }
 
-  // ========== MissQueue 实例化 ==========
+  // MissQueue 实例化
   val miss_queue = Module(new MissQueue(params))
+
   miss_queue.io.debug_snapshot := io.debug_snapshot
 
   // 连接 LoadPipe 到 MissQueue
@@ -357,7 +366,6 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     load_pipes(i).io.mshr_forward.resp_data := miss_queue.io.forward(i).data
   }
 
-
   // Store miss 分配（从 MainPipe 连接）
   // 注意：Store miss 由 MainPipe 检测后分配到 MissQueue
   miss_queue.io.store_alloc <> main_pipe.io.store_miss_alloc
@@ -371,7 +379,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   io.from_miss_queue.mshr_ready := miss_queue.io.mshr_ready
   io.from_miss_queue.refill_valid := miss_queue.io.mshr_ready.asUInt.orR
 
-  // ========== MainPipe 实例化 ==========
+  // MainPipe 实例化
 
   miss_queue.io.from_main_pipe <> main_pipe.io.to_miss_queue
   main_pipe.io.refill_data := miss_queue.io.refill_data
@@ -380,8 +388,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   main_pipe.io.refill_req <> miss_queue.io.refill_req
   miss_queue.io.refill_resp <> main_pipe.io.refill_resp
 
-
-  // ========== Store 接口连接 ==========
+  // Store 接口连接
   // 将 Store 请求转换为 MainPipe 格式
   main_pipe.io.store_req.valid := io.store.valid
   main_pipe.io.store_req.bits.vaddr := io.store.bits.vaddr
@@ -408,7 +415,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   main_pipe.io.flush := pipeline_flush
   main_pipe.io.redirect := io.redirect
 
-  // ========== WritebackQueue 实例化 ==========
+  // WritebackQueue 实例化
   val writeback_queue = Module(new WritebackQueue(params))
 
   // 连接 MainPipe 到 WritebackQueue
@@ -423,7 +430,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   // Flush 信号
   writeback_queue.io.flush := coherence_flush
 
-  // ========== ProbeQueue 实例化 ==========
+  // ProbeQueue 实例化
   val probe_queue = Module(new ProbeQueue(params))
 
   // 连接 ProbeQueue 到 MainPipe
@@ -447,7 +454,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   // Flush 信号
   probe_queue.io.flush := coherence_flush
 
-  // ========== 连接 MainPipe 到缓存数组 ==========
+  // 连接 MainPipe 到缓存数组
 
   // MainPipe 在 S0 预读一个 set 的整行数据，S1 再根据 tag/victim 选择 way。
   // req.bits 仍使用 {set, way} 编码，way 字段在预读请求中为 0。
@@ -494,6 +501,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     val meta_write_set = Wire(UInt(indexBits.W))
     val meta_write_data = Wire(Vec(nWays, UInt(2.W)))
     val meta_write_mask = Wire(Vec(nWays, Bool()))
+
     meta_write_set := main_pipe.io.meta_array_write.set
     meta_write_data := VecInit(Seq.fill(nWays)(main_pipe.io.meta_array_write.meta))
     meta_write_mask := UIntToOH(main_pipe.io.meta_array_write.way, nWays).asBools
@@ -502,6 +510,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
       meta_write_data := VecInit(Seq.fill(nWays)(0.U(2.W)))
       meta_write_mask := VecInit(Seq.fill(nWays)(true.B))
     }
+
     val meta_write_valid = meta_resetting || main_pipe.io.meta_array_write.valid
     val meta_read_valid = meta_read_arbiter.get.io.out.fire
     val meta_read_write_data = meta_array_sram.get.readWrite(
@@ -516,10 +525,12 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     val safe_meta_read_data = VecInit(meta_read_write_data.map { data =>
       Mux(meta_resetting || meta_resetting_prev.get, 0.U(2.W), data)
     })
+
     val meta_read_owner = RegInit(0.U(log2Ceil(nLoadPipes + 1).W))
     when (meta_read_arbiter.get.io.out.fire) {
       meta_read_owner := PriorityEncoder(VecInit(meta_read_arbiter.get.io.in.map(_.fire)))
     }
+
     for (i <- 0 until nLoadPipes) {
       load_pipes(i).io.meta_array_read.resp := Mux(
         meta_read_owner === i.U,
@@ -539,7 +550,6 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     }
   }
 
-
   // 连接 PLRU 到 MainPipe
   main_pipe.io.plru_victim.way := replacer.io.victim.way
   replacer.io.victim.set := main_pipe.io.plru_victim.set
@@ -550,7 +560,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     replacer.io.access.way := main_pipe.io.plru_update.way
   }
 
-  // ========== 内存接口（TileLink A/C/D/E）==========
+  // 内存接口（TileLink A/C/D/E）
   val mq_resp_beat = RegInit(0.U(log2Ceil(wordsPerBlock).W))
 
   val tl_a = io.mem.a
@@ -581,6 +591,7 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   val d_is_releaseack = tl_d.valid && (tl_d.bits.opcode === TLMessages.ReleaseAck)
 
   val mq_is_grant_resp = d_is_grant
+
   miss_queue.io.mem_grant.valid := mq_is_grant_resp
   miss_queue.io.mem_grant.bits.data := tl_d.bits.data
   miss_queue.io.mem_grant.bits.sink := tl_d.bits.sink
@@ -639,13 +650,10 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
     }
   }
 
-
   tl_a.bits := tl_a_bits
   tl_c.bits := tl_c_bits
 
-
-
-  // ========== 性能计数器 ==========
+  // 性能计数器
   io.perf <> DontCare
   io.perf.load_hit := VecInit(load_pipes.map(_.io.perf.hit)).asUInt
   io.perf.load_miss := VecInit(load_pipes.map(_.io.perf.miss)).asUInt
@@ -662,11 +670,12 @@ class NonBlockingDCache(params: NonBlockingDCacheParams = NonBlockingDCacheParam
   // // replay 不计为真正 miss（未分配 MSHR）
   // io.perf.store_miss := mainPipe.io.store_resp.valid && !mainPipe.io.store_resp.bits.success && !mainPipe.io.store_resp.bits.replay
 
-  // ========== 调试信息 ==========
+  // 调试信息
   for (i <- 0 until nLoadPipes) {
     when (load_pipes(i).io.perf.hit) {
       // printf(p"[DCache] LoadPipe[$i] Hit\n")
     }
+
     when (load_pipes(i).io.perf.miss) {
       // printf(p"[DCache] LoadPipe[$i] Miss\n")
     }

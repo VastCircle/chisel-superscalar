@@ -120,22 +120,22 @@
 
 //   // 使用 lambda 形式在 Builder context 中创建模块
 //   val verilog = moduleName match {
-//     case "Top" => 
+//     case "Top" =>
 //       ChiselStage.emitSystemVerilog(
 //         new Top(),
 //         firtoolOpts = allFirtoolOpts
 //       )
-//     case "Core" => 
+//     case "Core" =>
 //       ChiselStage.emitSystemVerilog(
 //         new Core(),
 //         firtoolOpts = allFirtoolOpts
 //       )
-//     case "Frontend" => 
+//     case "Frontend" =>
 //       ChiselStage.emitSystemVerilog(
 //         new superscalar.frontend.DecoupledFrontend(),
 //         firtoolOpts = allFirtoolOpts
 //       )
-//     case "Backend" => 
+//     case "Backend" =>
 //       ChiselStage.emitSystemVerilog(
 //         new superscalar.backend.Backend(),
 //         firtoolOpts = allFirtoolOpts

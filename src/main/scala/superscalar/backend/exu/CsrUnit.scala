@@ -1,6 +1,5 @@
 package superscalar.backend.exu
 
-
 import chisel3._
 import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
@@ -124,8 +123,6 @@ class CsrUnit(implicit p: Parameters) extends SSModule {
   val is_system_insn = uop.csr_cmd === CSR.I || is_sfence_vma || is_fence || is_fence_i
 
   val csr_implemented = CSRAddr.isImplemented(csr_addr(11, 0))
-
-
 
   val csr_read_only = csr_addr(11, 10) === "b11".U
   val csr_priv = csr_addr(9, 8)

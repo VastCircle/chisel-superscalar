@@ -16,11 +16,11 @@ object GenerateCSRFile extends App {
     case SSCoreParamsKey => SSCoreParams()
     case TileKey => SuperscalarTileParams()
   }
-  
+
   ChiselStage.emitSystemVerilogFile(
     new CSRFile,
     firtoolOpts = Array("-disable-all-randomization", "-strip-debug-info")
   )
-  
+
   println("CSRFile Verilog generated successfully!")
 }

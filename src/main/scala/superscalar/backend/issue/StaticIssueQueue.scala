@@ -35,6 +35,7 @@ class StaticIssueQueue(params: IssueParams)(implicit p: Parameters) extends SSMo
   val valid_mask = VecInit(entries.map(_.valid)).asUInt
   val free_mask = ~valid_mask
   val valid_count = PopCount(valid_mask)
+
   io.empty := !valid_mask.orR
   io.full := valid_mask.andR
   io.free_entries := depth.U - valid_count
@@ -46,12 +47,14 @@ class StaticIssueQueue(params: IssueParams)(implicit p: Parameters) extends SSMo
   val dispatch_ranks = (0 until params.dispatchWidth).map { lane =>
     if (lane == 0) 0.U else PopCount(dispatch_valids.take(lane))
   }
+
   val enq_select = VecInit((0 until depth).map { slot =>
     val free_rank = if (slot == 0) 0.U else PopCount(free_mask(slot - 1, 0))
     VecInit((0 until params.dispatchWidth).map { lane =>
       free_mask(slot) && dispatch_valids(lane) && free_rank === dispatch_ranks(lane)
     })
   })
+
   val slot_enq = VecInit(enq_select.map(_.asUInt.orR))
   assert(PopCount(dispatch_valids) <= io.free_entries, "dispatch exceeds issue queue capacity")
 
@@ -101,10 +104,12 @@ class StaticIssueQueue(params: IssueParams)(implicit p: Parameters) extends SSMo
       wakeup.valid && wakeup.bits.pdest === prs && prs =/= 0.U &&
         !wakeup.bits.rob_ptr.needFlush(io.redirect)
     }
+
     val hit = hits.reduce(_ || _)
     val producer_id = Mux(hit,
       PriorityMux(hits, io.fast_wakeup.map(_.bits.producer_id)), 0.U)
     val producer_rob_ptr = Wire(new RobPtr)
+
     producer_rob_ptr := Mux1H(hits, io.fast_wakeup.map(_.bits.rob_ptr))
     (hit, producer_id, producer_rob_ptr)
   }
@@ -165,6 +170,7 @@ class StaticIssueQueue(params: IssueParams)(implicit p: Parameters) extends SSMo
   // Resolve enqueue-cycle wakeups before the dispatch payload mux. A new
   // resident entry must not miss a writeback that occurs on its enqueue edge.
   val dispatch_uops = VecInit(io.dis_uops.map(in => resolveWakeups(in.bits, includeWriteBack = true)))
+
   // Fast wakeup may participate in this cycle's selection. Actual WB wakeup
   // only updates the resident ready state for the next cycle, preserving the
   // existing issue timing.
@@ -175,6 +181,7 @@ class StaticIssueQueue(params: IssueParams)(implicit p: Parameters) extends SSMo
     val uop = entry.uop
     val issue_uop = issue_uops(idx)
     val updated_uop = updated_entry_uops(idx)
+
     agen_ready(idx) := entry.valid && uop.uses_stq && uop.fu_code(FC_AGEN) &&
       !entry.iw_issued_partial_agen && issue_uop.prs1_ready
     dgen_ready(idx) := entry.valid && uop.uses_stq && uop.fu_code(FC_DGEN) &&
@@ -192,6 +199,7 @@ class StaticIssueQueue(params: IssueParams)(implicit p: Parameters) extends SSMo
 
     when(slot_enq(idx)) {
       val incoming = Mux1H(enq_select(idx), dispatch_uops)
+
       entry.valid := !incoming.rob_ptr.needFlush(io.redirect)
       entry.uop := incoming
       entry.iw_issued_partial_agen := false.B
@@ -207,6 +215,7 @@ class StaticIssueQueue(params: IssueParams)(implicit p: Parameters) extends SSMo
         entry.iw_issued_partial_dgen :=
           (entry.iw_issued_partial_dgen || issued_dgen(idx)) && !cancel_dgen
       }
+
       // All other payload fields hold their physical register until enqueue.
       entry.uop.prs1_ready := updated_uop.prs1_ready
       entry.uop.prs2_ready := updated_uop.prs2_ready
@@ -231,6 +240,7 @@ class StaticIssueQueue(params: IssueParams)(implicit p: Parameters) extends SSMo
       issue_ready(idx) && fuMatch(entries(idx), io.fu_types(port))
     }).asUInt
   })
+
   val grant_seq_rev = (0 until params.issueWidth).foldLeft(List.empty[(Int, UInt)]) {
     case (prior_grants, port) =>
       val conflicting_grants = prior_grants.map { case (priorPort, grant) =>
@@ -244,24 +254,41 @@ class StaticIssueQueue(params: IssueParams)(implicit p: Parameters) extends SSMo
           grant
         }
       }
+
       val claimed = if (conflicting_grants.isEmpty) 0.U(depth.W)
         else conflicting_grants.reduce(_ | _)
       (port, oldestReadyOH(port_masks(port) & ~claimed)) :: prior_grants
   }
+
   val grants_oh = VecInit(grant_seq_rev.reverse.map(_._2))
 
   if (p(superscalar.perf.PerformanceAnalysisEnabledKey)) {
     import superscalar.perf._
-    val scope = if (params.iqType == IQ_INT) "iq_int_detail" else if (params.iqType == IQ_MEM) "iq_mem_detail" else "iq_other_detail"
+    val scope =
+      if (params.iqType == IQ_INT) "iq_int_detail"
+      else if (params.iqType == IQ_MEM) "iq_mem_detail"
+      else "iq_other_detail"
     val live = entries.indices.map(i => entries(i).valid && !entry_flushed(i))
     val selected = entries.indices.map(i => grants_oh.map(_(i)).reduce(_ || _))
     val eligible = entries.indices.map(i => port_masks.map(_(i)).reduce(_ || _))
     val accepted = entries.indices.map(i => live(i) && (0 until params.issueWidth).map(port =>
       grants_oh(port)(i) && io.iss_uops(port).fire).reduce(_ || _))
+
+    // Classify resident entries by the first resource that blocks them.
     val stateNames = Seq("flush", "waiting_operands", "no_port", "not_selected", "downstream", "accepted")
-    val states = entries.indices.map { i => MuxCase(5.U(3.W), Seq(
-      entry_flushed(i) -> 0.U, !issue_ready(i) -> 1.U, !eligible(i) -> 2.U,
-      !selected(i) -> 3.U, !accepted(i) -> 4.U)) }
+    val states = entries.indices.map { i =>
+      MuxCase(
+        5.U(3.W),
+        Seq(
+          entry_flushed(i) -> 0.U,
+          !issue_ready(i) -> 1.U,
+          !eligible(i) -> 2.U,
+          !selected(i) -> 3.U,
+          !accepted(i) -> 4.U
+        )
+      )
+    }
+
     val ready_events = Wire(Vec(depth, Valid(new PipelineObservation)))
     for (i <- entries.indices) {
       ready_events(i).valid := live(i) && issue_ready(i)
@@ -269,18 +296,22 @@ class StaticIssueQueue(params: IssueParams)(implicit p: Parameters) extends SSMo
     }
     chisel3.util.experimental.BoringUtils.addSource(ready_events, PipelinePerformance.readyName + params.iqType,
       disableDedup = true)
+
     val events = scala.collection.mutable.ArrayBuffer[(String, UInt)](
       "cycles" -> 1.U, "resident_entry_cycles" -> valid_count)
     for ((name, id) <- stateNames.zipWithIndex) {
       events += s"${name}_entry_cycles" -> PopCount(entries.indices.map(i => entries(i).valid && states(i) === id.U))
     }
+
     for ((name, mask) <- Seq("resident" -> entries.map(_.valid).toSeq,
       "ready" -> entries.indices.map(i => live(i) && issue_ready(i)), "accepted" -> accepted)) {
       val sample = Wire(Valid(UInt(log2Ceil(depth + 1).W)))
+
       sample.valid := true.B
       sample.bits := PopCount(mask)
       PerformanceAnalysis.histogram(s"hist_${scope}_$name", Seq(sample), 0 to depth)
     }
+
     for (cls <- Seq(0, 1, 2, 4)) {
       val matching = entries.map(e => PipelinePerformance.fuClass(e.uop) === cls.U)
       val prefix = PipelinePerformance.classes(cls)
@@ -289,10 +320,12 @@ class StaticIssueQueue(params: IssueParams)(implicit p: Parameters) extends SSMo
       events += s"${prefix}_ready_entry_cycles" -> PopCount(entries.indices.map(i => live(i) && matching(i) && issue_ready(i)))
       events += s"${prefix}_accepted" -> PopCount(entries.indices.map(i => accepted(i) && matching(i)))
     }
+
     for ((name, readies, fires) <- Seq(("store_address", agen_ready, issued_agen), ("store_data", dgen_ready, issued_dgen))) {
       events += s"${name}_ready_entry_cycles" -> PopCount(entries.indices.map(i => live(i) && readies(i)))
       events += s"${name}_accepted" -> PopCount(fires)
     }
+
     for (src <- 0 until (if (params.isFp) 3 else 2)) {
       val ready = entries.map(e => Seq(e.uop.prs1_ready, e.uop.prs2_ready, e.uop.prs3_ready)(src))
       val regs = entries.map(e => Seq(e.uop.prs1, e.uop.prs2, e.uop.prs3)(src))
@@ -305,6 +338,7 @@ class StaticIssueQueue(params: IssueParams)(implicit p: Parameters) extends SSMo
         events += s"src${src}_${kind}_wakeups" -> PopCount(transitions)
       }
     }
+
     PerformanceAnalysis.observe(scope, events.toSeq)
   }
 
@@ -319,6 +353,7 @@ class StaticIssueQueue(params: IssueParams)(implicit p: Parameters) extends SSMo
     case IQ_FP  => "issueq_fp"
     case _      => "issueq_other"
   }
+
   val issue_perf_events = scala.collection.mutable.ArrayBuffer.empty[(String, UInt)]
   issue_perf_events += "ready_entries_cycles" -> PopCount(issue_ready).asUInt
   for (port <- 0 until params.issueWidth) {
@@ -331,6 +366,7 @@ class StaticIssueQueue(params: IssueParams)(implicit p: Parameters) extends SSMo
     issue_perf_events += s"p${port}_arbitration_blocked_cycles" -> (candidate && !grant).asUInt
     issue_perf_events += s"p${port}_downstream_blocked_cycles" -> (grant && !io.iss_uops(port).ready).asUInt
   }
+
   val perfFuCodes = Seq(
     "alu" -> FC_ALU,
     "bru" -> FC_BRU,
@@ -344,9 +380,11 @@ class StaticIssueQueue(params: IssueParams)(implicit p: Parameters) extends SSMo
     val fu_port_candidates = VecInit((0 until params.issueWidth).map { port =>
       (0 until depth).map(idx => port_masks(port)(idx) && entries(idx).uop.fu_code(fu)).reduce(_ || _)
     })
+
     val fu_grants = VecInit((0 until params.issueWidth).map { port =>
       (grants_oh(port) & VecInit(entries.map(_.uop.fu_code(fu))).asUInt).orR
     })
+
     val fu_fires = VecInit((0 until params.issueWidth).map { port =>
       io.iss_uops(port).fire &&
         io.iss_uops(port).bits.fu_code(fu)
@@ -391,6 +429,7 @@ class StaticIssueQueue(params: IssueParams)(implicit p: Parameters) extends SSMo
 
   for (port <- 0 until params.issueWidth) {
     val grant = grants_oh(port)
+
     io.iss_uops(port).valid := grant.orR
     io.iss_uops(port).bits := Mux1H(grant, issue_uops)
     io.iss_uops(port).bits.iw_issued_partial_agen := (grant & agen_ready.asUInt).orR
@@ -406,6 +445,7 @@ class StaticIssueQueue(params: IssueParams)(implicit p: Parameters) extends SSMo
     val uop = entries(idx).uop
     val agen_done = entries(idx).iw_issued_partial_agen || issued_agen(idx) || !uop.fu_code(FC_AGEN)
     val dgen_done = entries(idx).iw_issued_partial_dgen || issued_dgen(idx) || !uop.fu_code(FC_DGEN)
+
     entry_issued(idx) := accepted && (!uop.uses_stq || (agen_done && dgen_done))
   }
 }

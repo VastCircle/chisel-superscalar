@@ -37,7 +37,6 @@ object FreeListPtr {
     apply(!ptr.flag, ptr.value)
 }
 
-
 // freelist 是一个向量, 存储空闲的物理寄存器编号
 // 头指针用于分配，尾指针用于回收
 // freelist 应该是有ready 信号的 ， 需要保证能够申请
@@ -48,7 +47,6 @@ object FreeListPtr {
 class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelper  {
 
     val io = IO(Flipped(new ToFreeListIO))
-
 
     val freeListSize = ssParams.numPregs - ssParams.numLregs
 
@@ -71,20 +69,17 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
     // 尾指针：用于回收物理寄存器（写入）
     val tail_ptr = RegInit(FreeListPtr(true.B, 0.U)) // 上一周期的尾指针,要让它比head快一轮,要不然就是空的
 
-    // ========== 快照机制 ==========
+    // 快照机制
     // 分支预测快照：保存 headPtr 和 headPtrOH 的状态
     val snapshot_head_ptr = RegInit(VecInit(Seq.fill(ssParams.renameSnapshotNum)(
       FreeListPtr(false.B, 0.U)
     )))
-
-
 
     val snapshot_rob_ptr = RegInit(VecInit(Seq.fill(ssParams.renameSnapshotNum)(
       0.U.asTypeOf(new RobPtr)
     )))
 
     val enq_ptr,deq_ptr = RegInit(SnapshotPtr(false.B,0.U))
-
 
     // Redirect support
     // redirect_reg 用于延迟一个周期，以便在下一个周期使用恢复的指针
@@ -95,7 +90,6 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
     //
     // 1. 回收已提交指令的旧物理寄存器 (free committed instructions' old_pdest)
     //
-
     // 回收旧的物理寄存器
     // 提交的时候回收
     // val commit_valids = io.commit.map(_.valid)
@@ -120,9 +114,6 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
     // 更新架构头指针
     arch_head_ptr := arch_head_ptr_after_commit
 
-
-
-
     // 没有bypass 的情况，因为在valid的时候就没有考虑commit 新加入的物理寄存器
     //
     // 2. 为rename阶段的指令分配新的物理寄存器
@@ -136,7 +127,6 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
  // 请求物理寄存器
     val phy_reg_candidates = VecInit(head_ptr_oh_vec.map(sel => Mux1H(sel, free_list)))
     val allocate_req = io.req.map(_.valid)
-
 
     val phyRegCandidateIdxWidth = log2Ceil(ssParams.renameWidth + 1)
 
@@ -165,7 +155,6 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
     // val isAllocate = isWalkAlloc || isNormalAlloc
     // val numAllocate = Mux(io.walk, PopCount(io.walkReq), PopCount(io.allocateReq))
 
-
     // TODO: 需不需要来一个大的ready ,现在这样没有办法体现是否是由于空闲寄存器不够导致的
 
     val num_allocate = PopCount(allocate_req) // 这一个cycle 申请的数量
@@ -179,8 +168,6 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
            io.commit(i).valid && io.commit(i).bits.rf_wen && io.commit(i).bits.ldst =/= 0.U,req_fires(i))}
 
     dontTouch(alloc_fires)
-
-
 
     // val headPtrAllocate = Mux(redirect_reg, redirectedHeadPtr, headPtr + PopCount(req_fires))
     // val headPtrOHAllocate = Mux(redirect_reg, redirectedHeadPtrOH, headPtrOHVec(PopCount(req_fires)))
@@ -197,7 +184,7 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
     // io.req.map(_.ready := req_readys(_))
     io.req.zipWithIndex.map{ case(req, index)=> req.ready := req_readys(index)}
 
-    // ========== 快照机制 ==========
+    // 快照机制
     // 当分支指令进入 Rename 时保存快照
 
     val snapshot_fires = io.snapshot_req.map{req => req.fire}
@@ -218,14 +205,12 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
       }
     }
 
-
     enq_ptr := enq_ptr + PopCount(snapshot_fires)
 
     // The ROB owner bit marks only branches that allocated a checkpoint.
     val retired_snapshot_count = PopCount(io.commit.map { req =>
       req.valid && req.bits.has_snapshot && !req.bits.is_walk
     })
-
 
     if (ssParams.enableSnapshot) {
       deq_ptr := deq_ptr + retired_snapshot_count
@@ -293,9 +278,7 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
       "redirect_no_snapshot" -> (io.redirect.valid && !has_snapshot).asUInt
     ))
 
-
     // val headPtrNext = Mux(isAllocate, headPtrAllocate, headPtr)
-
 
     // 计算空闲寄存器数量
     // 回滚的时候，释放rob 那边新分配的物理寄存器
@@ -303,14 +286,9 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
     //               Mux(isNormalAlloc,                     distanceBetween(tailPtr, headPtr) - PopCount(io.allocateReq),
     //                                                      distanceBetween(tailPtr, headPtr)))
 
-
-
-
     // 减去握手的数量
     // freeRegCnt := distanceBetween(tailPtr, headPtr) - PopCount(req_fires)
     free_reg_cnt := distanceBetween(tail_ptr, head_ptr)
-
-
 
     // for(i <- 0 until freeListSize) {
 
@@ -319,14 +297,11 @@ class FreeList(implicit p: Parameters) extends SSModule with HasCircularQueuePtr
     //     freeList(idx.value) === i.U && idx < tailPtr
     //   }
 
-
     //   assert(PopCount(flags) <= 1.U, s"FreeList should have at most one entry for each physical register $i" )
 
     // }
 
     // assert(tailPtr > headPtr, "Tail pointer should be less than head pointer")
-
-
 
     // 优先级: (1) exception and flushPipe; (2) walking; (3) mis-prediction; (4) normal dequeue
     // val realDoAllocate = !io.redirect && isAllocate

@@ -97,12 +97,10 @@ class GShare(implicit p: Parameters) extends SSModule {
   val s1_fire = io.stage_fire(1)
   val s2_fire = io.stage_fire(2)
 
-
   // 索引计算：以取指块为粒度（fetchIdx = PC >> log2Ceil(fetchBytes)）
   // 然后与GHR异或作为PHT索引
   val s0_fetch_idx = s0_pc >> log2Ceil(ssParams.fetchBytes)
   val s0_index = (s0_fetch_idx(indexWidth-1, 0) ^ s0_ghr(indexWidth-1, 0))
-
 
   // Stage 1: 读取PHT（一次读取一个取指块的所有槽位）
   // 按 s0_fire 节拍推进：只有当上一阶段 fire 时，才更新本阶段寄存器
@@ -172,7 +170,6 @@ class GShare(implicit p: Parameters) extends SSModule {
   s2_meta.index := s2_index
   s2_meta.ctrs  := s2_pht_entry
 
-
   when (io.flush || doing_reset) {
     s2_valid := false.B
   }.elsewhen (s1_fire) {
@@ -180,7 +177,6 @@ class GShare(implicit p: Parameters) extends SSModule {
   }.elsewhen (s2_fire) {
     s2_valid := false.B
   }
-
 
   // 为每个槽位生成预测方向：2位饱和计数器的高位决定（>=2表示taken）
   io.resp.preds := VecInit((0 until ssParams.bankWidth).map { i =>

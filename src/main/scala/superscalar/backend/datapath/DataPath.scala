@@ -35,7 +35,6 @@ case class DataPathConfig(
   regFileImpl: String = "reg"    // 寄存器文件实现方式："reg" 或 "sram"
 )
 
-
 /**
  * WriteBack Request
  *
@@ -107,10 +106,10 @@ class ToExeUnitsIO(implicit p: Parameters) extends SSBundle {
  *
  */
 class DataPath(implicit p: Parameters) extends SSModule {
-  // ========== 获取后端配置参数 ==========
+  // 获取后端配置参数
   val backendParams = BackendParams()
 
-  // ========== 配置参数验证 ==========
+  // 配置参数验证
 //   require(backendParams.issueParams.nonEmpty, "Must have at least one issue queue")
   require(backendParams.numExu > 0, "Must have at least one execution unit")
   require(backendParams.numIntPhysRegs > 0, "numPhysRegs must be positive")
@@ -127,7 +126,7 @@ class DataPath(implicit p: Parameters) extends SSModule {
   val numBypassSources = totalWritePorts * 2
 
   val io = IO(new Bundle {
-    // ========== 读取接口（来自所有 Issue Queue）==========
+    // 读取接口（来自所有 Issue Queue）
     // 使用 MixedVec 支持多个发射队列，每个队列有不同的发射宽度
     // 外层 Vec: 每个发射队列（ALU IQ, LSU IQ, BRU IQ）
     // 内层 Vec: 每个队列的发射端口
@@ -139,7 +138,7 @@ class DataPath(implicit p: Parameters) extends SSModule {
       }
     )
 
-    // ========== 输出接口（到执行单元）==========
+    // 输出接口（到执行单元）
     // 包含 MicroOp 和读取到的源操作数数据（rs1_data, rs2_data, rs3_data）
     val to_exe_units = MixedVec(
       ssParams.issueParams.map { iqParam =>
@@ -149,13 +148,13 @@ class DataPath(implicit p: Parameters) extends SSModule {
 
     val redirect = Input(Valid(new RedirectBundle))
 
-    // ========== 写回接口（来自所有执行单元）==========
+    // 写回接口（来自所有执行单元）
     val write_back = Vec(totalWritePorts, Flipped(Valid(new WriteBackReqBundle)))
 
-    // ========== 刷新信号 ==========
+    // 刷新信号
     // val flush = Input(Bool())
 
-    // ========== Architectural Register Read Interface (for Difftest) ==========
+    // Architectural Register Read Interface (for Difftest)
     val arch_reg_read = Vec(32, new Bundle {
       val addr = Input(UInt(log2Ceil(ssParams.numPregs).W))
       val data = Output(UInt(ssParams.xlen.W))
@@ -185,7 +184,7 @@ class DataPath(implicit p: Parameters) extends SSModule {
     rf_write_back2(i).bits := RegEnable(rf_write_back(i).bits, bypass1_accepted)
   }
 
-  // ========== Bypass 网络核心逻辑 ==========
+  // Bypass 网络核心逻辑
 
   /** Return bypass sources eligible for one renamed operand. */
   def getBypassHits(
@@ -255,7 +254,7 @@ class DataPath(implicit p: Parameters) extends SSModule {
     bypass_sources(idx).bits.rob_ptr := wb2.bits.rob_ptr
   }
 
-  // ========== 实例化 RegFile 子模块 ==========
+  // 实例化 RegFile 子模块
 
   // 标准寄存器阵列实现
   // 读端口数 = Σ(每个 IQ 的 issueWidth × 3) + 32 (for architectural register export)
@@ -267,20 +266,20 @@ class DataPath(implicit p: Parameters) extends SSModule {
     numWritePorts = totalWritePorts
   ))
 
-  // ========== 扁平化 MixedVec 接口 ==========
+  // 扁平化 MixedVec 接口
 
-  // ========== 计算每个发射队列在扁平化数组中的起始索引 ==========
+  // 计算每个发射队列在扁平化数组中的起始索引
   // 用于将 MixedVec 映射到一维数组
   val iqPortOffsets = ssParams.issueParams.scanLeft(0)((acc, iq) => acc + iq.issueWidth).dropRight(1)
 
-  // ========== 计算每个发射队列在 RegFile 读端口数组中的起始索引 ==========
+  // 计算每个发射队列在 RegFile 读端口数组中的起始索引
   // 根据每个队列的 totalReadPorts 累加
   val iqRegFilePortOffsets = ssParams.issueParams.scanLeft(0)((acc, iq) => acc + iq.totalReadPorts).dropRight(1)
 
-  // ========== 计算总发射宽度 ==========
+  // 计算总发射宽度
   val totalIssueWidth = ssParams.issueParams.map(_.issueWidth).sum
 
-  // ========== 连接读取路径（Issue Queue → DataPath → RegFile → Bypass → Response） ==========
+  // 连接读取路径（Issue Queue → DataPath → RegFile → Bypass → Response）
 
   // 遍历每个发射队列
   for ((iqParam, iqIdx) <- ssParams.issueParams.zipWithIndex) {
@@ -313,11 +312,10 @@ class DataPath(implicit p: Parameters) extends SSModule {
 
       t1_valid := generatePipeControl(t0_fire,t1_fire,flush1)
 
-
       val flatIdx = flatPortOffset + portIdx
       val baseRegFilePortIdx = regFilePortOffset + portIdx * numReadPorts
 
-      // ========== 生成读地址 ==========
+      // 生成读地址
 
       // 所有执行单元都需要 rs1 和 rs2
       reg_file.io.read_ports(baseRegFilePortIdx + 0).t0_addr := t0_req.bits.prs1
@@ -328,9 +326,7 @@ class DataPath(implicit p: Parameters) extends SSModule {
         reg_file.io.read_ports(baseRegFilePortIdx + 2).t0_addr := t0_req.bits.prs3
       }
 
-
-
-      // ========== 从 RegFile 读取原始数据 ==========
+      // 从 RegFile 读取原始数据
       val t1_rf_rs1_data = DataHoldBypass(reg_file.io.read_ports(baseRegFilePortIdx + 0).t1_data,RegNext(t0_fire))
       val t1_rf_rs2_data = DataHoldBypass(reg_file.io.read_ports(baseRegFilePortIdx + 1).t1_data,RegNext(t0_fire))
       val t1_rf_rs3_data = if (numReadPorts >= 3) {
@@ -342,7 +338,6 @@ class DataPath(implicit p: Parameters) extends SSModule {
       dontTouch(t1_rf_rs1_data)
       dontTouch(t1_rf_rs2_data)
 
-
       val t1_prs1 = RegEnable(t0_req.bits.prs1, t0_fire)
       val t1_prs2 = RegEnable(t0_req.bits.prs2, t0_fire)
       val t1_prs3 = if (numReadPorts >= 3) {
@@ -352,7 +347,7 @@ class DataPath(implicit p: Parameters) extends SSModule {
       }
       val t1_uop = RegEnable(t0_req.bits, t0_fire)
 
-      // ========== 应用 Bypass 网络 ==========
+      // 应用 Bypass 网络
       // A registered WB bypass can expire while this t1 request is blocked.
       // Capture the selected value once it appears so valid/bits stay stable.
       val t1_rs1_hits = getBypassHits(t1_prs1, t1_uop.prs1_bypass_level,
@@ -405,7 +400,7 @@ class DataPath(implicit p: Parameters) extends SSModule {
         0.U  // 不需要 rs3 的执行单元，默认为 0
       }
 
-      // ========== 生成读取响应 ==========
+      // 生成读取响应
       // Requirement 2.3: WHEN 寄存器读取完成 THEN DataPath 模块 SHALL 输出包含 MicroOp 和源操作数数据的响应
       io.to_exe_units(iqIdx)(portIdx).valid := t1_valid
       io.to_exe_units(iqIdx)(portIdx).bits.uop := t1_uop
@@ -413,18 +408,13 @@ class DataPath(implicit p: Parameters) extends SSModule {
       io.to_exe_units(iqIdx)(portIdx).bits.prs2_data := t1_rs2_data
       io.to_exe_units(iqIdx)(portIdx).bits.prs3_data := t1_rs3_data
 
-
-      // ========== 握手信号逻辑 ==========
+      // 握手信号逻辑
       io.from_issue_queues(iqIdx)(portIdx).ready := t0_ready
-
 
     }
   }
 
   dontTouch(io.to_exe_units)
-
-
-
 
   for (i <- 0 until totalWritePorts) {
     reg_file.io.write_ports(i).valid := rf_write_back(i).valid
@@ -432,12 +422,7 @@ class DataPath(implicit p: Parameters) extends SSModule {
     reg_file.io.write_ports(i).data := rf_write_back(i).bits.data
   }
 
-
-
-
-
-
-  // ========== 配置一致性检查 ==========
+  // 配置一致性检查
 
   // 验证读端口数量配置一致性
   assert(reg_file.io.read_ports.length == totalReadPorts + numArchRegPorts + numCommitRegPorts,
@@ -455,7 +440,7 @@ class DataPath(implicit p: Parameters) extends SSModule {
   assert(io.from_issue_queues.length == ssParams.issueParams.length,
     s"Number of issue queues (${io.from_issue_queues.length}) must match config (${ssParams.issueParams.length})")
 
-  // ========== Architectural Register State Export (for Difftest) ==========
+  // Architectural Register State Export (for Difftest)
 
   for (i <- 0 until 32) {
     val portIdx = totalReadPorts + i  // Use ports after the issue queue ports
@@ -478,8 +463,5 @@ class DataPath(implicit p: Parameters) extends SSModule {
       ports(i).data := port.t1_data
     }
   }
-
-
-
 
 }

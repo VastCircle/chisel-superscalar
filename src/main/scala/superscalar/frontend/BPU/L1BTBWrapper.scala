@@ -32,7 +32,7 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
 
   io.doing_reset := l1btb.io.doing_reset
 
-  // ===== 请求适配 =====
+  // 请求适配
   //
   // L1BTB 内部只看 s0_valid/s0_vpc，由外层决定何时接收新请求。
   // 这里简单使用 req.valid 作为 s0_valid，BPU 已保证 req.valid 只在 s0_fire 时拉高。
@@ -41,7 +41,7 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
 
   // The shared flush also cancels any locally held SRAM response.
 
-  // ===== 响应缓存 & 对外节拍 =====
+  // 响应缓存 & 对外节拍
   //
   // 设计与 uBTBWrapper 类似：
   // - 当 L1BTB 有任意槽位 valid 时，认为本次预测“命中”，捕获一次完整响应到本地缓存
@@ -54,8 +54,6 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
   l1btb.io.stage_fire(1) := io.stage_fire(1)  // S1 ->
   l1btb.io.stage_fire(2) := io.stage_fire(2)          // S2 -> 输出
   l1btb.io.flush := io.flush
-
-
 
   val s2_resp = WireInit(0.U.asTypeOf(new PredictorResponse))
 
@@ -96,7 +94,6 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
   io.resp := s2_resp
   io.meta := l1btb.io.meta
 
-
   // 对 BPU 的 ready 回报：
   // - Stage2：当本地有缓存响应时认为 ready（允许 BPU 在本拍消费）
   // - 其他 stage 对 L1BTB 无意义，恒为 true
@@ -105,7 +102,7 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
   io.stage_ready(1) := true.B
   io.stage_ready(2) := true.B
 
-  // ===== 更新适配 =====
+  // 更新适配
   //
   // 复用 BranchPredictionUpdate，与 uBTB 保持一致
   val update_bits = Wire(new BranchPredictionUpdate)

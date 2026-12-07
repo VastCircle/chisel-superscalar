@@ -25,7 +25,6 @@ import difftest.common.DifftestMem
 
 import superscalar.common._
 
-
 class AXI4RAM[T <: AXI4Lite](_type: T = new AXI4, memByte: Long,
   useBlackBox: Boolean = false) extends AXI4SlaveModule(_type) with HasSuperScalarCoreParameter {
 

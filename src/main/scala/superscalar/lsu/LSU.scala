@@ -11,8 +11,6 @@ import superscalar._
 import freechips.rocketchip.regmapper.RRTest0Map.re
 import superscalar.lsu.dcache.NonBlockingDCacheParams
 
-
-
 class LSU(implicit p: Parameters) extends SSModule {
   private val backendParams = BackendParams()
   private val dcacheParams = NonBlockingDCacheParams(nLoadPipes = backendParams.numLoadPipe)
@@ -47,7 +45,6 @@ class LSU(implicit p: Parameters) extends SSModule {
 
   // TODO : 先不管这个
   load_units.foreach(_.io.lq <> DontCare)
-
 
   // StoreUnit
   val store_units = Seq.fill(backendParams.numStorePipe)(Module(new StoreUnit))
@@ -155,7 +152,6 @@ class LSU(implicit p: Parameters) extends SSModule {
     stq.bits := dis.bits
   }
 
-
   io.todispatch.ldq_num := load_queue.io.allocate_resp.ldq_num
   io.todispatch.stq_num := store_queue.io.allocate_resp.stq_num
 
@@ -163,8 +159,7 @@ class LSU(implicit p: Parameters) extends SSModule {
   io.todispatch.stq_ptr := store_queue.io.allocate_resp.stq_ptr
   io.store_drain_empty := store_queue.io.empty && sbuffer.io.empty && !uncache.io.store_busy
 
-
-  // ========== LoadQueue 连接 ==========
+  // LoadQueue 连接
 
   // LoadQueue更新接口（来自LoadUnit）
   for (i <- 0 until backendParams.numLsuExu) {
@@ -196,7 +191,7 @@ class LSU(implicit p: Parameters) extends SSModule {
   load_queue.io.tlb_wakeup := io.tlb_wakeup
   load_queue.io.rob_head := io.rob_head
 
-  // ========== StoreQueue 连接 ==========
+  // StoreQueue 连接
 
   // StoreQueue地址更新接口（来自StoreUnit）
   for (i <- 0 until backendParams.numLsuExu) {
@@ -216,9 +211,7 @@ class LSU(implicit p: Parameters) extends SSModule {
   store_queue.io.redirect := io.redirect
   load_queue.io.redirect := io.redirect
 
-
-
-  // ========== SBuffer 连接 ==========
+  // SBuffer 连接
 
   // SBuffer到DCache的连接
   dcache.io.store <> sbuffer.io.dcache
@@ -229,10 +222,9 @@ class LSU(implicit p: Parameters) extends SSModule {
   sbuffer.io.flush := io.flush_sb || atomics_unit.io.flush_sb_req
   io.sb_empty := sbuffer.io.empty
 
-  // ========== LoadUnit 连接 ==========
+  // LoadUnit 连接
 
   store_queue.io.to_load_queue <> load_queue.io.from_store_queue
-
 
   for (i <- 0 until backendParams.numLsuExu) {
     val load_unit = load_units(i)
@@ -294,7 +286,6 @@ class LSU(implicit p: Parameters) extends SSModule {
     val merged_mask = sq_mask | sb_mask
     val merged_data_ready = sq_data_ready
 
-
     // 合并数据：优先 StoreQueue（更年轻），如果 StoreQueue 的 mask 为 0，则用 SBuffer 的数据
     // 注意：由于 mask 已经限制了范围，合并时只会在 load size 范围内有数据
     val merged_data = VecInit(Seq.fill(8)(0.U(8.W)))
@@ -338,7 +329,7 @@ class LSU(implicit p: Parameters) extends SSModule {
   dontTouch(dcache.io.mem)
   dontTouch(io.dmem)
 
-  // ========== StoreUnit 连接 ==========
+  // StoreUnit 连接
 
   // 聚合所有StoreUnit的重定向请求
   val redirect_reqs = Wire(Vec(backendParams.numLsuExu, Valid(new RedirectBundle)))
@@ -358,12 +349,11 @@ class LSU(implicit p: Parameters) extends SSModule {
 
   io.tlb(backendParams.numLsuExu * 2) <> atomics_unit.io.tlb
 
-  // ========== 重定向信号仲裁 ==========
+  // 重定向信号仲裁
 
   io.lsu_redirect <> redirect_reqs
 
-
-  // ========== 调试输出 ==========
+  // 调试输出
   val any_commit = io.commit.map(_.valid).reduce(_ || _)
   val has_pending_lsu = !io.store_drain_empty || io.sb_empty === false.B || io.from_miss_queue.refill_valid ||
     load_queue.io.replay.valid || store_queue.io.replay.valid
@@ -414,7 +404,7 @@ class LSU(implicit p: Parameters) extends SSModule {
     // printf(p"[LSURefactored] Allocated ${numStqAlloc} STQ entries\n")
   }
 
-  // ========== 性能计数器 ==========
+  // 性能计数器
 
   val perf_load_count = RegInit(0.U(32.W))
   val perf_store_count = RegInit(0.U(32.W))

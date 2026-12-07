@@ -10,7 +10,6 @@ import freechips.rocketchip.util.SeqToAugmentedSeq
 import os.read
 import freechips.rocketchip.tilelink.TLFIFOFixer.all
 
-
 class ReadyResp extends Bundle
 {
   val prs1_ready = Bool()
@@ -34,8 +33,6 @@ class BusyTableWbReq (implicit p:Parameters) extends SSBundle {
     val pdest = UInt(log2Ceil(ssParams.numPregs).W)
 }
 
-
-
 // BusyTable模块
 // 功能：跟踪物理寄存器的busy/ready状态
 // - allocPregs: rename阶段分配新寄存器时设置为busy
@@ -52,7 +49,6 @@ class BusyTable()(implicit p: Parameters) extends SSModule {
 
     // 返回寄存器的状态
     val ready_resps = Vec(ssParams.renameWidth, new ReadyResp())
-
 
   })
 
@@ -100,6 +96,5 @@ class BusyTable()(implicit p: Parameters) extends SSModule {
     res.prs3_ready := !(table(req.bits.prs3) || alloc_bypass3.asUInt.orR) || read_bypass3.asUInt.orR
 
   }
-
 
 }

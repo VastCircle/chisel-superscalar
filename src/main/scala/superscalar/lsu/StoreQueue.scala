@@ -9,7 +9,6 @@ import superscalar.backend.exu.MemoryRequest
 import utility._
 import freechips.rocketchip.rocket.M_XWR
 
-
 class StqPtr(entries: Int) extends CircularQueuePtr[StqPtr](
       entries
     ) {
@@ -26,9 +25,6 @@ object StqPtr {
   def inverse(ptr: StqPtr)(implicit p: Parameters): StqPtr =
     apply(!ptr.flag, ptr.value)
 }
-
-
-
 
 /**
  * StoreQueueRefactored - Store 队列（重构版，支持多表项分配）
@@ -69,14 +65,13 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
   io.to_load_queue.data_ready := entries.map(_.data.valid)
   io.to_load_queue.drain_ptr := commit_ptr
 
-  // ========== 多表项分配逻辑 ==========
+  // 多表项分配逻辑
 
   // 计算可用空间
   val num_free = (size.U -  distanceBetween(alloc_ptr,commit_ptr)).asTypeOf(UInt((log2Ceil(size) + 1).W))
   // 统计有效的分配请求数量
   val alloc_reqs = io.allocate.map(_.valid)
   val num_requested = PopCount(alloc_reqs)
-
 
   // 输出分配响应
   io.allocate_resp.stq_num := num_free
@@ -105,7 +100,7 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
   // 更新分配指针
   alloc_ptr := (alloc_ptr + num_requested)
 
-  // ========== 地址更新逻辑 ==========
+  // 地址更新逻辑
   for (i <- 0 until backendParams.numLsuExu) {
 
     io.update_addr(i).ready := true.B
@@ -123,7 +118,6 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
       }
     }
   }
-
 
   entries.zipWithIndex.foreach { case (entry, idx) =>
     when (io.tlb_wakeup.valid && entry.valid && !entry.paddr.valid && entry.vaddr.valid &&
@@ -146,12 +140,7 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
   io.replay.bits.data := replay_entry.data.bits
   io.replay.bits.paddr_valid := replay_entry.paddr.valid
 
-
-
-
-
-
-  // ========== 数据更新逻辑 ==========
+  // 数据更新逻辑
   // 使用握手信号：StoreQueue 总是准备好接收数据更新（无背压）
   for (i <- 0 until backendParams.numLsuExu) {
     // StoreQueue 总是准备好接收数据更新
@@ -169,7 +158,7 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
     }
   }
 
-  // ========== Store-to-Load 前递逻辑 ==========
+  // Store-to-Load 前递逻辑
 
   // 字节级地址重叠检查函数
   def byteOverlap(store_paddr: UInt, store_mask: UInt,
@@ -203,8 +192,6 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
     addr_match && byte_overlap
   }
 
-
-
   for (i <- 0 until backendParams.numLsuExu) {
     // 默认 ready：不背压
     io.forward(i).req.ready := true.B
@@ -221,7 +208,7 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
     val forward_size  = f0_size
     val forward_stq_ptr = f0_stq_ptr
 
-    // ========== 1) 找出所有“地址重叠且比该 Load 老”的 Store ==========
+    // 1) 找出所有“地址重叠且比该 Load 老”的 Store
     val older_vec = VecInit(entries.map(_.uop.stq_ptr < forward_stq_ptr))
     val match_vec = Wire(Vec(8, Vec(size, Bool())))
 
@@ -354,7 +341,6 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
     // Carry the physical entry's one-hot selection instead of re-reading entries.
     ready_mask := ParallelOR(waiting_stores.toSeq).asTypeOf(ready_mask)
 
-
     // 组合 64bit 数据和 8bit 掩码（按 Load 的 8B 窗口）
     val forward_data = Cat((7 to 0 by -1).map(i => forward_data_bytes(i)))
     val forward_mask = forward_mask_bytes.asUInt
@@ -368,10 +354,9 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
     io.forward(i).resp.bits.mask := Mux(f1_valid, forward_mask, 0.U)
     io.forward(i).resp.bits.stq_idx := Mux(f1_valid, PriorityEncoder(ready_mask), 0.U)
 
-
   }
 
-  // ========== 提交解耦：ROB 标记 committed，SQ 按序 drain 到 SBuffer ==========
+  // 提交解耦：ROB 标记 committed，SQ 按序 drain 到 SBuffer
 
   // Step A: ROB commit 仅负责置位 entry.committed（不直接推动 commitPtr）
   for (i <- 0 until ssParams.commitWidth) {
@@ -450,7 +435,6 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
   io.uncache.bits.data := head_entry.data.bits
   io.uncache.bits.mask := head_entry.mask
 
-
   when (io.sbuffer.fire || io.uncache.fire) {
     // 释放队头 entry
     head_entry.valid := false.B
@@ -463,8 +447,7 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
     commit_ptr := commit_ptr + 1.U
   }
 
-
-  // ========== Flush 逻辑 ==========
+  // Flush 逻辑
   // Only speculative stores still have a live ROB age. Committed stores may
   // remain here after their ROB slot has been reused, so preserve them.
   when (io.redirect.valid) {
@@ -500,7 +483,7 @@ class StoreQueue(size: Int)(implicit p: Parameters) extends SSModule with HasCir
     }
   }
 
-  // ========== 性能计数器 ==========
+  // 性能计数器
   val perf_alloc_count = RegInit(0.U(32.W))
   val perf_commit_count = RegInit(0.U(32.W))
 

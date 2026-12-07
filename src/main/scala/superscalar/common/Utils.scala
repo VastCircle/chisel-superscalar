@@ -3,8 +3,6 @@ package superscalar.common
 import chisel3._
 import chisel3.util._
 
-
-
 // object PipelineUtils {
 //   // 工具函数
 //   def generatePipeControl(lastFire: Bool, thisFire: Bool, thisFlush: Bool, lastFlush: Bool): Bool = {

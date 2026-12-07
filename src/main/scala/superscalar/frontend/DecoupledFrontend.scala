@@ -13,8 +13,6 @@ import superscalar.mmu._
 
 import superscalar.BackendToFrontendIO
 
-
-
 /**
  * 解耦式前端
  *
@@ -38,7 +36,6 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
     val imem = new TLBundle(SSTileLink.imemBundleParams(icacheConfig.sourceBits))
     val itlb = new ITLBReq
 
-
     // 初始化接口
     val init_pc = Input(UInt(ssParams.vaddrBitsExtended.W))
     val start = Input(Bool())
@@ -46,7 +43,7 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
 
   })
 
-  // ========== 实例化模块 ==========
+  // 实例化模块
 
   val icache = Module(new ICache(icacheConfig))
   val bpu = Module(new BPU)
@@ -54,7 +51,7 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
   val ifu = Module(new IFU)
   val ifu_buffer = Module(new IBuffer)
 
-  // ========== 连接 BPU ==========
+  // 连接 BPU
 
   bpu.io.init_pc := io.init_pc
   bpu.io.start := io.start
@@ -63,21 +60,18 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
 
   // 目前就先直接传输了
 
-  // ========== 连接 FTQ ==========
+  // 连接 FTQ
 
   ftq.io.from_bpu <> bpu.io.to_ftq
   ftq.io.to_ifu <> ifu.io.from_ftq
   ftq.io.from_ifu <> ifu.io.ftq_resp
   ftq.io.to_icache.req.ready := true.B
 
-
   ftq.io.from_backend <> io.from_backend
 
-
-  // ========== 连接 IFU ==========
+  // 连接 IFU
   // IFU 到 ICache
   // icache.io <> DontCare
-
 
   io.imem <> icache.io.mem
   io.itlb <> icache.io.tlb
@@ -96,7 +90,7 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
   // IFU 到 IFU Buffer
   ifu.io.to_i_buffer <> ifu_buffer.io.in
 
-  // ========== 连接 IFU Buffer ==========
+  // 连接 IFU Buffer
   io.to_backend.ibuf <> ifu_buffer.io.out.ibuf
 
   // BPU corrections must be resolved at IFU F0, before instructions can
@@ -109,8 +103,6 @@ class DecoupledFrontend(implicit p: Parameters) extends SSModule {
     }
   }
 
-  // ========== 调试输出 ==========
-
-
+  // 调试输出
 
 }

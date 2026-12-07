@@ -34,13 +34,13 @@ class Core(implicit p: Parameters) extends SSModule {
   private val icacheConfig = ICacheConfig.fromCore(ssParams)
 
   val io = IO(new Bundle {
-    // ========== 内存接口 ==========
+    // 内存接口
     val imem = new TLBundle(SSTileLink.imemBundleParams(icacheConfig.sourceBits))  // 指令内存接口（TileLink-UL）
     val dmem = new TLBundle(SSTileLink.dmemBundleParams(ssParams.idBits))  // 数据内存接口（TileLink）
     val uncache_mem = new TLBundle(SSTileLink.uncacheBundleParams(1))
     val ptw_mem = new TLBundle(SSTileLink.ptwBundleParams(1))
 
-    // ========== 初始化接口 ==========
+    // 初始化接口
     val hart_id = Input(UInt(ssParams.xlen.W))
     val init_pc = Input(UInt(ssParams.vaddrBitsExtended.W))
     val start = Input(Bool())
@@ -59,7 +59,7 @@ class Core(implicit p: Parameters) extends SSModule {
   // 连接前端内存接口
   frontend.io.imem <> io.imem
 
-  // ========== 实例化后端模块 ==========
+  // 实例化后端模块
   val backend = Module(new Backend)
   val mmu = MMU(BackendParams().numLsuExu * 2 + 1)
 
@@ -73,11 +73,11 @@ class Core(implicit p: Parameters) extends SSModule {
   dontTouch(io.dmem)
   dontTouch(backend.io.dmem)
 
-  // ========== 连接前端到后端 ==========
+  // 连接前端到后端
   // Frontend 将取到的指令发送给 Backend
   backend.io.from_frontend <> frontend.io.to_backend
 
-  // ========== 连接后端到前端 ==========
+  // 连接后端到前端
   // Backend 将重定向信号和提交信号发送给 Frontend
   frontend.io.from_backend <> backend.io.to_frontend
   frontend.io.itlb <> mmu.io.itlb

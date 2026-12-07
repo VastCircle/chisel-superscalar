@@ -1,6 +1,5 @@
 package superscalar.backend.rename
 
-
 import chisel3._
 import superscalar.common.SSBundle
 import superscalar.common._
@@ -51,7 +50,6 @@ class CommitReq()(implicit p:Parameters) extends SSBundle
 
 }
 
-
 class SnapshotReq()(implicit p:Parameters) extends SSBundle
 {
   val rob_ptr = new RobPtr
@@ -64,9 +62,6 @@ class SnapshotResp()(implicit p:Parameters) extends SSBundle
   val checkpoint_ptr = new RobPtr
   val exact_match = Bool()
 }
-
-
-
 
 // 重命名表
 class RenameMapTable(implicit p:Parameters) extends SSModule {
@@ -92,7 +87,6 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
 
     // 在提交时会更新这张表
     val arch_table = RegInit(VecInit.tabulate(ssParams.numLregs)(_.U(log2Ceil(ssParams.numPregs).W)))
-
 
     // 分支预测快照：保存整个映射表的状态
     val snapshot = RegInit(VecInit(Seq.fill(ssParams.renameSnapshotNum)(
@@ -125,7 +119,6 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
     val t1_wreq_pdsts = t1_wreqs.map{req => req.bits.pdst}
     val t1_wreq_valids = t1_wreqs.map{req => req.valid}
 
-
     // 第二个cycle的旁路，对于t0阶段的指令，如果发现t1阶段有修改了rename_table , 有效源寄存器的重命名需要修改
     // 其实就是要取到最后的那一个和源寄存器相同的目的架构寄存器的物理寄存器
     // 写入的bypass
@@ -134,8 +127,6 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
             (acc, j) => Mux(t1_wreq_valids(j) && t1_wreq_ldsts(j) === t0_rename_req_lrs1s(i), t1_wreq_pdsts(j), acc)
         }
     }
-
-
 
     val t0_resp_prs2s = (0 until ssParams.renameWidth).map {
         i => (0 until ssParams.renameWidth).foldLeft(t0_rename_resp_prs2s(i)) {
@@ -157,7 +148,6 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
 
     dontTouch(VecInit(t0_resp_prs1s))
     dontTouch(VecInit(t0_resp_prs2s))
-
 
     // 返回结果
     io.read_resp.zipWithIndex.foreach{ case (resp,i) =>
@@ -191,7 +181,6 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
       }
     }
 
-
     // maptable_nexts(i) 代表写入前i条指令后的表项的变化 (包含指令i)
     // boom 是去遍历maptable 的每一个表项, 然后依次得到对于表项i , 在写入前j条指令后会变成什么样
     // 循环的优先级不太一样，效果应该是一致的
@@ -200,7 +189,6 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
         Mux(t1_wreq_valids(i) && t1_wreq_ldsts(i) === index.U, t1_wreq_pdsts(i), entry)
       })
     }.tail
-
 
     val arch_table_after_commit = WireDefault(arch_table)
 
@@ -211,7 +199,7 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
       }
     }
 
-    // ========== 快照机制 ==========
+    // 快照机制
     // 当分支指令进入 Rename 时保存快照
     val snapshot_fires = io.snapshot_req.map{req => req.fire}
 
@@ -242,7 +230,6 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
     if (ssParams.enableSnapshot) {
       deq_ptr := deq_ptr + retired_snapshot_count
     }
-
 
     val redirect_rob_ptr = io.redirect.bits.rob_ptr
     val snapshot_match = VecInit((0 until ssParams.renameSnapshotNum).map { i =>
@@ -293,15 +280,12 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
     ))
 
     // 这里也会有bypass，这一个cycle 如果目的寄存器都相同，就写入最后的目的寄存器
-    // ========== Export Architectural Register Mappings ==========
+    // Export Architectural Register Mappings
     // Export the architectural register map for Difftest
     // This provides the mapping from logical registers to physical registers
     io.arch_reg_map := arch_table
 
     val same = map_table.tail.zipWithIndex.map {case (entry, index) => map_table.take(index+1).map{entry2 => entry === entry2}.reduce(_ || _)}.reduce(_ || _)
     assert(!same, "maptable has same entry")
-
-
-
 
 }

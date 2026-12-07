@@ -11,18 +11,10 @@ import freechips.rocketchip.regmapper.RegField.w
 import superscalar.frontend.BPU.{GHRUpdate, PredictorResponse, PredictorRequest, SelectedBranchPrediction}
 import superscalar.RedirectBundle.selectOldestRedirect
 
-
-
-
-
-
 //  ftq 的子队列
 //  1. pc
 //  2. predi  bpu预测的数据
 //  3. wb  ifu 写回的数据
-
-
-
 
 /**
  * FTQ Entry - 存储 BPU 预测结果和取指信息
@@ -43,6 +35,7 @@ class FtqPcEntry(implicit p: Parameters) extends SSBundle {
     )
     val fetch_mask = (((1 << ssParams.fetchWidth) - 1).U << idx)(ssParams.fetchWidth - 1, 0)
     val bank_aligned = ~(~start_pc | (ssParams.fetchBytes - 1).U)
+
     ifu_bundle.start_pc := this.start_pc
     ifu_bundle.fall_through_pc := bank_aligned + ssParams.fetchBytes.U
     ifu_bundle.fetch_mask := fetch_mask
@@ -59,8 +52,6 @@ class FtqPcEntry(implicit p: Parameters) extends SSBundle {
 
 }
 
-
-
 /**
  * FTQ 预测信息 Entry - 存储各 stage 的预测结果
  */
@@ -72,7 +63,6 @@ class FtqPredEntry(implicit p: Parameters) extends SSBundle {
   val winner_stage = UInt(2.W)  // 当前 winner 是哪个 stage（1/2/3）
 }
 
-
 class FTQWbEntry(implicit p: Parameters) extends SSBundle {
   val pcs = Vec(ssParams.fetchWidth, UInt(ssParams.vaddrBitsExtended.W))
   val br_mask = Vec(ssParams.fetchWidth, Bool())  // 分支指令掩码
@@ -83,6 +73,7 @@ class FTQWbEntry(implicit p: Parameters) extends SSBundle {
 
   val cfi_idx = Valid(UInt(log2Ceil(ssParams.fetchWidth).W))  // 控制流指令位置
   val inst_mask = UInt(ssParams.fetchWidth.W)  // 有效指令掩码
+
   // Per-parcel instruction-length information produced by IFU predecode.
   // rvcKnownMask distinguishes an absent parcel from a known RVI parcel.
   val rvc_mask = UInt(ssParams.fetchWidth.W)
@@ -102,6 +93,7 @@ class FTQWbEntry(implicit p: Parameters) extends SSBundle {
     val owned_slot = VecInit((0 until ssParams.fetchWidth).map(i =>
       ifu_resp.inst_mask(i) && ifu_resp.ftq_ptr(i) === owner
     ))
+
     val owned_offset = VecInit((0 until ssParams.fetchWidth).map { offset =>
       VecInit((0 until ssParams.fetchWidth).map(i =>
         owned_slot(i) && ifu_resp.ftq_offset(i) === offset.U
@@ -173,7 +165,6 @@ class FTQWbEntry(implicit p: Parameters) extends SSBundle {
   }
 }
 
-
 class FtqPtr(entries: Int) extends CircularQueuePtr[FtqPtr](
       entries
     ) {
@@ -183,10 +174,12 @@ class FtqPtr(entries: Int) extends CircularQueuePtr[FtqPtr](
 object FtqPtr {
   def apply(f: Bool, v: UInt)(implicit p: Parameters): FtqPtr = {
     val ptr = Wire(new FtqPtr)
+
     ptr.flag  := f
     ptr.value := v
     ptr
   }
+
   def inverse(ptr: FtqPtr)(implicit p: Parameters): FtqPtr =
     apply(!ptr.flag, ptr.value)
 }
@@ -201,7 +194,6 @@ class FtqBpuFlushInfo(implicit p: Parameters) extends SSBundle with HasCircularQ
   def shouldFlushByStage2(idx: FtqPtr): Bool = shouldFlushBy(s2, idx)
   def shouldFlushByStage3(idx: FtqPtr): Bool = shouldFlushBy(s3, idx)
 }
-
 
 /**
 //  * FTQ 分配结果
@@ -221,7 +213,6 @@ class FtqToIfuIO(implicit p: Parameters) extends SSBundle {
 
 }
 
-
 class FtqToIcacheIO(implicit p: Parameters) extends SSBundle {
 
   val req = Decoupled(new IcacheRequestBundle)
@@ -231,6 +222,7 @@ class FtqToIcacheIO(implicit p: Parameters) extends SSBundle {
 
 class UpdateBpuBundle(implicit p: Parameters) extends SSBundle {
   val ftq_ptr = new FtqPtr
+
   // False BTB hits are repaired from the prediction snapshot owned by this
   // FTQ generation. Each table has a separate invalidation bit because the
   // stage-2 BTB needs its saved way metadata while the uBTB is tag searched.
@@ -252,6 +244,7 @@ class UpdateBpuBundle(implicit p: Parameters) extends SSBundle {
   val br_mask = UInt(ssParams.bankWidth.W)  // 分支指令掩码
   val cfi_taken = Bool()  // 控制流指令是否跳转
   val pc = UInt(ssParams.vaddrBitsExtended.W)  // PC值
+
   // 来自 BPU 预测阶段的 meta 快照（各子预测器 FooMeta 串接而成）
   val meta = UInt(ssParams.bpuMaxMetaLength.W)
   val stage1_meta = UInt(ssParams.bpuMaxMetaLength.W)
@@ -267,7 +260,6 @@ class FtqToBpuIO(implicit p: Parameters) extends SSBundle {
   val redirect_history = Valid(UInt(ssParams.bpuGHRWidth.W))
 }
 
-
 class FtqDebugBundle(implicit p: Parameters) extends SSBundle {
   val bpu_ptr = new FtqPtr
   val ifu_ptr = new FtqPtr
@@ -275,7 +267,6 @@ class FtqDebugBundle(implicit p: Parameters) extends SSBundle {
   val num_valid = UInt(log2Ceil(ssParams.ftqSize + 1).W)
   val num_fetched = UInt(log2Ceil(ssParams.ftqSize + 1).W)
 }
-
 
 class IFURequestBundle(implicit p: Parameters) extends SSBundle {
 
@@ -289,8 +280,6 @@ class IFURequestBundle(implicit p: Parameters) extends SSBundle {
 
 }
 
-
-
 class IcacheRequestBundle(implicit p: Parameters) extends SSBundle {
 
   val start_pc       = UInt(ssParams.vaddrBitsExtended.W)  // 取指块起始PC
@@ -301,7 +290,6 @@ class IcacheRequestBundle(implicit p: Parameters) extends SSBundle {
 
 }
 
-
 class BpuToFtqBundle(implicit p: Parameters) extends SSBundle {
 
   // val startPC       = UInt(ssParams.vaddrBitsExtended.W)  // 取指块起始PC
@@ -309,7 +297,6 @@ class BpuToFtqBundle(implicit p: Parameters) extends SSBundle {
   // val fetchMask     = UInt(ssParams.fetchWidth.W)         // 有效指令槽掩码
 
   // val cfi_idx   = Valid(UInt(log2Ceil(ssParams.fetchWidth).W)) //
-
   // // 多级预测器支持：GHR副本（用于重定向时恢复）
   // val ghr = UInt(ssParams.bpuGHRWidth.W)  // 预测时使用的GHR值
 
@@ -317,7 +304,6 @@ class BpuToFtqBundle(implicit p: Parameters) extends SSBundle {
   val meta = UInt(ssParams.bpuMaxMetaLength.W)
   val stage1_meta = UInt(ssParams.bpuMaxMetaLength.W)
   val stage2_meta = UInt(ssParams.bpuMaxMetaLength.W)
-
 
   // 各 stage 的预测结果（每个 stage 独立，只包含被选中的槽位信息）
   val stage1_pred = Valid(new SelectedBranchPrediction)  // S1 预测结果
@@ -337,7 +323,6 @@ class BpuToFtqBundle(implicit p: Parameters) extends SSBundle {
   def selected_stage  = PriorityMux(Seq((stage2_pred.valid && stage2_pred.bits.redirect) -> 2.U,
                                   stage1_pred.valid -> 1.U))
 
-
 }
 
 /**
@@ -352,9 +337,6 @@ class BpuToFtqIO(implicit p: Parameters) extends SSBundle {
   val s1 = Decoupled(new BpuToFtqBundle)
   val s2 = Decoupled(new BpuToFtqBundle)
 }
-
-
-
 
 /**
  * FTQ - Fetch Target Queue
@@ -372,7 +354,6 @@ class BpuToFtqIO(implicit p: Parameters) extends SSBundle {
 class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtrHelper {
   val io = IO(new Bundle {
 
-
     val from_bpu = Flipped(new BpuToFtqIO)
 
     val to_bpu = new FtqToBpuIO
@@ -381,7 +362,8 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
     val to_icache = new FtqToIcacheIO
 
     val from_ifu = Flipped(Decoupled(new FtqRespBundle))
-    // ========== 后端接口 ==========
+
+    // 后端接口
     // 后端提交接口
     val from_backend = Flipped(new BackendToFrontendIO)
 
@@ -400,7 +382,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   dontTouch(ifu_ptr)
 
   // ftq 和 bpu 的交互
-  // ========== BPU 分配 ==========
+  // BPU 分配
   // TODO:还有一个条件是有条目可以提交，释放空间后也是有有效空间的
   val can_alloc = valid_entries < ssParams.ftqSize.U
 
@@ -460,12 +442,14 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   ))
 
   val commit_tracker = Module(new FtqCommitTracker)
+
   commit_tracker.io.head := commit_ptr
   val commitqueue = commit_tracker.io.done
   dontTouch(commitqueue)
   for (i <- 0 until ssParams.commitWidth) {
     val c = io.from_backend.commit(i)
     val event = commit_tracker.io.commits(i)
+
     event.valid := c.valid
     event.bits.ftq_ptr := c.ftq_ptr
     event.bits.pc := c.pc
@@ -496,9 +480,9 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   // val committed = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(false.B)))
   // TODO: 由于sram 内层做了bypass , 所以同一个cycle 的读写能够在下一个cycle 读出有效数据
 
-  // ========== 覆盖预测比较逻辑 ==========
+  // 覆盖预测比较逻辑
 
-  // ========== BPU 预测结果处理 ==========
+  // BPU 预测结果处理
   val bpu_s1_bundle = io.from_bpu.s1.bits
   val bpu_s2_bundle = io.from_bpu.s2.bits
 
@@ -509,17 +493,17 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   // )
 
   val stage1_entry = WireInit(0.U.asTypeOf(new FtqPredEntry))
+
   stage1_entry.owner := bpu_s1_bundle.stage1_pred.bits.ftq_ptr
   stage1_entry.stage1_pred := bpu_s1_bundle.stage1_pred
   stage1_entry.winner_stage := 1.U
 
   val stage2_entry = WireInit(0.U.asTypeOf(new FtqPredEntry))
+
   stage2_entry.owner := bpu_s2_bundle.stage2_pred.bits.ftq_ptr
   stage2_entry.stage1_pred := bpu_s2_bundle.stage2_stage1_pred
   stage2_entry.stage2_pred := bpu_s2_bundle.stage2_pred
   stage2_entry.winner_stage := Mux(bpu_s2_bundle.stage2_pred.bits.redirect, 2.U, 1.U)
-
-
 
   // 检查是否需要 redirect（如果 winnerStage 变化，或者预测结果与之前不同）
   // val needRedirect = (winnerStage =/= entryPreds.winnerStage) && finalPred.valid
@@ -551,6 +535,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   val bpu_stage2_update = io.from_bpu.s2.fire && bpu_s2_bundle.stage2_pred.valid
   val bpu_stage2_override = bpu_stage2_update &&
     bpu_s2_bundle.stage2_pred.bits.redirect
+
   // S2 is the authoritative result for this cycle. Do not allocate the
   // younger S1 result alongside it: it belongs to the path being overridden.
   val bpu_stage1_alloc = io.from_bpu.s1.fire && bpu_s1_bundle.stage1_pred.valid &&
@@ -566,11 +551,13 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
 
   // Keep stage-specific metadata so commit can train every predictor.
   val stage1_meta_entry = WireInit(0.U.asTypeOf(new FtqMetaEntry))
+
   stage1_meta_entry.owner := bpu_s1_bundle.stage1_pred.bits.ftq_ptr
   stage1_meta_entry.meta := bpu_s1_bundle.stage1_meta
   stage1_meta_entry.stage1_meta := bpu_s1_bundle.stage1_meta
   stage1_meta_entry.stage2_meta := 0.U
   val stage2_meta_entry = WireInit(0.U.asTypeOf(new FtqMetaEntry))
+
   stage2_meta_entry.owner := bpu_s2_bundle.stage2_pred.bits.ftq_ptr
   stage2_meta_entry.stage1_meta := bpu_s2_bundle.stage2_stage1_meta
   stage2_meta_entry.stage2_meta := bpu_s2_bundle.stage2_meta
@@ -588,9 +575,10 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   val update_queue = Module(new Queue(new UpdateBpuBundle, 4, pipe = true))
   val update_read_pending = Wire(Bool())
   val update_read_ready = update_queue.io.count +& update_read_pending.asUInt < 4.U
+
   io.from_ifu.ready := update_read_ready
 
-  // ========== 统一处理 redirect ==========
+  // 统一处理 redirect
   val backend_redirect = io.from_backend.redirect
   val s0_backend_redirect = backend_redirect.valid
   val ifu_correction = io.from_ifu.fire && io.from_ifu.bits.correction.valid &&
@@ -609,6 +597,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
     false_hit_correction
   )
   val frontend_redirect = Wire(Valid(new RedirectBundle))
+
   frontend_redirect := backend_redirect
   when (ifu_correction) {
     // This redirect only repairs frontend state; no ROB flush is generated.
@@ -627,6 +616,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
 
   // 主要是要更新指针
   val bpu_update_ready = !frontend_redirect.valid && !RegNext(frontend_redirect.valid)
+
   io.from_bpu.s1.ready := can_alloc && bpu_update_ready
   io.from_bpu.s2.ready := bpu_update_ready
   io.to_bpu.ftq_ptr := Mux(bpu_stage1_alloc, bpu_ptr + 1.U, bpu_ptr)
@@ -639,6 +629,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   // simultaneous commits or releasing their prediction-time metadata early.
   val commit_update = commit_tracker.io.training.bits
   val commit_update_valid = commit_tracker.io.training.valid && bpu_update_ready && update_read_ready
+
   commit_tracker.io.train_issue := commit_update_valid
   val commit_update_reg = RegEnable(
     commit_update,
@@ -654,11 +645,13 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
       observation, BpuCommitPerformanceMonitor.predictionName, disableDedup = true
     )
     val monitor = Module(new BpuCommitPerformanceMonitor)
+
     monitor.io.allocate.valid := bpu_stage1_alloc
     monitor.io.allocate.bits := bpu_s1_bundle.stage1_pred.bits.ftq_ptr
     monitor.io.prediction := observation
     for (i <- 0 until ssParams.commitWidth) {
       val c = io.from_backend.commit(i)
+
       monitor.io.commits(i).valid := c.valid && !c.is_walk && c.is_br && c.resolved
       monitor.io.commits(i).conditional := c.cfi_type === CFI_BR
       monitor.io.commits(i).ftq_ptr := c.ftq_ptr
@@ -676,6 +669,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   }
 
   val bpu_update = Wire(Valid(new UpdateBpuBundle))
+
   bpu_update.valid := commit_update_pending || false_hit_correction_pending
   bpu_update.bits.ftq_ptr := commit_update_reg.ftq_ptr
   bpu_update.bits.invalidate_ubtb := false.B
@@ -688,6 +682,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   bpu_update.bits.cfi_is_br := commit_update_reg.cfi_type === CFI_BR
   bpu_update.bits.cfi_is_jal := commit_update_reg.cfi_type === CFI_JAL
   bpu_update.bits.cfi_is_jalr := commit_update_reg.cfi_type === CFI_JALR
+
   // The synchronous read must be issued with the same FTQ generation as the
   // training record. `commitPtr` is only the queue head and can advance or
   // wrap while a record waits for its writeback; using it here can associate
@@ -707,18 +702,22 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   bpu_update.bits.stage1_meta := ftq_meta_mem.io.rdata(0).stage1_meta
   bpu_update.bits.stage2_meta := ftq_meta_mem.io.rdata(0).stage2_meta
 
+  // Read the owner of each prediction stage before invalidating a stale hit.
   val false_hit_prediction = ftq_pred_mem.io.rdata(1)
   val false_hit_generation_matches = false_hit_prediction.owner === false_hit_correction_reg.ftq_ptr
+
   val false_hit_matches_stage1 = false_hit_generation_matches &&
     false_hit_prediction.stage1_pred.valid &&
     false_hit_prediction.stage1_pred.bits.taken &&
     false_hit_prediction.stage1_pred.bits.cfi_idx.valid &&
     false_hit_prediction.stage1_pred.bits.cfi_idx.bits === false_hit_correction_reg.offset
+
   val false_hit_matches_stage2 = false_hit_generation_matches &&
     false_hit_prediction.stage2_pred.valid &&
     false_hit_prediction.stage2_pred.bits.taken &&
     false_hit_prediction.stage2_pred.bits.cfi_idx.valid &&
     false_hit_prediction.stage2_pred.bits.cfi_idx.bits === false_hit_correction_reg.offset
+
   when (false_hit_correction_pending) {
     // The correction cycle prevents a new commit record from entering the
     // one-cycle update register, so the following cycle is reserved for this
@@ -752,6 +751,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
     bpu_update.bits.stage1_meta := 0.U
     bpu_update.bits.stage2_meta := 0.U
   }
+
   update_read_pending := bpu_update.valid
   update_queue.io.enq.valid := bpu_update.valid
   update_queue.io.enq.bits := bpu_update.bits
@@ -761,10 +761,10 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
 
   // 调试信号
   dontTouch(bpu_redirect)
+
   // dontTouch(redirect)
   // dontTouch 只能作用在 chisel3.Data 上；这里保留该 memory 的 IO 以便调试/波形观察
   dontTouch(ftq_pred_mem.io)
-
 
   val backend_redirect_bits = RegEnable(backend_redirect.bits, backend_redirect.valid)
 
@@ -772,10 +772,10 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
 
   backend_redirect_pc_entry.start_pc := backend_redirect_bits.target
   backend_redirect_pc_entry.pred_target := backend_redirect_bits.target
+
   // backend_redirect_pc_entry.fallThroughPC := backend_redirect_bits.target + 4.U
   // backend_redirect_pc_entry.fetchMask := 0.U
   // backend_redirect_pc_entry.cfi_idx := backend_redirect_bits.cfi_idx
-
 
   val frombpu_pc_entry = WireInit(0.U.asTypeOf(new FtqPcEntry))
 
@@ -784,6 +784,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   frombpu_pc_entry.pred_target := bpu_s1_bundle.stage1_pred.bits.predicted_pc
 
   val stage2_pc_entry = WireInit(0.U.asTypeOf(new FtqPcEntry))
+
   stage2_pc_entry.start_pc := bpu_s2_bundle.stage2_pred.bits.pc
   stage2_pc_entry.cfi_idx := bpu_s2_bundle.stage2_pred.bits.cfi_idx
   stage2_pc_entry.pred_target := bpu_s2_bundle.stage2_pred.bits.predicted_pc
@@ -795,7 +796,6 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   val redirect_entry = ftq_pc_mem.io.rdata(1) // 获取原本的表项
 
   val new_entry = WireInit(redirect_entry)
-
 
   // S1 allocates a new entry; S2 updates the same entry in place.
   ftq_pc_mem.io.wen(0) := bpu_stage1_alloc
@@ -811,9 +811,6 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   commit_tracker.io.prediction_history.valid := bpu_stage2_update
   commit_tracker.io.prediction_history.bits.ftq_ptr := bpu_s2_bundle.stage2_pred.bits.ftq_ptr
   commit_tracker.io.prediction_history.bits.history := bpu_s2_bundle.stage2_pred.bits.ghr
-
-
-
 
   // 当和bpu成功握手
   // when(io.fromBpu.fire) {
@@ -850,8 +847,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   val redirect_ftq_ptr = RegNext(io.from_backend.redirect.bits.ftq_ptr)
   val redirect_valid = RegNext(io.from_backend.redirect.valid)
 
-
-  // ========== IFU 写回处理 ==========
+  // IFU 写回处理
   val from_ifu = io.from_ifu
   val fromifu_bits = from_ifu.bits
   val fromifu_valid = from_ifu.fire && !backend_redirect.valid && !io.from_backend.fencei
@@ -863,6 +859,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   val wb_owner1_mask = VecInit((0 until ssParams.fetchWidth).map(i =>
     fromifu_bits.inst_mask(i) && fromifu_bits.ftq_ptr(i) =/= wb_owner0
   ))
+
   val wb_owner1_valid = wb_owner0_valid && wb_owner1_mask.asUInt.orR
   val wb_owner1 = Mux1H(wb_owner1_mask.zip(fromifu_bits.ftq_ptr))
 
@@ -908,6 +905,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   commit_tracker.io.redirect.bits.flush_itself := frontend_redirect.bits.flush_itself
   commit_tracker.io.redirect.bits.cfi_type := frontend_redirect.bits.cfi_type
   commit_tracker.io.redirect.bits.taken := frontend_redirect.bits.taken
+
   // IFU direct-CFI correction is a local packet repair and deliberately does
   // not flush the ROB. It must therefore not invalidate FTQ generations that
   // the backend may still commit. Backend redirects and BPU S2 overrides are
@@ -918,14 +916,12 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   commit_tracker.io.flush_younger_slots.bits := Mux(ifu_correction,
     correction.ftq_ptr, bpu_s2_bundle.stage2_pred.bits.ftq_ptr)
 
-
-
   // 当 IFU 成功取指后，标记该表项为已取指
   when(fromifu_valid) {
 
   }
 
-  // ========== FTQ 到 IFU 的取指请求 ==========
+  // FTQ 到 IFU 的取指请求
   // ifuPtr 指向下一个需要取指的表项（已在上面定义）
 
   // Calculate the pointer that will be visible after this cycle. The SRAM
@@ -950,9 +946,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   ftq_pc_mem.io.raddr(0) := next_ifu_ptr.value
   val ifu_req_entry = ftq_pc_mem.io.rdata(0)
 
-
   // 由于 SRAM 读取有 1 周期延迟，需要将判断条件和 ftqPtr 打拍
-
 
   // 如果上个周期bpu 刚传输过来当前cycle需要使用的数据 ， 直接bypass 过来
 
@@ -960,7 +954,6 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
                    Mux(bpu_bypass_fire,bpu_last_cycle_data.to_ifu_bundle,
                    Mux(redirect_valid && redirect_ftq_ptr.value === ifu_ptr.value, backend_redirect_pc_entry.to_ifu_bundle,
                    ifu_req_entry.to_ifu_bundle)))
-
 
   val entry_can_send = Wire(Bool())
 
@@ -978,16 +971,15 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   io.to_ifu.ftq_ptr := ifu_ptr
   io.to_ifu.req.bits := toifu_data
 
-
   // BUG: 后面需要处理重定向
   io.to_icache.req.valid := entry_can_send
+
   // io.toIcache.bits.ftqPtr := ifuPtr
   io.to_icache.req.bits.fall_through_pc := toifu_data.fall_through_pc
   io.to_icache.req.bits.start_pc := toifu_data.start_pc
   io.to_icache.req.bits.fetch_mask := toifu_data.fetch_mask
   io.to_icache.req.bits.cfi_idx := toifu_data.cfi_idx
   io.to_icache.req.bits.pred_target := toifu_data.pred_target
-
 
   dontTouch(io.to_ifu)
 
@@ -1008,6 +1000,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   val retire_redirect_blocked = retire_candidate && (frontend_redirect.valid || bpu_stage2_override)
   val retire_incomplete_blocked = retire_candidate && !retire_redirect_blocked &&
     !commit_tracker.io.head_complete
+
   // A head may contain both unknown and waiting parcels. Count it as unknown
   // first because IFU writeback precedes the ROB-waiting state.
   val retire_incomplete_unknown = retire_incomplete_blocked && commit_tracker.io.head_has_unknown
@@ -1080,7 +1073,6 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
 
   ifu_ptr := next_ifu_ptr
 
-
   when (s0_backend_redirect) {
     bpu_ptr := backend_redirect.bits.ftq_ptr + 1.U
   }.elsewhen (ifu_correction) {
@@ -1090,7 +1082,6 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   }.elsewhen(bpu_stage1_alloc) {
     bpu_ptr := bpu_ptr + 1.U
   }
-
 
   // redirect 必须在后端给出的当拍就送到 IFU/ICache。
   // 否则会出现：
@@ -1112,9 +1103,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   io.to_ifu.flush_from_bpu.s3.valid := false.B
   io.to_ifu.flush_from_bpu.s3.bits := 0.U.asTypeOf(new FtqPtr)
 
-
 }
-
 
 /**
  * FTQ 配置扩展

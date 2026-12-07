@@ -23,171 +23,175 @@ class MainPipeIO(params: NonBlockingDCacheParams)(implicit p: Parameters) extend
   import params._
   private val backendParams = BackendParams()
 
-    // 输入请求
-    val store_req = Flipped(Decoupled(new Bundle {
-      val vaddr = UInt(ssParams.vaddrBitsExtended.W)
-      val paddr = UInt(pAddrBits.W)
-      val data = Vec(params.wordsPerBlock, UInt(params.wordBits.W))
-      val mask = UInt(params.blockBytes.W)
-      val id = UInt(log2Ceil(backendParams.sbufferSize).W)
-    }))
+  // 输入请求
+  val store_req = Flipped(Decoupled(new Bundle {
+    val vaddr = UInt(ssParams.vaddrBitsExtended.W)
+    val paddr = UInt(pAddrBits.W)
+    val data = Vec(params.wordsPerBlock, UInt(params.wordBits.W))
+    val mask = UInt(params.blockBytes.W)
+    val id = UInt(log2Ceil(backendParams.sbufferSize).W)
+  }))
 
-    val atomic_req = Flipped(Decoupled(new DCacheAtomicReq))
+  val atomic_req = Flipped(Decoupled(new DCacheAtomicReq))
 
-    val refill_req = Flipped(Decoupled(new Bundle {
-      val paddr = UInt(pAddrBits.W)
-      val vaddr = UInt(ssParams.vaddrBitsExtended.W)
-      val mshr_id = UInt(log2Ceil(params.nMSHRs).W)
-      val is_store = Bool()
-      val store_id = UInt(log2Ceil(BackendParams().sbufferSize).W)
-    }))
+  val refill_req = Flipped(Decoupled(new Bundle {
+    val paddr = UInt(pAddrBits.W)
+    val vaddr = UInt(ssParams.vaddrBitsExtended.W)
+    val mshr_id = UInt(log2Ceil(params.nMSHRs).W)
+    val is_store = Bool()
+    val store_id = UInt(log2Ceil(BackendParams().sbufferSize).W)
+  }))
 
-    val refill_data = Input(UInt((params.blockBytes * 8).W))
+  val refill_data = Input(UInt((params.blockBytes * 8).W))
 
-    val probe_req = Flipped(Decoupled(new Bundle {
-      val paddr = UInt(pAddrBits.W)
-      val source = UInt(ssParams.idBits.W)
-      val size = UInt(3.W)
-      val param = UInt(3.W)
-      val id = UInt(log2Ceil(params.nProbeQEntries).W)
-    }))
+  val probe_req = Flipped(Decoupled(new Bundle {
+    val paddr = UInt(pAddrBits.W)
+    val source = UInt(ssParams.idBits.W)
+    val size = UInt(3.W)
+    val param = UInt(3.W)
+    val id = UInt(log2Ceil(params.nProbeQEntries).W)
+  }))
 
-    // 输出响应
-    val store_resp = Valid(new Bundle {
-      // store hit or store refill done (miss_success) => success
-      // replay => success=false, replay=true
-      val hit = Bool()
-      val refill_success = Bool()
-      val replay = Bool()
-      val id = UInt(log2Ceil(backendParams.sbufferSize).W)
-    })
+  // 输出响应
+  val store_resp = Valid(new Bundle {
+    // store hit or store refill done (miss_success) => success
+    // replay => success=false, replay=true
+    val hit = Bool()
+    val refill_success = Bool()
+    val replay = Bool()
+    val id = UInt(log2Ceil(backendParams.sbufferSize).W)
+  })
 
-    val refill_resp = Valid(new Bundle {
-      val mshr_id = UInt(log2Ceil(params.nMSHRs).W)
-      val is_store = Bool()
-      val store_id = UInt(log2Ceil(BackendParams().sbufferSize).W)
-    })
+  val refill_resp = Valid(new Bundle {
+    val mshr_id = UInt(log2Ceil(params.nMSHRs).W)
+    val is_store = Bool()
+    val store_id = UInt(log2Ceil(BackendParams().sbufferSize).W)
+  })
 
-    val probe_resp = Valid(new Bundle {
-      val success = Bool()
-      val id = UInt(log2Ceil(params.nProbeQEntries).W)
-    })
+  val probe_resp = Valid(new Bundle {
+    val success = Bool()
+    val id = UInt(log2Ceil(params.nProbeQEntries).W)
+  })
 
-    val atomic_resp = Valid(new DCacheAtomicResp(params))
-    val lrsc_hold = Input(Bool())
-    val redirect = Input(Valid(new RedirectBundle))
+  val atomic_resp = Valid(new DCacheAtomicResp(params))
+  val lrsc_hold = Input(Bool())
+  val redirect = Input(Valid(new RedirectBundle))
 
-    // Tag 数组读写接口
-    val tag_array_read = new Bundle {
-      val want = Output(Bool())
-      val ready = Input(Bool())
-      val req = Output(new Bundle {
-        val valid = Bool()
-        val bits = UInt(params.indexBits.W)
-      })
-      val resp = Input(Vec(params.nWays, UInt(params.tagBits.W)))
-    }
-
-    val tag_array_write = Output(new Bundle {
+  // Tag 数组读写接口
+  val tag_array_read = new Bundle {
+    val want = Output(Bool())
+    val ready = Input(Bool())
+    val req = Output(new Bundle {
       val valid = Bool()
-      val set = UInt(params.indexBits.W)
-      val way = UInt(log2Ceil(params.nWays).W)
-      val tag = UInt(params.tagBits.W)
+      val bits = UInt(params.indexBits.W)
     })
 
-    // Data 数组读写接口
-    // S0 先按 set 预读所有 way，S1 完成 tag/victim 选择后再从返回行中选择 way。
-    // req.bits 保留 way 字段以兼容现有 dataReadArbiter 编码；预读时该字段为 0。
-    val data_array_read = new Bundle {
-      val want = Output(Bool())
-      val ready = Input(Bool())
-      val req = Output(new Bundle {
-        val valid = Bool()
-        // {set, way}
-        val bits = UInt((params.indexBits + log2Ceil(params.nWays)).W)
-      })
-      // [bank][way] 上一整行的数据
-      val resp = Input(Vec(params.nBanks, Vec(params.nWays, UInt(params.wordBits.W))))
-    }
+    val resp = Input(Vec(params.nWays, UInt(params.tagBits.W)))
+  }
 
-    val data_array_write = Output(new Bundle {
+  val tag_array_write = Output(new Bundle {
+    val valid = Bool()
+    val set = UInt(params.indexBits.W)
+    val way = UInt(log2Ceil(params.nWays).W)
+    val tag = UInt(params.tagBits.W)
+  })
+
+  // Data 数组读写接口
+  // S0 先按 set 预读所有 way，S1 完成 tag/victim 选择后再从返回行中选择 way。
+  // req.bits 保留 way 字段以兼容现有 dataReadArbiter 编码；预读时该字段为 0。
+  val data_array_read = new Bundle {
+    val want = Output(Bool())
+    val ready = Input(Bool())
+    val req = Output(new Bundle {
       val valid = Bool()
-      val set = UInt(params.indexBits.W)
-      val bank = UInt(log2Ceil(params.nBanks).W)
-      val way = UInt(log2Ceil(params.nWays).W)
-      val data = UInt((8 * params.wordBits).W)
+
+      // {set, way}
+      val bits = UInt((params.indexBits + log2Ceil(params.nWays)).W)
     })
 
-    // Meta 数组读：S0 发 req（与 tag 同拍），S1 用 resp（顶层锁存 set 后组合读 metaArray，一拍对齐 tag SyncReadMem）
-    val meta_array_read = new Bundle {
-      // `want` is visible before arbitration; `req.valid` denotes an
-      // accepted read after the single-port grant is applied.
-      val want = Output(Bool())
-      val ready = Input(Bool())
-      val req = Output(new Bundle {
-        val valid = Bool()
-        val bits = UInt(params.indexBits.W)
-      })
-      val resp = Input(Vec(params.nWays, UInt(2.W)))
-    }
+    // [bank][way] 上一整行的数据
+    val resp = Input(Vec(params.nBanks, Vec(params.nWays, UInt(params.wordBits.W))))
+  }
 
-    val meta_array_write = Output(new Bundle {
+  val data_array_write = Output(new Bundle {
+    val valid = Bool()
+    val set = UInt(params.indexBits.W)
+    val bank = UInt(log2Ceil(params.nBanks).W)
+    val way = UInt(log2Ceil(params.nWays).W)
+    val data = UInt((8 * params.wordBits).W)
+  })
+
+  // Meta 数组读：S0 发 req（与 tag 同拍），S1 用 resp（顶层锁存 set 后组合读 metaArray，一拍对齐 tag SyncReadMem）
+  val meta_array_read = new Bundle {
+    // `want` is visible before arbitration; `req.valid` denotes an
+    // accepted read after the single-port grant is applied.
+    val want = Output(Bool())
+    val ready = Input(Bool())
+    val req = Output(new Bundle {
       val valid = Bool()
-      val set = UInt(params.indexBits.W)
-      val way = UInt(log2Ceil(params.nWays).W)
-      val meta = UInt(2.W)
+      val bits = UInt(params.indexBits.W)
     })
 
+    val resp = Input(Vec(params.nWays, UInt(2.W)))
+  }
 
-    // PLRU 接口
-    val plru_victim = new Bundle {
-      val set = Output(UInt(params.indexBits.W))
-      val way = Input(UInt(log2Ceil(params.nWays).W))
-    }
+  val meta_array_write = Output(new Bundle {
+    val valid = Bool()
+    val set = UInt(params.indexBits.W)
+    val way = UInt(log2Ceil(params.nWays).W)
+    val meta = UInt(2.W)
+  })
 
-    val plru_update = Output(new Bundle {
-      val valid = Bool()
-      val set = UInt(params.indexBits.W)
-      val way = UInt(log2Ceil(params.nWays).W)
-    })
+  // PLRU 接口
+  val plru_victim = new Bundle {
+    val set = Output(UInt(params.indexBits.W))
+    val way = Input(UInt(log2Ceil(params.nWays).W))
+  }
 
-    // WritebackQueue 接口
-    val wb_req = Decoupled(new Bundle {
-      val paddr = UInt(pAddrBits.W)
-      val data = Vec(params.wordsPerBlock, UInt(params.wordBits.W))
-      val cmd = UInt(2.W)  // 0: Release, 1: ProbeAck
-      val has_data = Bool()
-      val param = UInt(3.W)
-      val size = UInt(3.W)
-      val c_source = UInt(ssParams.idBits.W)
-      val needs_release_ack = Bool()
-    })
+  val plru_update = Output(new Bundle {
+    val valid = Bool()
+    val set = UInt(params.indexBits.W)
+    val way = UInt(log2Ceil(params.nWays).W)
+  })
 
-    // Store miss 分配到 MissQueue
-    val store_miss_alloc = Decoupled(new Bundle {
-      val paddr = UInt(pAddrBits.W)
-      val vaddr = UInt(ssParams.vaddrBitsExtended.W)
-      val data = UInt((params.blockBytes * 8).W)
-      val mask = UInt(params.blockBytes.W)
-      val id = UInt(log2Ceil(BackendParams().sbufferSize).W)
-    })
+  // WritebackQueue 接口
+  val wb_req = Decoupled(new Bundle {
+    val paddr = UInt(pAddrBits.W)
+    val data = Vec(params.wordsPerBlock, UInt(params.wordBits.W))
+    val cmd = UInt(2.W)  // 0: Release, 1: ProbeAck
+    val has_data = Bool()
+    val param = UInt(3.W)
+    val size = UInt(3.W)
+    val c_source = UInt(ssParams.idBits.W)
+    val needs_release_ack = Bool()
+  })
 
-    val atomic_miss_alloc = Decoupled(new Bundle {
-      val paddr = UInt(pAddrBits.W)
-      val vaddr = UInt(ssParams.vaddrBitsExtended.W)
-    })
-    val atomic_miss_alloc_id = Input(UInt(log2Ceil(params.nMSHRs).W))
+  // Store miss 分配到 MissQueue
+  val store_miss_alloc = Decoupled(new Bundle {
+    val paddr = UInt(pAddrBits.W)
+    val vaddr = UInt(ssParams.vaddrBitsExtended.W)
+    val data = UInt((params.blockBytes * 8).W)
+    val mask = UInt(params.blockBytes.W)
+    val id = UInt(log2Ceil(BackendParams().sbufferSize).W)
+  })
 
-    val to_miss_queue = Output(new Bundle {
-      val s2_valid = Bool()
-      val s2_mshr_id  = UInt(log2Ceil(params.nMSHRs).W)
-    })
+  val atomic_miss_alloc = Decoupled(new Bundle {
+    val paddr = UInt(pAddrBits.W)
+    val vaddr = UInt(ssParams.vaddrBitsExtended.W)
+  })
 
-    // WBQ 是否阻塞 store-miss 发送（用于 replay）
-    val wbq_block_miss_req = Input(Bool())
+  val atomic_miss_alloc_id = Input(UInt(log2Ceil(params.nMSHRs).W))
 
-    // Flush 信号
-    val flush = Input(Bool())
+  val to_miss_queue = Output(new Bundle {
+    val s2_valid = Bool()
+    val s2_mshr_id = UInt(log2Ceil(params.nMSHRs).W)
+  })
+
+  // WBQ 是否阻塞 store-miss 发送（用于 replay）
+  val wbq_block_miss_req = Input(Bool())
+
+  // Flush 信号
+  val flush = Input(Bool())
 }
 
 /**
@@ -210,20 +214,20 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
 
   private def getBlockAddr(addr: UInt): UInt = addr(pAddrBits - 1, offsetBits)
 
-  // ========== 流水线控制信号 ==========
+  // 流水线控制信号
   val s0_valid = WireInit(false.B)
   val s1_valid = RegInit(false.B)
   val s2_valid = RegInit(false.B)
   val s3_valid = RegInit(false.B)
+
   // A cache-hit AMO is an RMW operation.  Keep its line in S3 while the
   // registered AMO result is produced so the SRAM write does not share the
   // SRAM-Q -> AMOALU -> S3 setup path with ordinary stores.
   val s3_amo_wait = RegInit(false.B)
 
-  val s0_ready,s1_ready,s2_ready,s3_ready,s4_ready = WireInit(false.B)
+  val s0_ready, s1_ready, s2_ready, s3_ready, s4_ready = WireInit(false.B)
 
-  val s0_fire,s1_fire,s2_fire,s3_fire = WireInit(false.B)
-
+  val s0_fire, s1_fire, s2_fire, s3_fire = WireInit(false.B)
 
   dontTouch(s0_fire)
   dontTouch(s1_fire)
@@ -234,7 +238,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   dontTouch(s2_ready)
   dontTouch(s3_ready)
 
-  // ========== Stage 0: 仲裁和 Tag 访问 ==========
+  // Stage 0: 仲裁和 Tag 访问
   // 请求类型
   val REQ_STORE = 0.U(2.W)
   val REQ_REFILL = 1.U(2.W)
@@ -309,7 +313,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   io.data_array_read.req.valid := s0_fire
   io.data_array_read.req.bits := Cat(s0_idx, 0.U(log2Ceil(nWays).W))
 
-  // ========== Stage 1: Tag 比较和预读数据选择 ==========
+  // Stage 1: Tag 比较和预读数据选择
   when (s0_fire) {
     s1_valid := true.B
   } .elsewhen (s1_fire) {
@@ -339,7 +343,6 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
 
   val s1_meta_resp = DataHoldBypass(io.meta_array_read.resp,RegNext(s0_fire))
 
-
   s1_idx := RegEnable(s0_idx, 0.U, s0_fire)
   val s1_tag = s1_paddr(pAddrBits-1, untagBits)
 
@@ -352,7 +355,6 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   for (i <- 0 until nWays) {
     s1_tag_hit(i) := (s1_meta_resp(i) =/= 0.U(2.W)) && (s1_tag_rdata(i) === s1_tag)
   }
-
 
   val s1_hit = s1_tag_hit.reduce(_||_)
   val s1_hit_way = OHToUInt(s1_tag_hit)
@@ -399,7 +401,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
     Mux1H(s1_access_way_oh, s1_data_ways(bank))
   })
 
-  // ========== Stage 2: 数据合并和 Miss 处理 ==========
+  // Stage 2: 数据合并和 Miss 处理
   when (s1_fire) {
     s2_valid := true.B
   } .elsewhen (s2_fire) {
@@ -454,6 +456,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val lrsc_valid = RegInit(false.B)
   val lrsc_addr = Reg(UInt((pAddrBits - offsetBits).W))
   val lrsc_count = RegInit(0.U(log2Ceil(81).W))
+
   // The reservation belongs to the LR instruction, not to the whole pipeline.
   // A redirect only invalidates it when that LR is on the flushed (younger) side.
   val lrsc_rob_ptr = RegInit(0.U.asTypeOf(new RobPtr))
@@ -478,11 +481,11 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
     s2_atomic_cmd =/= M_XLR && s2_atomic_cmd =/= M_XSC
 
   s2_fire := s2_valid && s3_ready
+
   // Store miss: 如果 MissQueue 不 ready 或 WBQ 阻塞 miss req，则走 replay 路径（不分配 MSHR，让 SBuffer 之后重发）
   // 如果 wbq 接不住这个写回请求也不能发
   val s2_store_replay = s2_valid && s2_store_miss && (!io.store_miss_alloc.ready || io.wbq_block_miss_req)
   val s2_atomic_replay = s2_valid && s2_atomic_miss
-
 
   val miss_ready = Mux(
     s2_store_miss && !s2_store_replay,
@@ -493,6 +496,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   // Keep the current S3 request until its writeback is accepted. A younger
   // request must neither overwrite it nor allocate a miss repeatedly in S2.
   val s3_can_accept = (!s3_valid || s4_ready) && !s3_amo_wait
+
   s3_ready := s3_can_accept && (!s3_valid || miss_ready)
 
   io.to_miss_queue.s2_valid := s2_valid
@@ -516,7 +520,6 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   // 数据合并
   val s2_new_data = Wire(Vec(wordsPerBlock, UInt(wordBits.W)))
 
-
   when (s2_req_type === REQ_STORE) {
     val data_buffer = Wire(Vec(blockBytes, UInt(8.W)))
     for (i <- 0 until blockBytes) {
@@ -530,6 +533,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
     val atomic_new_word = Mux(
       s2_atomic_cmd === M_XSC,
       (s2_atomic_old_word & ~s2_atomic_store_wmask) | (s2_atomic_store_word & s2_atomic_store_wmask),
+
       // AMOALU executes from the registered S3 line below.  Keep the S2
       // payload as the old line; it is replaced before the SRAM write.
       s2_atomic_old_word
@@ -544,7 +548,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
     s2_new_data := s2_old_data
   }
 
-  // ========== Stage 3: 写入 Cache 和 Writeback ==========
+  // Stage 3: 写入 Cache 和 Writeback
   when (s2_fire) {
     s3_valid := true.B
     s3_amo_wait := s2_amo_exec
@@ -561,7 +565,6 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
 
   s4_ready := io.wb_req.ready || !s3_need_wb
 
-
   s3_fire := s3_valid && s4_ready && !s3_amo_wait
 
   val s3_req_type = RegEnable(s2_req_type, 0.U, s2_fire)
@@ -574,6 +577,8 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s3_new_data = RegEnable(s2_new_data, 0.U.asTypeOf(s2_new_data), s2_fire)
   val s3_old_data = RegEnable(s2_old_data, 0.U.asTypeOf(s2_old_data), s2_fire)
   val s3_store_id = RegEnable(s2_store_id, 0.U, s2_fire)
+
+  // Atomic request state.
   val s3_atomic_cmd = RegEnable(s2_atomic_cmd, 0.U(M_SZ.W), s2_fire)
   val s3_atomic_size = RegEnable(s2_atomic_size, 0.U, s2_fire)
   val s3_atomic_data = RegEnable(s2_atomic_data, 0.U, s2_fire)
@@ -583,9 +588,13 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s3_atomic_replay = RegEnable(s2_atomic_replay, false.B, s2_fire)
   val s3_atomic_mshr_valid = RegEnable(io.atomic_miss_alloc.fire, false.B, s2_fire)
   val s3_atomic_mshr_id = RegEnable(io.atomic_miss_alloc_id, 0.U, s2_fire)
+
+  // Refill ownership.
   val s3_refill_mshr_id = RegEnable(s2_refill_mshr_id, 0.U, s2_fire)
   val s3_refill_is_store = RegEnable(s2_refill_is_store, false.B, s2_fire)
   val s3_refill_store_id = RegEnable(s2_refill_store_id, 0.U, s2_fire)
+
+  // Probe response routing.
   val s3_probe_source = RegEnable(s2_probe_source, 0.U, s2_fire)
   val s3_probe_size = RegEnable(s2_probe_size, 0.U, s2_fire)
   val s3_probe_param = RegEnable(s2_probe_param, 0.U, s2_fire)
@@ -593,7 +602,6 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s3_victim_line_tag = RegEnable(s2_victim_line_tag, 0.U(tagBits.W), s2_fire)
   val s3_meta_vec = RegEnable(s2_meta_vec, 0.U.asTypeOf(s2_meta_vec), s2_fire)
   val s3_store_repaly = RegEnable(s2_store_replay, false.B, s2_fire)
-
 
   s3_idx := RegEnable(s2_idx, 0.U, s2_fire)
   val s3_tag = s3_paddr(pAddrBits-1, untagBits)
@@ -605,6 +613,8 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s3_probe_meta = Mux(s3_hit, s3_meta_vec(s3_hit_way), 0.U(2.W))
   val s3_probe_has_line = s3_hit
   val s3_probe_dirty = s3_probe_meta === 3.U
+
+  // Atomic read-modify-write datapath.
   val s3_atomic_word_idx = s3_paddr(offsetBits - 1, 3)
   val s3_atomic_storegen = new StoreGen(s3_atomic_size, s3_paddr(2, 0), s3_atomic_data, wordBits / 8)
   val s3_atomic_mask = s3_atomic_storegen.mask
@@ -612,18 +622,22 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   val s3_amo_exec = s3_req_type === REQ_ATOMIC && s3_hit && !s3_atomic_replay &&
     !s3_atomic_sc_fail && s3_atomic_cmd =/= M_XLR && s3_atomic_cmd =/= M_XSC
   val s3_amoalu = Module(new AMOALU(wordBits))
+
   s3_amoalu.io.mask := s3_atomic_mask
   s3_amoalu.io.cmd := s3_atomic_cmd
   s3_amoalu.io.lhs := s3_old_data(s3_atomic_word_idx)
   s3_amoalu.io.rhs := s3_atomic_store_word
+
   val s3_amo_result = RegInit(0.U(wordBits.W))
   when (s3_amo_wait) {
     s3_amo_result := s3_amoalu.io.out
   }
+
   val s3_amo_line = WireInit(s3_old_data)
   when (s3_amo_exec) {
     s3_amo_line(s3_atomic_word_idx) := s3_amo_result
   }
+
   val s3_atomic_hit_write = s3_req_type === REQ_ATOMIC &&
     !s3_atomic_replay &&
     !s3_atomic_sc_fail &&
@@ -670,20 +684,24 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
             s3_probe_report_param := TLPermissions.TtoT
             s3_probe_next_meta := 2.U
           }
+
           is (2.U) {
             s3_probe_report_param := TLPermissions.TtoT
             s3_probe_next_meta := 2.U
           }
+
           is (1.U) {
             s3_probe_report_param := TLPermissions.BtoB
             s3_probe_next_meta := 1.U
           }
+
           is (0.U) {
             s3_probe_report_param := TLPermissions.NtoN
             s3_probe_next_meta := 0.U
           }
         }
       }
+
       is (TLPermissions.toB) {
         switch (s3_probe_meta) {
           is (3.U) {
@@ -691,20 +709,24 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
             s3_probe_report_param := TLPermissions.TtoB
             s3_probe_next_meta := 1.U
           }
+
           is (2.U) {
             s3_probe_report_param := TLPermissions.TtoB
             s3_probe_next_meta := 1.U
           }
+
           is (1.U) {
             s3_probe_report_param := TLPermissions.BtoB
             s3_probe_next_meta := 1.U
           }
+
           is (0.U) {
             s3_probe_report_param := TLPermissions.NtoN
             s3_probe_next_meta := 0.U
           }
         }
       }
+
       is (TLPermissions.toN) {
         switch (s3_probe_meta) {
           is (3.U) {
@@ -712,14 +734,17 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
             s3_probe_report_param := TLPermissions.TtoN
             s3_probe_next_meta := 0.U
           }
+
           is (2.U) {
             s3_probe_report_param := TLPermissions.TtoN
             s3_probe_next_meta := 0.U
           }
+
           is (1.U) {
             s3_probe_report_param := TLPermissions.BtoN
             s3_probe_next_meta := 0.U
           }
+
           is (0.U) {
             s3_probe_report_param := TLPermissions.NtoN
             s3_probe_next_meta := 0.U
@@ -731,6 +756,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   }
 
   val s3_probe_meta_change = s3_probe_has_line && (s3_probe_next_meta =/= s3_probe_meta)
+
   io.meta_array_write.valid := s3_fire &&
     (Mux(
       s3_req_type === REQ_PROBE,
@@ -745,9 +771,9 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   io.meta_array_write.way := Mux(s3_req_type === REQ_PROBE, s3_hit_way, s3_access_way)
   io.meta_array_write.meta := s3_new_meta
 
-
   // 更新 PLRU
-  io.plru_update.valid := s3_fire && s3_hit && (s3_req_type =/= REQ_PROBE) && !(s3_req_type === REQ_ATOMIC && s3_atomic_replay)
+  io.plru_update.valid := s3_fire && s3_hit &&
+    (s3_req_type =/= REQ_PROBE) && !(s3_req_type === REQ_ATOMIC && s3_atomic_replay)
   io.plru_update.set := s3_idx
   io.plru_update.way := s3_hit_way
 
@@ -777,6 +803,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
   }
 
   io.wb_req.valid := s3_valid && !s3_amo_wait && s3_need_wb
+
   // Refill 替换写回：必须用 victim 行的 tag；请求 paddr 对应的是即将装入的新行
   io.wb_req.bits.paddr := Mux(s3_req_type === REQ_REFILL && !s3_hit, s3_victim_wb_paddr, s3_paddr)
   io.wb_req.bits.data := s3_wb_data
@@ -799,6 +826,7 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
     "hit_responses" -> s3_store_hit_fire.asUInt,
     "s2_held_cycles" -> (s2_valid && s2_req_type === REQ_STORE && !s2_fire).asUInt
   ))
+
   val refill_store_fire = io.refill_resp.valid && io.refill_resp.bits.is_store
   val s3_atomic_fire = s3_fire && (s3_req_type === REQ_ATOMIC)
 
@@ -850,22 +878,25 @@ class MainPipe(params: NonBlockingDCacheParams)(implicit p: Parameters) extends 
     lrsc_valid := false.B
     lrsc_count := 0.U
   }
+
   when (s3_fire && s3_req_type === REQ_ATOMIC && !s3_atomic_flush && !s3_atomic_replay &&
     lrsc_valid && lrsc_addr === getBlockAddr(s3_paddr) &&
     s3_atomic_cmd =/= M_XLR && s3_atomic_cmd =/= M_XSC) {
     lrsc_valid := false.B
     lrsc_count := 0.U
   }
+
   when (!io.flush && s3_fire && s3_req_type === REQ_REFILL && !s3_hit && s3_victim_valid && lrsc_valid && lrsc_addr === getBlockAddr(s3_victim_wb_paddr)) {
     lrsc_valid := false.B
     lrsc_count := 0.U
   }
+
   when (!io.flush && s3_fire && s3_req_type === REQ_PROBE && s3_probe_has_line && lrsc_valid && lrsc_addr === getBlockAddr(s3_paddr)) {
     lrsc_valid := false.B
     lrsc_count := 0.U
   }
 
-  // ========== 调试信息 ==========
+  // 调试信息
   when (s3_fire) {
     when (s3_req_type === REQ_STORE) {
       when (s3_hit) {

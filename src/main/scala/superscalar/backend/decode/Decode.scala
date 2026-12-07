@@ -1,6 +1,5 @@
 package superscalar.backend.decode
 
-
 import freechips.rocketchip.tile.FPConstants
 import org.chipsalliance.cde.config.Parameters
 import freechips.rocketchip.rocket.Instructions._
@@ -10,9 +9,6 @@ import freechips.rocketchip.rocket.RVCExpander
 import freechips.rocketchip.rocket.ALU._
 import freechips.rocketchip.rocket.{CSR, Causes, DecodeLogic}
 import freechips.rocketchip.util._
-
-
-
 
 import chisel3._
 import chisel3.util._
@@ -45,7 +41,6 @@ trait HasFPUCtrlSigs {
 }
 
 class FPUCtrlSigs extends Bundle with HasFPUCtrlSigs
-
 
 /**
  * 指令译码模块 (Decode)
@@ -98,8 +93,6 @@ class Decode(implicit p: Parameters) extends SSModule {
   }
 }
 
-
-
 class CtrlSigs(implicit p: Parameters) extends Bundle
 {
   val legal           = Bool() // 指令是否合法
@@ -140,8 +133,6 @@ class CtrlSigs(implicit p: Parameters) extends Bundle
   }
 }
 
-
-
 /**
  * Decode unit that takes in a single instruction and generates a MicroOp.
  */
@@ -159,7 +150,6 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
   val uop = WireInit(0.U.asTypeOf(new MicroOp()))
   uop.connect(io.enq)  // 使用 MicroOp 的 connect 方法从 IBufEntry 初始化
 
-
   val decodeTable = (
     DecodeTables.xTable ++
     DecodeTables.fTable ++
@@ -169,7 +159,6 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
     // (if (usingRoCC) DecodeTables.RoCC_table else Nil)
   )
 
-
   // 获取指令uop
   val inst = uop.inst
   // 截取寄存器号
@@ -177,7 +166,6 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
   val LRS1 = inst(RS1_MSB,RS1_LSB)
   val LRS2 = inst(RS2_MSB,RS2_LSB)
   val LRS3 = inst(RS3_MSB,RS3_LSB)
-
 
   val cs = Wire(new CtrlSigs()).decode(inst, decodeTable)
 
@@ -225,7 +213,6 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
   // uop.exc_cause := xcpt_cause
 
   //-------------------------------------------------------------
-
   // uop.is_mov     := inst === ADD && LRS1 === 0.U
 
   uop.iq_type(IQ_UNQ) := Seq(         FC_I2F).map { c => cs.fu_code(c) }.reduce(_||_)
@@ -261,7 +248,6 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
   // uop.fp_val     := cs.fp_val
   // uop.fp_ctrl    := cs.fp
 
-
   uop.mem_cmd    := cs.mem_cmd
   uop.mem_size   := Mux(cs.mem_cmd.isOneOf(M_SFENCE, M_FLUSH_ALL), Cat(LRS2 =/= 0.U, LRS1 =/= 0.U), inst(13,12))
   uop.mem_signed := !inst(14)
@@ -284,7 +270,6 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
   uop.is_unique  := cs.inst_unique
   // uop.is_rocc    := inst(6,0).isOneOf("b0001011".U, "b0101011".U, "b1111011".U) && inst(14,12).isOneOf(0.U, 2.U, 3.U, 4.U, 6.U, 7.U)
   uop.flush_on_commit := cs.flush_on_commit
-
 
   //-------------------------------------------------------------
   // immediates
@@ -312,8 +297,6 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
 
   //-------------------------------------------------------------
 
-
-
   uop.csr_cmd := cs.csr_cmd
   when ((cs.csr_cmd === CSR.S || cs.csr_cmd === CSR.C) && LRS1 === 0.U) {
     uop.csr_cmd := CSR.R
@@ -323,7 +306,6 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
   when (csr_will_write) {
     uop.flush_on_commit := true.B
   }
-
 
   when (decode_exception) {
     uop.iq_type.foreach(_ := false.B)
@@ -335,7 +317,6 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
 
   uop.fcn_dw := cs.fcn_dw
   uop.fcn_op := cs.fcn_op
-
 
   uop.op1_sel := OP1_RS1
   when (inst === LUI || inst === CSRRWI || inst === CSRRSI || inst === CSRRCI ||
@@ -361,7 +342,6 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
     uop.op2_sel := OP2_IMM
   }
 
-
   uop.br_type := Seq(
     (BEQ  , B_EQ ),
     (BNE  , B_NE ),
@@ -375,9 +355,6 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
 
   io.deq <> DontCare
 
-
   io.deq := uop
-
-
 
 }

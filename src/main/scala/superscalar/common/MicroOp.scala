@@ -2,7 +2,6 @@
 // Copyright (c) 2015 - 2018, The Regents of the University of California (Regents).
 // All Rights Reserved. See LICENSE and LICENSE.SiFive for license details.
 //------------------------------------------------------------------------------
-
 //------------------------------------------------------------------------------
 //------------------------------------------------------------------------------
 // MicroOp
@@ -10,7 +9,6 @@
 //------------------------------------------------------------------------------
 
 package superscalar.common
-
 
 import chisel3._
 import chisel3.util._
@@ -23,8 +21,6 @@ import superscalar.backend.rob.RobPtr
 import superscalar.lsu.StqPtr
 import superscalar.lsu.LdqPtr
 
-
-
 abstract trait HasSSUOP extends SSBundle
 {
   val uop = new MicroOp()
@@ -35,7 +31,7 @@ class MicroOp(implicit p: Parameters) extends SSBundle
   with freechips.rocketchip.rocket.constants.MemoryOpConstants
   with freechips.rocketchip.rocket.constants.ScalarOpConstants
 {
-  // ========== 基本信息 ==========
+  // 基本信息
   val valid = Bool()
   val pc = UInt(ssParams.vaddrBitsExtended.W)
   val inst = UInt(32.W)
@@ -69,7 +65,7 @@ class MicroOp(implicit p: Parameters) extends SSBundle
   val pred_taken = Bool()
   val pred_target = UInt(ssParams.vaddrBitsExtended.W)
 
-  // ========== 异常信息 ==========
+  // 异常信息
   val exception = Bool()
   val exception_vec = UInt(16.W)
   val trap_value = UInt(ssParams.vaddrBitsExtended.W)
@@ -93,7 +89,6 @@ class MicroOp(implicit p: Parameters) extends SSBundle
   // val iw_p1_speculative_child = UInt(aluWidth.W)
   // val iw_p2_speculative_child = UInt(aluWidth.W)
 
-
   // // Get the operand off the bypass network, avoid a register read port allocation
   // val iw_p1_bypass_hint = Bool()
   // val iw_p2_bypass_hint = Bool()
@@ -103,7 +98,6 @@ class MicroOp(implicit p: Parameters) extends SSBundle
 
   // val br_mask          = UInt(maxBrCount.W)  // which branches are we being speculated under?
   // val br_tag           = UInt(brTagSz.W)
-
 
   val br_type          = UInt(4.W)
   val has_snapshot     = Bool()
@@ -190,12 +184,10 @@ class MicroOp(implicit p: Parameters) extends SSBundle
   val flush_on_commit  = Bool()                      // flush younger speculative state when this instruction commits
   val csr_cmd          = UInt(freechips.rocketchip.rocket.CSR.SZ.W)
 
-
   // // Predication
   def is_br            = br_type.isOneOf(B_NE, B_EQ, B_GE, B_GEU, B_LT, B_LTU)
   def is_jal           = br_type === B_J
   def is_jalr          = br_type === B_JR
-
 
   // def is_sfb_br        = br_type =/= B_N && is_sfb && enableSFBOpt.B // Does this write a predicate
   // def is_sfb_shadow    = br_type === B_N && is_sfb && enableSFBOpt.B // Is this predicated
@@ -229,9 +221,6 @@ class MicroOp(implicit p: Parameters) extends SSBundle
   // val bp_debug_if      = Bool()             // Breakpoint
   // val bp_xcpt_if       = Bool()             // Breakpoint
 
-
-
-
   // // What prediction structure provides the prediction FROM this op
   // val debug_fsrc       = UInt(BSRC_SZ.W)
   // // What prediction structure provides the prediction TO this op
@@ -241,11 +230,9 @@ class MicroOp(implicit p: Parameters) extends SSBundle
   // // SFB branches don't get a mask, they get a predicate bit
   def allocate_snapshot   = is_br || is_jalr || is_jal // TODO:现在jal并没有在ifu 就解码出来
 
-
   // def starts_bsy       = !(is_fence || is_fencei)
   // // Is it possible for this uop to misspeculate, preventing the commit of subsequent uops?
   // def starts_unsafe    = uses_ldq || (uses_stq && !is_fence) || is_br || is_jalr
-
 
   def connect(ibuf: IBufEntry) = {
     this.valid := true.B

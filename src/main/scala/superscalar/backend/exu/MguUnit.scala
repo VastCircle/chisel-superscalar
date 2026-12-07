@@ -16,7 +16,6 @@ class MguUnit(implicit p: Parameters) extends SSModule
   val io = IO(new MguExuIO)
   val debug = IO(Output(new MguDebugSignals))
 
-
   val fu_type = WireInit(0.U.asTypeOf(io.fu_type))
   fu_type(FC_MUL) := true.B
   fu_type(FC_DIV) := true.B
@@ -39,7 +38,7 @@ class MguUnit(implicit p: Parameters) extends SSModule
     Mux(is_word_op, signExt(value(31, 0), 32, xLen), value)
   }
 
-  // ========== 1. 输入信号与操作数预处理 ==========
+  // 1. 输入信号与操作数预处理
   val uop = io.req.bits.uop
   val rs1_data = io.req.bits.prs1_data
   val rs2_data = io.req.bits.prs2_data
@@ -63,7 +62,7 @@ class MguUnit(implicit p: Parameters) extends SSModule
   val op1_data = Mux(is_word, Mux(is_unsigned_word_div, zeroExt(op1_raw(31, 0), 32, xLen), signExt(op1_raw(31, 0), 32, xLen)), op1_raw)
   val op2_data = Mux(is_word, Mux(is_unsigned_word_div, zeroExt(op2_raw(31, 0), 32, xLen), signExt(op2_raw(31, 0), 32, xLen)), op2_raw)
 
-  // ========== 2. 乘除法运算单元例化 ==========
+  // 2. 乘除法运算单元例化
   val mul = Module(new BoothMul3Stage(width = xLen))
   val div = Module(new SRT16Divider(width = xLen))
   val wb_arbiter = Module(new Arbiter(new ExuOutBundle, 3))
@@ -77,7 +76,7 @@ class MguUnit(implicit p: Parameters) extends SSModule
   // divider cannot accept a new request while it is in sIter/sDone.
   val div_req_valid = io.req.valid && is_div && !is_zero && !div_flush
 
-  // ========== 3. 乘法器控制逻辑 (3级流水线追踪) ==========
+  // 3. 乘法器控制逻辑 (3级流水线追踪)
   // 确定乘法符号
   val mul_a_signed = Mux(is_word, true.B, uop.fcn_op =/= FN_MULHU)
   val mul_b_signed = Mux(is_word, true.B, (uop.fcn_op =/= FN_MULHU) && (uop.fcn_op =/= FN_MULHSU))
@@ -92,12 +91,10 @@ class MguUnit(implicit p: Parameters) extends SSModule
   val mul2_flush = io.redirect.valid && mul_uop_stage2.rob_ptr.needFlush(io.redirect)
   val mul3_flush = io.redirect.valid && mul_uop_stage3.rob_ptr.needFlush(io.redirect)
 
-
   mul_fire0 := io.req.valid && is_mul && mul_ready1 && !mul0_flush
   mul_fire1 := mul_valid1 && mul_ready2 && !mul1_flush
   mul_fire2 := mul_valid2 && mul_ready3 && !mul2_flush
   mul_fire3 := mul_valid3 && mul_ready4 && !mul3_flush
-
 
   mul_ready1 := mul_fire1 || !mul_valid1
   mul_ready2 := mul_fire2 || !mul_valid2
@@ -106,7 +103,6 @@ class MguUnit(implicit p: Parameters) extends SSModule
   // ready signal is allowed to stall the final multiply stage when another
   // result owns the single MGU writeback slot.
   mul_ready4 := wb_arbiter.io.in(0).ready
-
 
   mul_valid1 := generatePipeControl(mul_fire0,mul_fire1,mul1_flush)
   mul_valid2 := generatePipeControl(mul_fire1,mul_fire2,mul2_flush)
@@ -124,7 +120,7 @@ class MguUnit(implicit p: Parameters) extends SSModule
   mul.io.fire(1)  := mul_fire1
   mul.io.fire(2)  := mul_fire2
 
-  // ========== 4. 除法器控制逻辑 (多周期状态机) ==========
+  // 4. 除法器控制逻辑 (多周期状态机)
   val div_in_fire = div_req_valid && div.io.in.ready
   val div_uop_reg = RegEnable(uop, div_in_fire) // 锁存除法指令
 
@@ -176,7 +172,7 @@ class MguUnit(implicit p: Parameters) extends SSModule
 
   val div_final_data = wordResult(div_raw_out, div_uop_reg.fcn_dw === DW_32)
 
-  // ========== 6. 写回仲裁机制 (Writeback Arbiter) ==========
+  // 6. 写回仲裁机制 (Writeback Arbiter)
   val div_zero_raw_data = MuxLookup(uop.fcn_op, 0.U)(Seq(
     FN_DIV  -> -1.S(xLen.W).asUInt, // 除数为零时，商定义为 -1
     FN_DIVU -> -1.S(xLen.W).asUInt,
@@ -184,9 +180,6 @@ class MguUnit(implicit p: Parameters) extends SSModule
     FN_REMU -> Mux(uop.fcn_dw === DW_32, op1_raw(31, 0), op1_data)
   ))
   val div_zero_data = wordResult(div_zero_raw_data, uop.fcn_dw === DW_32)
-
-
-
 
   // Feed all three candidates through one Decoupled arbiter.  The divider
   // result is therefore held automatically when multiply wins, and the

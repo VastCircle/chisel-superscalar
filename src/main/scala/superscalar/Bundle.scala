@@ -1,6 +1,5 @@
 package superscalar
 
-
 import chisel3._
 import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
@@ -37,7 +36,6 @@ class RedirectBundle(implicit p: Parameters) extends SSBundle {
 
 }
 
-
 object RedirectBundle extends HasCircularQueuePtrHelper {
   def selectOldestRedirect(re: Seq[Valid[RedirectBundle]]): Vec[Bool] = {
     val compare_vec = (0 until re.length).map(i => (0 until i).map(j => isAfter(re(j).bits.rob_ptr, re(i).bits.rob_ptr)))
@@ -49,8 +47,6 @@ object RedirectBundle extends HasCircularQueuePtrHelper {
     result_onehot
   }
 }
-
-
 
 class CommitBundle(implicit p: Parameters) extends SSBundle {
   val pc = UInt(ssParams.xlen.W)
@@ -64,7 +60,6 @@ class FenceReq(implicit p: Parameters) extends SSBundle {
   val sfence = new SfenceReq
 }
 
-
 class BackendToFrontendIO(implicit p: Parameters) extends SSBundle {
   val redirect = Valid(new RedirectBundle)
   val commit = Vec(ssParams.commitWidth, new CommitSignal)
@@ -72,14 +67,8 @@ class BackendToFrontendIO(implicit p: Parameters) extends SSBundle {
   val fencei = Bool()
 }
 
-
 class FtqToBackendIO(implicit p: Parameters) extends SSBundle {
   // 这个包含1.单条指令的握手  整组指令的握手
   val ibuf = Vec(ssParams.decodeWidth, Decoupled(new IBufEntry))
   val frontend_idle = Bool()
 }
-
-
-
-
-

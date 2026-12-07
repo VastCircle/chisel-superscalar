@@ -119,7 +119,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
 
   import params._
 
-  // ========== 状态寄存器 ==========
+  // 状态寄存器
   val valid = RegInit(false.B)
   val state = RegInit(MissEntryState.s_invalid)
   val next_state = WireInit(state)
@@ -149,12 +149,12 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
 
   dontTouch(refill_data)
 
-  // ========== 辅助函数 ==========
+  // 辅助函数
   def getBlockAddr(addr: UInt): UInt = {
     addr(pAddrBits-1, offsetBits)
   }
 
-  // ========== 分配逻辑 ==========
+  // 分配逻辑
   // Primary Miss: 只有在 invalid 状态才能接受
   io.primary_ready := !valid && state === MissEntryState.s_invalid
 
@@ -207,14 +207,14 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     }
   }
 
-  // ========== 地址输出 ==========
+  // 地址输出
   // 输出当前 Entry 的地址，供 MissQueue 进行匹配检查
   io.req_addr.valid := valid
   io.req_addr.bits := paddr
   io.req_vaddr.valid := valid
   io.req_vaddr.bits := vaddr
 
-  // ========== 状态转移 ==========
+  // 状态转移
   state := next_state
 
   val beat_cnt = RegInit(0.U(log2Ceil(wordsPerBlock).W))
@@ -383,7 +383,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     state === MissEntryState.s_wait_refill_resp
   )
 
-  // ========== 内存接口输出 ==========
+  // 内存接口输出
   io.mem_acquire.valid := valid && state === MissEntryState.s_send_acquire
   io.mem_acquire.bits.paddr := paddr
   io.mem_acquire.bits.cmd := cmd
@@ -397,7 +397,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   io.refill_req.bits.is_store := is_primary_store || merged_store
   io.refill_req.bits.store_id := store_id_reg
 
-  // ========== 数据前递 ==========
+  // 数据前递
   for (i <- 0 until nLoadPipes) {
     val fwd_paddr = io.forward(i).paddr
     val fwd_block_addr = getBlockAddr(fwd_paddr)
@@ -427,7 +427,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   io.debug.refill_valid := refill_valid
   io.debug.refill_release_delay := refill_release_delay
 
-  // ========== Flush 处理 ==========
+  // Flush 处理
   // when (io.flush) {
   //   valid := false.B
   //   state := MissEntryState.s_invalid

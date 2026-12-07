@@ -48,26 +48,34 @@ class FtqTrainingRecord(implicit p: Parameters) extends SSBundle {
   */
 class FtqCommitTracker(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelper {
   val io = IO(new Bundle {
+    // Allocation and prediction-time history for each FTQ generation.
     val allocate = Input(Valid(new FtqPtr))
     val allocation_history = Input(UInt(ssParams.bpuGHRWidth.W))
     val prediction_history = Input(Valid(new Bundle {
       val ftq_ptr = new FtqPtr
       val history = UInt(ssParams.bpuGHRWidth.W)
     }))
+
+    // Instruction completion and redirect handling.
     val writebacks = Input(Vec(2, Valid(new FtqCompletionWriteback)))
     val trailing_half = Input(Valid(new FtqPtr))
     val redirect = Input(Valid(new FtqCompletionRedirect))
     val flush_younger = Input(Valid(new FtqPtr))
     val flush_younger_slots = Input(Valid(new FtqPtr))
+
+    // Backend retirement and scalar training consumption.
     val commits = Input(Vec(ssParams.commitWidth, Valid(new FtqCommitEvent)))
     val head = Input(new FtqPtr)
     val train_issue = Input(Bool())
     val retire = Input(Valid(new FtqPtr))
+
     val head_complete = Output(Bool())
+
     // Passive attribution of an incomplete head. Unknown has priority when
     // both unknown and waiting parcels are present.
     val head_has_unknown = Output(Bool())
     val head_has_waiting = Output(Bool())
+
     val training = Output(Valid(new FtqTrainingRecord))
     val redirect_history = Output(Valid(UInt(ssParams.bpuGHRWidth.W)))
     val done = Output(Vec(ssParams.ftqSize, Vec(ssParams.bankWidth, Bool())))
@@ -76,16 +84,20 @@ class FtqCommitTracker(implicit p: Parameters) extends SSModule with HasCircular
   val unknown :: empty :: waiting :: committed :: flushed :: Nil = Enum(5)
   val states = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(
     VecInit(Seq.fill(ssParams.bankWidth)(unknown)))))
+
+  // Ownership outlives local frontend corrections when ROB work survives.
   val owner_valid = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(false.B)))
   val owner_flag = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(false.B)))
   val orphan_valid = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(false.B)))
   val orphan_flag = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(false.B)))
+
   val cfi_committed = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(
     VecInit(Seq.fill(ssParams.bankWidth)(false.B)))))
   val cfi_trained = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(
     VecInit(Seq.fill(ssParams.bankWidth)(false.B)))))
   val records = Reg(Vec(ssParams.ftqSize, Vec(ssParams.bankWidth, new FtqTrainingRecord)))
   val checkpoints = Reg(Vec(ssParams.ftqSize, UInt(ssParams.bpuGHRWidth.W)))
+
   val branch_masks = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(0.U(ssParams.bankWidth.W))))
   val taken_masks = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(0.U(ssParams.bankWidth.W))))
   val actual_masks = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(0.U(ssParams.bankWidth.W))))
@@ -104,12 +116,14 @@ class FtqCommitTracker(implicit p: Parameters) extends SSModule with HasCircular
     }.reduce(_ | _)
     val has_writeback = wb_matches.reduce(_ || _)
     val trailing = io.trailing_half.valid && io.trailing_half.bits === owner && owner_valid(entry)
+
     val wb_branches = io.writebacks.zip(wb_matches).map { case (w, hit) =>
       Mux(hit, w.bits.branch_mask & w.bits.instruction_mask, 0.U(ssParams.bankWidth.W))
     }.reduce(_ | _)
     val wb_takens = io.writebacks.zip(wb_matches).map { case (w, hit) =>
       Mux(hit, w.bits.taken_mask & w.bits.instruction_mask, 0.U(ssParams.bankWidth.W))
     }.reduce(_ | _)
+
     val committed_branches = VecInit((0 until ssParams.bankWidth).map { slot =>
       io.commits.map(c => c.valid && !c.bits.is_walk && c.bits.ftq_ptr === owner &&
         c.bits.pc(log2Ceil(ssParams.bankWidth), 1) === slot.U &&
@@ -120,18 +134,22 @@ class FtqCommitTracker(implicit p: Parameters) extends SSModule with HasCircular
         c.bits.pc(log2Ceil(ssParams.bankWidth), 1) === slot.U &&
         c.bits.is_cfi && c.bits.resolved && c.bits.cfi_type === CFI_BR && c.bits.taken).reduce(_ || _)
     }).asUInt
+
     val decoded_branches = (branch_masks(entry) & ~wb_mask) | wb_branches
     val predicted_takens = (taken_masks(entry) & ~wb_mask) | wb_takens
     val all_actual = actual_masks(entry) | committed_branches
     val all_actual_taken = (actual_takens(entry) & ~committed_branches) | committed_takens
+
     recovery_branches(entry) := decoded_branches | all_actual
     recovery_takens(entry) := (predicted_takens & ~all_actual) | all_actual_taken
+
     when (owner_valid(entry)) {
       branch_masks(entry) := decoded_branches
       taken_masks(entry) := predicted_takens
       actual_masks(entry) := all_actual
       actual_takens(entry) := all_actual_taken
     }
+
     when (io.prediction_history.valid && io.prediction_history.bits.ftq_ptr === owner && owner_valid(entry)) {
       checkpoints(entry) := io.prediction_history.bits.history
     }
@@ -139,10 +157,13 @@ class FtqCommitTracker(implicit p: Parameters) extends SSModule with HasCircular
     for (slot <- 0 until ssParams.bankWidth) {
       io.done(entry)(slot) := states(entry)(slot) === empty ||
         states(entry)(slot) === committed || states(entry)(slot) === flushed
+
       val required = wb_mask(slot) || (if (slot == ssParams.bankWidth - 1) trailing else false.B)
+
       when (has_writeback && states(entry)(slot) === unknown) {
         states(entry)(slot) := Mux(required, waiting, empty)
       }
+
       when (required && (states(entry)(slot) === unknown || states(entry)(slot) === empty)) {
         states(entry)(slot) := waiting
       }
@@ -151,6 +172,7 @@ class FtqCommitTracker(implicit p: Parameters) extends SSModule with HasCircular
         c.valid && !c.bits.is_walk && c.bits.ftq_ptr === owner &&
           c.bits.pc(log2Ceil(ssParams.bankWidth), 1) === slot.U
       }
+
       for ((c, lane) <- io.commits.zipWithIndex) {
         when (commits_here(lane) && owner_valid(entry)) {
           states(entry)(slot) := committed
@@ -170,6 +192,7 @@ class FtqCommitTracker(implicit p: Parameters) extends SSModule with HasCircular
       val discard = io.redirect.valid && io.redirect.bits.ftq_ptr === owner &&
         (slot.U > io.redirect.bits.offset ||
           (io.redirect.bits.flush_itself && slot.U === io.redirect.bits.offset))
+
       when (discard && owner_valid(entry) && states(entry)(slot) =/= committed && !commits_here.reduce(_ || _)) {
         states(entry)(slot) := flushed
         cfi_committed(entry)(slot) := false.B
@@ -180,6 +203,7 @@ class FtqCommitTracker(implicit p: Parameters) extends SSModule with HasCircular
     when (io.flush_younger.valid && owner_valid(entry) && isAfter(owner, io.flush_younger.bits)) {
       owner_valid(entry) := false.B
     }
+
     // A local IFU correction discards younger frontend parcels, but does not
     // flush the ROB. Keep their generation owner alive until any surviving
     // ROB commits retire it; only a backend/BPU flush may invalidate ownerValid.
@@ -193,6 +217,7 @@ class FtqCommitTracker(implicit p: Parameters) extends SSModule with HasCircular
           c.valid && !c.bits.is_walk && c.bits.ftq_ptr === owner &&
             c.bits.pc(log2Ceil(ssParams.bankWidth), 1) === slot.U
         }.reduce(_ || _)
+
         when (!commits_here) {
           states(entry)(slot) := flushed
           cfi_committed(entry)(slot) := false.B
@@ -200,11 +225,13 @@ class FtqCommitTracker(implicit p: Parameters) extends SSModule with HasCircular
         }
       }
     }
+
     when (io.retire.valid && io.retire.bits === owner) {
       orphan_valid(entry) := true.B
       orphan_flag(entry) := owner_flag(entry)
       owner_valid(entry) := false.B
     }
+
     when (io.allocate.valid && io.allocate.bits.value === entry.U) {
       assert(!owner_valid(entry) || (io.retire.valid && io.retire.bits === owner),
         "FTQ allocation overwrote a surviving generation")
@@ -223,6 +250,7 @@ class FtqCommitTracker(implicit p: Parameters) extends SSModule with HasCircular
   }
 
   val redirect_owner = io.redirect.bits.ftq_ptr
+
   io.redirect_history.valid := io.redirect.valid && owner_valid(redirect_owner.value) &&
     owner_flag(redirect_owner.value) === redirect_owner.flag
   var recovered = checkpoints(redirect_owner.value)
@@ -264,6 +292,7 @@ class FtqCommitTracker(implicit p: Parameters) extends SSModule with HasCircular
   val head_unknown_slots = VecInit((0 until ssParams.bankWidth).map { slot =>
     head_owned && states(io.head.value)(slot) === unknown
   })
+
   val head_waiting_slots = VecInit((0 until ssParams.bankWidth).map { slot =>
     head_owned && states(io.head.value)(slot) === waiting
   })
@@ -273,7 +302,9 @@ class FtqCommitTracker(implicit p: Parameters) extends SSModule with HasCircular
   val pending_cfis = VecInit((0 until ssParams.bankWidth).map { slot =>
     cfi_committed(io.head.value)(slot) && !cfi_trained(io.head.value)(slot)
   })
+
   val selected_slot = PriorityEncoder(pending_cfis)
+
   io.training.valid := io.head_complete && pending_cfis.asUInt.orR
   io.training.bits := Mux(io.training.valid, records(io.head.value)(selected_slot),
     0.U.asTypeOf(new FtqTrainingRecord))

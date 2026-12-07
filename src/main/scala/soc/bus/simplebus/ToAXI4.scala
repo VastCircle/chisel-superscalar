@@ -37,8 +37,6 @@ object BoolStopWatch {
   }
 }
 
-
-
 class AXI42SimpleBusConverter() extends Module {
   val idBits = 18
   val io = IO(new Bundle {

@@ -16,7 +16,11 @@ class PerformanceWindowControl extends Bundle {
 }
 
 /** Count (start, stop] CPU cycles, including events on the stop cycle. */
-class PerformanceCounterBank(entries: Int, counterWidth: Int = 64, incrementWidth: Int = 8) extends Module {
+class PerformanceCounterBank(
+  entries: Int,
+  counterWidth: Int = 64,
+  incrementWidth: Int = 8
+) extends Module {
   require(entries > 0 && counterWidth >= incrementWidth && incrementWidth > 0)
   val io = IO(new Bundle {
     val control = Input(new PerformanceWindowControl)
@@ -24,8 +28,10 @@ class PerformanceCounterBank(entries: Int, counterWidth: Int = 64, incrementWidt
     val totals = Output(Vec(entries, UInt(counterWidth.W)))
     val snapshot = Output(Vec(entries, UInt(counterWidth.W)))
   })
+
   val counters = RegInit(VecInit(Seq.fill(entries)(0.U(counterWidth.W))))
   val next = Wire(Vec(entries, UInt(counterWidth.W)))
+
   for (i <- 0 until entries) {
     next(i) := counters(i)
     when (io.control.clear) {
@@ -34,6 +40,7 @@ class PerformanceCounterBank(entries: Int, counterWidth: Int = 64, incrementWidt
       next(i) := counters(i) + io.increments(i)
     }
   }
+
   counters := next
   io.totals := counters
   io.snapshot := next
@@ -48,15 +55,19 @@ class PerformanceWindowController(emitPrints: Boolean = true) extends Module {
     val complete = Output(Bool())
     val span_cycles = Output(UInt(64.W))
   })
+
   val active = RegInit(false.B)
   val window_id = RegInit(0.U(32.W))
   val cycles = RegInit(0.U(64.W))
   val begin = RegInit(0.U(64.W))
+
   cycles := cycles + 1.U
+
   val start_marker = io.uart.valid && io.uart.bits === 2.U
   val stop_marker = io.uart.valid && io.uart.bits === 3.U
   val start = start_marker && !active && !io.terminal
   val dump = active && (stop_marker || io.terminal)
+
   when (start) {
     active := true.B
     window_id := window_id + 1.U
@@ -64,22 +75,27 @@ class PerformanceWindowController(emitPrints: Boolean = true) extends Module {
   }.elsewhen (dump) {
     active := false.B
   }
+
   io.control.active := active
   io.control.clear := start
   io.control.dump := dump
   io.control.window_id := window_id
   io.complete := stop_marker && active
   io.span_cycles := Mux(active, cycles - begin, 0.U)
+
   if (emitPrints) {
     when (start) {
       printf(p"[PERF_BEGIN] id=${window_id + 1.U} cycle=$cycles\n")
     }
+
     when (dump) {
       printf(p"[PERF_WINDOW] id=$window_id begin=$begin end=$cycles cycles=${cycles - begin} complete=${io.complete}\n")
     }
+
     when (start_marker && active) {
       printf(p"[PERF_WARNING] id=$window_id nested_start_ignored\n")
     }
+
     when (stop_marker && !active) {
       printf(p"[PERF_WARNING] id=$window_id stop_without_start\n")
     }
@@ -106,11 +122,13 @@ object PerformanceAnalysis {
       val control = WireDefault(0.U.asTypeOf(new PerformanceWindowControl))
       BoringUtils.addSink(control, controlName, disableDedup = true)
       val bank = Module(new PerformanceCounterBank(events.size, incrementWidth = width))
+
       bank.io.control := control
       for (((_, event), index) <- events.zipWithIndex) {
         require(event.getWidth <= width, s"performance event $scope.${events(index)._1} exceeds $width bits")
         bank.io.increments(index) := event
       }
+
       when (control.dump) {
         for (((name, _), index) <- events.zipWithIndex) {
           printf(p"[PERF_EVENT] id=${control.window_id} scope=$scope name=$name value=${bank.io.snapshot(index)}\n")
@@ -124,7 +142,12 @@ object PerformanceAnalysis {
     if (p(PerformanceAnalysisEnabledKey)) {
       val control = WireDefault(0.U.asTypeOf(new PerformanceWindowControl))
       BoringUtils.addSink(control, controlName, disableDedup = true)
-      val bank = Module(new PerformanceDistribution(samples.size, samples.map(_.bits.getWidth).max, boundaries))
+      val bank = Module(new PerformanceDistribution(
+        samples.size,
+        samples.map(_.bits.getWidth).max,
+        boundaries
+      ))
+
       bank.io.control := control
       bank.io.samples.zip(samples).foreach { case (port, sample) => port := sample }
       when(control.dump) {
@@ -140,17 +163,22 @@ object PerformanceAnalysis {
 class PerformanceDistribution(lanes: Int, sampleWidth: Int, boundaries: Seq[Int], counterWidth: Int = 64)
   extends Module {
   require(lanes > 0 && sampleWidth > 0 && counterWidth >= sampleWidth)
-  require(boundaries.nonEmpty && boundaries.head == 0 && boundaries.sliding(2).forall(x => x.size < 2 || x(0) < x(1)))
+  require(
+    boundaries.nonEmpty && boundaries.head == 0 &&
+      boundaries.sliding(2).forall(x => x.size < 2 || x(0) < x(1))
+  )
   val binNames = boundaries.indices.map { i =>
     if (i + 1 == boundaries.size) s"bin_${boundaries(i)}_inf"
     else s"bin_${boundaries(i)}_${boundaries(i + 1)}"
   }
+
   val names = Seq("samples", "sum", "max", "sum_overflow") ++ binNames
   val io = IO(new Bundle {
     val control = Input(new PerformanceWindowControl)
     val samples = Flipped(Vec(lanes, Valid(UInt(sampleWidth.W))))
     val snapshot = Output(Vec(names.size, UInt(counterWidth.W)))
   })
+
   val totals = RegInit(VecInit(Seq.fill(names.size)(0.U(counterWidth.W))))
   val next = WireInit(totals)
   val count = PopCount(io.samples.map(_.valid))
@@ -170,7 +198,10 @@ class PerformanceDistribution(lanes: Int, sampleWidth: Int, boundaries: Seq[Int]
       next(4 + i) := totals(4 + i) + PopCount(hits)
     }
   }
-  when(io.control.clear) { next.foreach(_ := 0.U) }
+
+  when(io.control.clear) {
+    next.foreach(_ := 0.U)
+  }
   totals := next
   io.snapshot := next
 }

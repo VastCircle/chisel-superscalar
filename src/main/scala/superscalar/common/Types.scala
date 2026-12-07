@@ -4,11 +4,8 @@ import chisel3._
 
 import org.chipsalliance.cde.config.Parameters
 
-
-
 // class SSBundle(implicit val p: Parameters) extends freechips.rocketchip.util.ParameterizedBundle
 //   with HasSSCoreParams
-
 
 // trait HasSSCoreParams extends freechips.rocketchip.tile.HasCoreParameters
 // {
@@ -24,15 +21,12 @@ trait HasSSCoreParams extends HasSuperScalarCoreParameter
   lazy val ssParams: SSCoreParams = p(SSCoreParamsKey)
 }
 
-
 class SSBundle(implicit val p: Parameters) extends Bundle
     with HasSSCoreParams
 
 class CoreInterruptCause(implicit p: Parameters) extends SSBundle {
   val cause = UInt(ssParams.xlen.W)
 }
-
-
 
 abstract class SSModule(implicit val p: Parameters) extends Module
     with HasSSCoreParams // with RequireAsyncReset  // Temporarily disabled for Difftest compatibility

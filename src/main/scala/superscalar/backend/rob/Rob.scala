@@ -1,6 +1,5 @@
 package superscalar.backend.rob
 
-
 import chisel3._
 import chisel3.util._
 import org.chipsalliance.cde.config.Parameters
@@ -12,9 +11,6 @@ import utility._
 import freechips.rocketchip.regmapper.RRTestCombinational.delay
 import difftest._
 
-
-
-
 import superscalar.frontend._
 import _root_.superscalar.RedirectBundle
 import _root_.superscalar.FenceReq
@@ -25,9 +21,7 @@ import freechips.rocketchip.rocket.Instructions.SFENCE_VMA
 import freechips.rocketchip.rocket.Instructions.{FENCE, FENCE_I}
 import superscalar.mmu.SfenceReq
 
-
 // TODO: 目前rob 用 reg来实现
-
 
 class RobEntry(implicit p: Parameters) extends SSBundle {
 
@@ -62,13 +56,13 @@ class RobEntry(implicit p: Parameters) extends SSBundle {
 
   val uses_ldq         = Bool()
   val uses_stq         = Bool()
+
   // Retained only for passive head-stall attribution. The ROB control
   // continues to use executed; these bits do not affect commit behavior.
   val fu_code           = Vec(FC_SZ, Bool())
   val is_unique = Bool()
   val flush_on_commit = Bool()
   val sfence = Valid(new SfenceReq)
-
 
   val ftq_ptr = new FtqPtr  // 通过ftq表项和 offset 就可以直接寻址pc
 
@@ -96,18 +90,13 @@ class RobIO(implicit p: Parameters) extends SSBundle {
   // commit 相关
   val commit = Output(Vec(ssParams.commitWidth, new RobEntry))
 
-
-
 }
-
-
 
 // Rob 指针
 class RobPtr(entries: Int) extends CircularQueuePtr[RobPtr](
       entries
     ) {
   def this()(implicit p: Parameters) = this(p(SSCoreParamsKey).robSize)
-
 
   def needFlush(redirect: Valid[RedirectBundle]): Bool = {
     redirect.valid && (redirect.bits.rob_ptr < this || (redirect.bits.flush_itself && redirect.bits.rob_ptr === this))
@@ -117,14 +106,15 @@ class RobPtr(entries: Int) extends CircularQueuePtr[RobPtr](
 object RobPtr {
   def apply(f: Bool, v: UInt)(implicit p: Parameters): RobPtr = {
     val ptr = Wire(new RobPtr)
+
     ptr.flag  := f
     ptr.value := v
     ptr
   }
+
   def inverse(ptr: RobPtr)(implicit p: Parameters): RobPtr =
     apply(!ptr.flag, ptr.value)
 }
-
 
 // TODO:目前先把rob的表项用寄存器来表示
 /**
@@ -157,7 +147,6 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
       val addr = Output(UInt(log2Ceil(ssParams.numPregs).W))
       val data = Input(UInt(ssParams.xlen.W))
     })) else None
-
 
     // 调试和控制
     // val stall = Input(Bool())
@@ -206,9 +195,6 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   io.fence_req.valid := false.B
   io.fence_req.bits := 0.U.asTypeOf(new FenceReq)
 
-
-
-
   // ROB 存储堆 (使用 Reg 实现，FPGA 上通常映射为分布式 RAM)
   val rob_mem = RegInit(VecInit(Seq.fill(robSize)(0.U.asTypeOf(new RobEntry))))
   dontTouch(rob_mem)
@@ -221,33 +207,30 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   val s_idle :: s_wait_till_empty :: s_walk :: Nil = Enum(3)
   val state = RegInit(s_idle)
 
-  // ========== Walk 状态机 ==========
+  // Walk 状态机
   // Walk 指针：从 redirect.robPtr + 1 开始，逐步递增到 walkTarget
   val walk_ptr = RegInit(RobPtr(false.B, 0.U))
+
   // Walk 目标位置：保存 walk 开始时的 enqPtr，避免 walk 过程中 enqPtr 变化
   val walk_target = RegInit(RobPtr(false.B, 0.U))
 
-
-  // ========== Cycle and Instruction Counters ==========
+  // Cycle and Instruction Counters
   // Cycle counter: counts every clock cycle
   val cycle_cnt = RegInit(0.U(64.W))
+
   cycle_cnt := cycle_cnt + 1.U
 
   // Instruction counter: counts committed instructions (will be updated later)
   val instr_cnt = RegInit(0.U(64.W))
 
-
   // 计算当前 ROB 中的条目数量
   val valid_entries = distanceBetween(enq_ptr , deq_ptr)
   val rob_empty = valid_entries === 0.U
 
-
   dontTouch(valid_entries)
-
 
   // 计算剩余空间
   val free_entries = robSize.U - valid_entries
-
 
   io.to_dispatch.free_entry := free_entries
   io.to_dispatch.can_alloc := state === s_idle && !RegNext(state === s_walk)
@@ -255,8 +238,6 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   io.head_ptr := deq_ptr
 
   dontTouch(io.to_dispatch)
-
-
 
   // dispatch 阶段
   // val canDispatch = (0 until ssParams.dispatchWidth).map{ i => freeEntries >= PopCount(io.fromDispatch.take(i+1).map(_.valid))}
@@ -284,8 +265,6 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
   // assert(commit_cnt < 1000.U)
 
-
-
   // 这个valid 信号已经做好处理了,包括需要顺序的处理之类的
 
   // ready 信号是依赖于valid信号的,
@@ -301,6 +280,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
         rob_mem(idx.value).executed  := false.B // 刚分配，未执行
         rob_mem(idx.value).interrupt_safe := !uop.uses_ldq && !uop.uses_stq && !uop.is_atomic
         rob_mem(idx.value).exception := uop.exception
+
         // robMem(idx).is_mispred := false.B
         rob_mem(idx.value).pc        := uop.pc
         rob_mem(idx.value).ldst      := uop.ldst
@@ -336,7 +316,6 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
         rob_mem(idx.value).is_br := uop.br_type =/= B_N
         rob_mem(idx.value).has_snapshot := uop.has_snapshot
 
-
       }
     }
 
@@ -350,12 +329,14 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
       when (wb.valid) {
 
         val idx = wb.bits.rob_ptr.value // 假设 ExuOutput 包含 robIdx
+
         // 标记执行完成
         rob_mem(idx).executed := true.B
 
         // 如果发生异常，记录下来
         when (wb.bits.exception) {
           rob_mem(idx).exception := true.B
+
           // A fetch exception is allocated into the ROB before its CSR unit
           // observes it.  That CSR writeback has no memory address, so it
           // must not replace the faulting fetch vaddr saved at dispatch.
@@ -365,8 +346,10 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
             rob_mem(idx).exception_vec := wb.bits.exception_vec
             rob_mem(idx).trap_value := sextVAddrTo64(wb.bits.mem_addr)
           }
+
           // exceptionPC is already set during dispatch
         }
+
         when (wb.bits.sfence.valid) {
           rob_mem(idx).sfence := wb.bits.sfence
         }
@@ -378,6 +361,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
           rob_mem(idx).cfi_type := wb.bits.redirect.bits.cfi_type
           rob_mem(idx).cfi_idx := wb.bits.redirect.bits.cfi_idx
         }
+
           // 如果是分支指令且预测失败 (假设 ExuOutput 有 redirect 标志)
           // robMem(idx).is_mispred := wb.bits.redirect
         }
@@ -390,6 +374,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
       val head_entry = rob_mem(deq_ptr.value)
       val head_ready = state =/= s_walk && !io.redirect.valid && head_entry.valid && head_entry.executed && enq_ptr =/= deq_ptr  // 确保不是空 ROB 的情况
       val debug_head_flags = Wire(Vec(7, Bool()))
+
       debug_head_flags(0) := head_entry.uses_stq
       debug_head_flags(1) := head_entry.exception
       debug_head_flags(2) := head_entry.executed
@@ -448,6 +433,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
       // rob 提交逻辑
       // 3.1 扫描逻辑: 从 deqPtr 开始，找出连续 N 个 "executed=true" 的指令
       val can_commit_vec = Wire(Vec(ssParams.commitWidth, Bool()))
+
       // val commitMask   = Wire(Vec(ssParams.commitWidth, Bool()))
 
       // 异常阻断逻辑: 如果某条指令发生异常，它自己可以被标记为"处理中"，但它后面的指令不能提交
@@ -455,6 +441,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
       for (i <- 0 until ssParams.commitWidth) {
         val idx = deq_ptr + i.U
+
         // 检查: 1. 指针范围内有有效指令 2. 该指令已执行完 3. 之前没有遇到阻断
         val entry_exists = i.U <  distanceBetween(enq_ptr,deq_ptr)
         val entry_exception = rob_mem(idx.value).exception
@@ -480,14 +467,12 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
         )
       }
 
-
       // 生成掩码: 必须连续提交，比如 (1, 1, 0, 1) -> (1, 1, 0, 0)
       // 只要前面有一个不能提交，后面的都不能提交
   val commit_mask = VecInit(can_commit_vec.toSeq.scanLeft(true.B)(_ && _).tail)
 
   dontTouch(commit_mask)
   dontTouch(io.commit)
-
 
   io.commit <> DontCare
 
@@ -580,7 +565,6 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     }
   }
 
-
   // Walk 完成条件：walkPtr 已经到达 walkTarget
   val walk_done = walk_ptr >= walk_target
   val redirect_has_snapshot = io.redirect.valid && io.snapshot_resp.valid &&
@@ -618,9 +602,9 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     "head_redirect_blocked_cycles" -> (head_present_for_perf && io.redirect.valid).asUInt,
     "head_walk_cycles" -> (state === s_walk).asUInt
   ))
+
   val dispatched_unique = io.from_dispatch.map(x => x.valid && x.bits.is_unique).reduce(_ || _)
   val dispatched_block_younger = io.from_dispatch.map(x => x.valid && x.bits.block_younger).reduce(_ || _)
-
 
   // Walk 状态机转换
   switch (state) {
@@ -661,7 +645,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     }
   }
 
-  // ========== 分支预测错误检测和处理 ==========
+  // 分支预测错误检测和处理
   // 回退 ROB 指针：在 walk 完成时更新 enqPtr
   when (local_redirect_valid) {
     enq_ptr := deq_ptr + commit_count
@@ -702,10 +686,11 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
   // }
 
-  // ========== Difftest Integration ==========
+  // Difftest Integration
   // Create DiffInstrCommit probes for each commit port
   for (i <- 0 until ssParams.commitWidth) {
     val diff_instr_commit = DifftestModule(new DiffInstrCommit(ssParams.numPregs),delay = 2)
+
     diff_instr_commit.valid := io.commit(i).valid && io.commit(i).is_walk === false.B
     diff_instr_commit.pc := sextVAddrTo64(io.commit(i).pc)
     diff_instr_commit.instr := io.commit(i).inst
@@ -735,9 +720,11 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
     if (ssParams.enableDifftest) {
       io.commit_reg_read.get(i).addr := io.commit(i).pdest
+
       // RF read takes one cycle; the probe adds one more to match the
       // two-cycle DiffInstrCommit delay. Capture data per lane before batching.
       val diff_commit_data = DifftestModule(new DiffCommitData, delay = 1)
+
       diff_commit_data.coreid := 0.U
       diff_commit_data.index := i.U
       diff_commit_data.valid := RegNext(
@@ -746,7 +733,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
     }
   }
 
-  // ========== Architectural Register State Export ==========
+  // Architectural Register State Export
   // Export architectural register state when any instruction commits
   val any_commit = io.commit.map(_.valid).reduce(_ || _)
 
@@ -756,15 +743,15 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   }
 
   val diff_arch_int_reg_state = DifftestModule(new DiffArchIntRegState)
-  diff_arch_int_reg_state.coreid := 0.U  // Single core system
 
+  diff_arch_int_reg_state.coreid := 0.U  // Single core system
 
   diff_arch_int_reg_state.value(0) := 0.U
   for (i <- 1 until 32) {
     diff_arch_int_reg_state.value(i) := io.arch_reg_read(i).data
   }
 
-  // ========== Exception and Interrupt Reporting ==========
+  // Exception and Interrupt Reporting
 
   /**
    * Exception priority helper function
@@ -792,8 +779,8 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   }
 
   val diff_arch_event = DifftestModule(new DiffArchEvent, delay = 2, dontCare = false)
-  diff_arch_event.coreid := 0.U  // Single core system
 
+  diff_arch_event.coreid := 0.U  // Single core system
 
   diff_arch_event.valid := head_exception || interrupt_take
 
@@ -818,7 +805,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   diff_arch_event.irToHS := false.B
   diff_arch_event.irToVS := false.B
 
-  // ========== Simulation Control (Trap Event Reporting) ==========
+  // Simulation Control (Trap Event Reporting)
 
   /**
    * Detect ecall/ebreak instructions with exit semantics
@@ -848,6 +835,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
   // Create DiffTrapEvent probe
   val diff_trap_event = DifftestModule(new DiffTrapEvent, delay = 0, dontCare = false)
+
   diff_trap_event.coreid := 0.U  // Single core system
 
   // Detect if any committing instruction is a trap instruction (ecall/ebreak)
@@ -860,6 +848,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   val trap_flags = Wire(Vec(ssParams.commitWidth, Bool()))
   for (i <- 0 until ssParams.commitWidth) {
     val idx = deq_ptr + i.U
+
     trap_flags(i) := commit_mask(i) && isTrapInst(rob_mem(idx.value).instr)
   }
 
@@ -869,6 +858,7 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
 
   // Get the trap information for the first trap instruction
   val first_trap_ptr = deq_ptr + trap_idx
+
   trap_pc := sextVAddrTo64(rob_mem(first_trap_ptr.value).pc)
   trap_inst := rob_mem(first_trap_ptr.value).instr
 
@@ -885,6 +875,3 @@ class Rob(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelpe
   diff_trap_event.code := Mux(trap_commit, io.arch_reg_read(10).data, 0.U)
 
 }
-
-
-

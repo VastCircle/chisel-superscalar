@@ -29,7 +29,6 @@ class GShareWrapper(implicit p: Parameters) extends BasePredictor {
 
   io.doing_reset := gshare.io.doing_reset
 
-
   // 适配请求接口
   val gshare_req = Wire(Valid(new GShareReq))
   gshare_req.valid := io.req.valid && !gshare.io.doing_reset
@@ -44,7 +43,7 @@ class GShareWrapper(implicit p: Parameters) extends BasePredictor {
 
   gshare.io.flush        := io.flush
 
-  // ========= 对外响应：直接使用 GShare 内部按 fire 推进后的结果 =========
+  // 对外响应：直接使用 GShare 内部按 fire 推进后的结果
   io.resp.preds := VecInit((0 until ssParams.bankWidth).map { i =>
     val pred = Wire(new BranchPrediction)
     pred.taken := gshare.io.resp.preds(i).taken
@@ -109,9 +108,5 @@ class GShareWrapper(implicit p: Parameters) extends BasePredictor {
     gshare_update
   }
   gshare.io.update := gshare_update_port
-
-
-
-
 
 }

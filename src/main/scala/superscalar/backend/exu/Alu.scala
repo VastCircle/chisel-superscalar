@@ -1,6 +1,5 @@
 package superscalar.backend.exu
 
-
 import chisel3._
 import chisel3.util.{BitPat, Fill, Cat, Reverse, PriorityEncoderOH, PopCount, MuxLookup}
 import org.chipsalliance.cde.config.Parameters
@@ -64,7 +63,6 @@ object ALU {
 }
 
 import ALU._
-
 
 abstract class AbstractALU(implicit p: Parameters) extends SSModule()(p) {
   val io = IO(new Bundle {
@@ -176,7 +174,6 @@ class ALU(implicit p: Parameters) extends AbstractALU()(p) {
     FN_ROL -> rotout,
     FN_ROR -> rotout,
   ) else Nil))
-
 
   io.out := out
   if (xLen > 32) {

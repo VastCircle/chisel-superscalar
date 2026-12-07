@@ -19,6 +19,7 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
     val perf = Output(new Bundle {
       val acquire = Bool()
     })
+
     val mem = new TLBundle(SSTileLink.imemBundleParams(cacheConfig.sourceBits))
     val idle = Output(Bool())
   })
@@ -26,6 +27,7 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   import cacheConfig._
 
   val nMSHR = nMSHRs
+
   // Keep the historical register-oriented path available for comparison.
   // The SRAM configuration uses one physical read/write operation per array.
   private val singlePortedArrays = ssParams.storageType.isSram
@@ -44,6 +46,7 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   // - tag/data are the backing SRAMs
   // - vbArray is the valid-bit array written on allocate/refill
   val tag_array = SyncReadMem(numSets, Vec(numWays, UInt(tagBits.W)))
+
   // Data array is banked by cache line chunks.
   // One refill collects the whole line in registers first, then all banks are
   // updated together on the final refill beat (one cycle later for SRAM).
@@ -54,6 +57,7 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   // It does TLB lookup, hit/miss classification, and decides whether to
   // respond directly or allocate/wait for a miss backend entry.
   val pipe = Module(new ICachePipe(cacheConfig, nMSHR))
+
   pipe.io.req <> io.req
   pipe.io.resp <> io.resp
   pipe.io.redirect := io.redirect
@@ -78,10 +82,13 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   } else {
     tag_array.read(pipe.io.read_req.set_idx, pipe.io.read_req.valid)
   }
+
+  // Latch bank/row selection alongside the synchronous array request.
   val read_bank_idx = ICacheUtils.bankIndex(cacheConfig, pipe.io.read_req.row_idx)
   val read_bank_row_idx = ICacheUtils.bankRowIndex(cacheConfig, pipe.io.read_req.row_idx)
   val read_bank_idx_reg = RegEnable(read_bank_idx, 0.U(bankIdxBits.W), pipe.io.read_req.valid)
   val read_bank_row_idx_reg = RegEnable(read_bank_row_idx, 0.U(bankRowBits.W), pipe.io.read_req.valid)
+
   val bank_read_data = data_banks.zipWithIndex.map { case (bank_mem, bankIdx) =>
     val bank_read_enable = pipe.io.read_req.valid && read_bank_idx === bankIdx.U(bankIdxBits.W) &&
       (!singlePortedArrays.B || !refill_data_valid)
@@ -100,10 +107,12 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
       bank_mem.read(pipe.io.read_req.set_idx, pipe.io.read_req.valid && read_bank_idx === bankIdx.U(bankIdxBits.W))
     }
   }
+
   val selected_bank_data = Mux1H(
     (0 until numBanks).map(bankIdx => read_bank_idx_reg === bankIdx.U(bankIdxBits.W)),
     bank_read_data
   )
+
   val pipe_data_read =
     if (rowsPerBank == 1) {
       VecInit((0 until numWays).map(way => selected_bank_data(way)(0)))
@@ -117,6 +126,7 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   // It issues TileLink Get, collects the whole line, updates arrays, then
   // sends a full-line response back to the pipe.
   val miss = Module(new ICacheMissUnit(cacheConfig, nMSHR))
+
   miss.io.fencei := io.fencei
   miss.io.probe_pblock := pipe.io.miss_probe_pblock
   miss.io.probe_valid := pipe.io.miss_probe_valid
@@ -192,6 +202,7 @@ class ICache(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Parameters)
   when(pipe.io.alloc_clear_valid) {
     vb_after_alloc := vb_array.bitSet(Cat(pipe.io.alloc_clear_way, pipe.io.alloc_clear_set), false.B)
   }
+
   val vb_after_refill = WireDefault(vb_after_alloc)
   when(array_tag_write.valid) {
     vb_after_refill := vb_after_alloc.bitSet(Cat(array_tag_write.way, array_tag_write.set_idx), true.B)
@@ -214,6 +225,7 @@ class ICacheWrapper(cacheConfig: ICacheConfig = ICacheConfig())(implicit p: Para
   })
 
   val cache = Module(new ICache(cacheConfig))
+
   cache.io.req <> io.req
   cache.io.resp <> io.resp
   cache.io.mem <> io.mem

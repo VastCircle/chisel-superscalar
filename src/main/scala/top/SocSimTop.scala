@@ -23,6 +23,7 @@ private class SuperscalarSocDifftestConfig(storageType: StorageType, coreConfig:
   new Config((site, _, up) => {
     case DebugModuleKey => None
     case PerformanceAnalysisEnabledKey => performanceAnalysis
+
     // The SoC-level U280 debug Bundle is outside the LazyTile hierarchy, so
     // its widths must follow the same selected profile as the processor tile.
     case SSCoreParamsKey => SSCoreConfigs(coreConfig, SSCoreParams(storageType = storageType))
@@ -58,6 +59,7 @@ class SuperscalarSocSim(hardwareMemory: Boolean = false, dramSim3: Boolean = fal
 
   ldut.io_clocks.get.elements.values.foreach(_.clock := clock)
   val dutReset = (reset.asBool | ldut.debug.map(debug => AsyncResetReg(debug.ndreset)).getOrElse(false.B)).asBool
+
   ldut.io_clocks.get.elements.values.foreach(_.reset := dutReset)
 
   dut.dontTouchPorts()
@@ -65,6 +67,7 @@ class SuperscalarSocSim(hardwareMemory: Boolean = false, dramSim3: Boolean = fal
   require(!hardwareMemory || !dramSim3, "hardware memory and DRAMSim3 cannot be enabled together")
   private val hardwareMemPort = if (hardwareMemory) {
     val port = IO(chiselTypeOf(ldut.mem_axi4.head)).suggestName("mem_axi4_0")
+
     port <> ldut.mem_axi4.head
     Some(port)
   } else if (dramSim3) {
@@ -129,6 +132,7 @@ class SuperscalarSocSim(hardwareMemory: Boolean = false, dramSim3: Boolean = fal
   val perfControl = LogPerfControl()
   if (p(PerformanceAnalysisEnabledKey)) {
     val window = Module(new PerformanceWindowController)
+
     window.io.uart := uartOut
     window.io.terminal := perfControl.dump
     BoringUtils.addSource(window.io.control, PerformanceAnalysis.controlName, disableDedup = true)
@@ -145,6 +149,7 @@ class SuperscalarSocSim(hardwareMemory: Boolean = false, dramSim3: Boolean = fal
       "conditional_direction_correct" -> branchPredictionPerf.conditional_direction_correct
     ))
   }
+
   val cfiResolvedCounter = RegInit(0.U(64.W))
   val conditionalResolvedCounter = RegInit(0.U(64.W))
   val correctPredictionCounter = RegInit(0.U(64.W))
@@ -182,6 +187,7 @@ class SuperscalarSocSim(hardwareMemory: Boolean = false, dramSim3: Boolean = fal
       val hundredths = decimalChar(value % 10.U)
       (hundreds, tens, ones, tenths, hundredths)
     }
+
     val (overallHundreds, overallTens, overallOnes, overallTenths, overallHundredths) =
       percentageChars(overallAccuracy)
     val (conditionalHundreds, conditionalTens, conditionalOnes, conditionalTenths, conditionalHundredths) =

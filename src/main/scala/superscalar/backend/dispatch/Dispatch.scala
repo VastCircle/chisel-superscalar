@@ -9,16 +9,12 @@ import superscalar.backend.rob._
 import superscalar.lsu.LdqPtr
 import superscalar.lsu.StqPtr
 
-
 class FromLSUIO(implicit p: Parameters) extends SSBundle {
   val ldq_num = Input(UInt((log2Ceil(ssParams.loadQueueSize) + 1).W))
   val ldq_ptr = Input(new LdqPtr)
   val stq_num = Input(UInt((log2Ceil(ssParams.storeQueueSize) + 1).W))
   val stq_ptr = Input(new StqPtr)
 }
-
-
-
 
 class DispatchIO (implicit p: Parameters) extends SSBundle {
 
@@ -55,7 +51,6 @@ class DispatchIO (implicit p: Parameters) extends SSBundle {
 
 }
 
-
 class Dispatch(implicit p: Parameters) extends SSModule {
     val io = IO(new DispatchIO)
 
@@ -77,7 +72,6 @@ class Dispatch(implicit p: Parameters) extends SSModule {
   dontTouch(free_issue_queues)
   dontTouch(free_rob_queues)
 
-
   val out_uop = VecInit(io.from_rename.map(_.bits))
 
   val perf_resources = if (p(superscalar.perf.PerformanceAnalysisEnabledKey)) {
@@ -86,7 +80,6 @@ class Dispatch(implicit p: Parameters) extends SSModule {
       superscalar.perf.PipelinePerformance.resourceName, disableDedup = true)
     Some(observations)
   } else None
-
 
   val final_readys = (0 until ssParams.dispatchWidth).scanLeft(false.B) {case (acc,i) =>
     val before_data = io.from_rename.take(i)
@@ -119,8 +112,6 @@ class Dispatch(implicit p: Parameters) extends SSModule {
       observations(i).iq_type := now_data.bits.iq_type.asUInt
     }
 
-
-
     dontTouch(now_data)
     // dontTouch(before_rob_cnt)
     // dontTouch(before_valid_cnt)
@@ -129,8 +120,6 @@ class Dispatch(implicit p: Parameters) extends SSModule {
     dontTouch(free_rob)
     dontTouch(unique_ready)
 
-
-
     // 这样做的原因就是，如果前面的是valid 但是没有握手成功，后面的都不应该成功了
     // 这里没有必要处理stall,因为rename 那边的fire 已经处理了
     // (stq_ready && ldq_ready  && iq_ready && rob_ready && now_data.valid && !(v && !acc) ,now_data.valid)
@@ -138,15 +127,10 @@ class Dispatch(implicit p: Parameters) extends SSModule {
 
   }.tail
 
-
-
-
-
   val final_fires_vec = VecInit(io.from_rename.map(_.valid))
 
   val use_ldq_vec = VecInit(io.from_rename.map(_.bits.uses_ldq))
   val use_stq_vec = VecInit(io.from_rename.map(_.bits.uses_stq))
-
 
   out_uop.zipWithIndex.map{case (uop,i) =>
     uop.rob_ptr  := io.robptr + PopCount(final_fires_vec.take(i))
@@ -155,18 +139,15 @@ class Dispatch(implicit p: Parameters) extends SSModule {
     uop.stq_ptr    := io.from_lsu.stq_ptr + PopCount(final_fires_vec.zip(use_stq_vec).map{case(a,b)=>a&b}.take(i))
   }
 
-
   dontTouch(final_fires_vec)
 
   io.from_rename.zipWithIndex.foreach{ case (ren_uop, i) =>
     ren_uop.ready := final_readys(i) && can_alloc
   }
 
-
   (0 until ssParams.issueParams.length).foreach{i =>
 
     val issueParam = ssParams.issueParams(i)
-
 
     io.to_issue(i).zipWithIndex.foreach{ case (issue_uop, j) =>
       issue_uop.valid := final_fires_vec(j) && io.from_rename(j).bits.iq_type(issueParam.iqType)
@@ -182,7 +163,6 @@ class Dispatch(implicit p: Parameters) extends SSModule {
     lsu_uop.bits  := out_uop(i)
   }
 
-
   for (i <- 0 until ssParams.dispatchWidth) {
     val rob_uop = io.to_rob(i)
 
@@ -192,8 +172,4 @@ class Dispatch(implicit p: Parameters) extends SSModule {
 
   }
 
-
-
 }
-
-

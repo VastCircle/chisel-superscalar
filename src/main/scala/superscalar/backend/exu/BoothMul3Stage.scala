@@ -17,9 +17,8 @@ class BoothMul3Stage(val width: Int = 64) extends Module {
     val p         = Output(UInt(proW.W))
   })
 
-  // =========================================================================
   // Stage 1: Booth Encoding & Partial Product Generation (极简 65-bit)
-  // =========================================================================
+
   val pp_next = Wire(Vec(groups, UInt(ppW.W)))
   val carry_next = Wire(Vec(groups, Bool()))
 
@@ -76,9 +75,8 @@ class BoothMul3Stage(val width: Int = 64) extends Module {
     carry_reg(i) := RegEnable(carry_next(i),io.fire(0))
   }
 
-  // =========================================================================
   // Stage 2: Dynamic Sign Extension & 4:2 Compressor Tree
-  // =========================================================================
+
   val pp_expanded = Wire(Vec(groups, UInt(proW.W)))
 
   for (i <- 0 until groups) {
@@ -159,13 +157,11 @@ class BoothMul3Stage(val width: Int = 64) extends Module {
     }
   }
 
-
   val sum2_reg = RegEnable(sum2_comb,io.fire(1))
   val carry2_reg = RegEnable(carry2_comb,io.fire(1))
 
-  // =========================================================================
   // Stage 3: Final Addition (CPA)
-  // =========================================================================
+
   val p = WireInit(0.U(proW.W))
 
   p := sum2_reg + carry2_reg

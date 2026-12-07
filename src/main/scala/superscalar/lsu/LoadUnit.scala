@@ -72,7 +72,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
 
   private val backendParams = BackendParams()
 
-  // ========== 流水线控制信号 ==========
+  // 流水线控制信号
 
   // 各阶段的valid和ready信号
   val s0_valid,s1_valid,s2_valid,s3_valid = Wire(Bool())
@@ -80,8 +80,6 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val s0_flush,s1_flush,s2_flush,s3_flush = Wire(Bool())
 
   val s0_fire,s1_fire,s2_fire,s3_fire = Wire(Bool())
-
-
 
   dontTouch(s0_fire)
   dontTouch(s1_fire)
@@ -91,7 +89,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   dontTouch(s1_ready)
   dontTouch(s2_ready)
 
-  // ========== Stage 0: TLB and DCache Tag Access ==========
+  // Stage 0: TLB and DCache Tag Access
   // 选择请求来源：重发请求优先于新请求
   s0_valid := io.replay.valid || io.mem_req.valid
 
@@ -102,7 +100,6 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   s0_replay_req.paddr_valid := io.replay.bits.paddr_valid
   s0_replay_req.paddr := io.replay.bits.paddr
   s0_replay_req.data := 0.U
-
 
   val s0_req = Mux(io.replay.valid, s0_replay_req, io.mem_req.bits)
 
@@ -115,7 +112,6 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
     2.U -> (s0_req.vaddr(1, 0) =/= 0.U), // Word: 检查低2位
     3.U -> (s0_req.vaddr(2, 0) =/= 0.U)  // Double: 检查低3位
   ))
-
 
   // 检查是否跨16B边界
   val s0_cross_16b = (s0_req.vaddr(3, 0) + (1.U << s0_req.uop.mem_size)) > 16.U
@@ -145,7 +141,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.tlb.req.bits.is_paddr := s0_req.paddr_valid
 
   // DCache tag 访问
-  // ========== Stage 0 -> Stage 1 流水线寄存器 ==========
+  // Stage 0 -> Stage 1 流水线寄存器
 
   // s1_valid的更新逻辑
   s1_valid := generatePipeControl(s0_fire,s1_fire,s1_flush)
@@ -155,7 +151,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
 
   s1_flush := s1_req.uop.rob_ptr.needFlush(io.redirect)
 
-  // ========== Stage 1: DCache Data Access and Store Forwarding ==========
+  // Stage 1: DCache Data Access and Store Forwarding
 
   val s1_paddr = DataHoldBypass(io.tlb.resp.paddr, RegNext(s0_fire))
   val s1_tlb_miss = DataHoldBypass(io.tlb.resp.miss, RegNext(s0_fire))
@@ -190,7 +186,6 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
       RegNext(s0_fire)
     )
   )
-
 
   // 合并异常
   val s1_has_exception = s1_misalign_exception || s1_tlb_exception
@@ -267,11 +262,9 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.uncache.valid := false.B
   io.uncache.bits := 0.U.asTypeOf(new LoadUncacheReq)
 
-
-  // ========== Stage 1 -> Stage 2 流水线寄存器 ==========
+  // Stage 1 -> Stage 2 流水线寄存器
 
   s2_valid := generatePipeControl(s1_fire, s2_fire, s2_flush)
-
 
   // s2_ready取决于s3是否能接收或s2当前为空
   s2_ready := !s2_valid || s3_ready || s2_flush
@@ -338,7 +331,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   }
   val s2_store_conflict = s2_conflict_seen || s2_conflict_now
 
-  // ========== Stage 2: RAW Check and Replay Decision ==========
+  // Stage 2: RAW Check and Replay Decision
 
   // 接收 DCache 响应
   // DCache completes S2 without waiting for LoadUnit writeback. Preserve
@@ -428,7 +421,6 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   val offset = s2_req.vaddr(2, 0)
   s2_merged_data := (s2_dcache_data >> (offset << 3)).asTypeOf(s2_merged_data)  // 默认使用 dcache 数据
 
-
   // Byte masks already encode source hits. Keep the overall hit/coverage
   // reductions on replay control rather than feeding them back into data.
   when (s2_forward_valid && s2_forward_data_ready.asUInt.andR) {
@@ -443,7 +435,6 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   // requested load width are discarded by LoadDataGen in S3.
   val s2_data_raw = s2_merged_data.asUInt
 
-
   dontTouch(s2_need_replay)
 
   // RAW violation会导致flush，不传递到s3
@@ -457,7 +448,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
 
   dontTouch(io.dcache.from_dcache.s0_ready)
 
-  // ========== Stage 2 -> Stage 3 流水线寄存器 ==========
+  // Stage 2 -> Stage 3 流水线寄存器
 
   s3_valid := generatePipeControl(s2_fire, s3_fire, s3_flush)
   // Faults complete locally even when PMA classifies the address as MMIO.
@@ -500,7 +491,7 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.raw_in_flight.bits.uop := s3_req.uop
   io.raw_in_flight.bits.paddr := s3_paddr
 
-  // ========== Stage 3: Writeback ==========
+  // Stage 3: Writeback
 
   dontTouch(io.write_back)
 
@@ -514,7 +505,6 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.write_back.bits.data := Mux(s3_has_exception, s3_exception_cause, s3_data)
   io.write_back.bits.debug_pc := s3_req.uop.pc
 
-
   io.write_back.bits.redirect <> DontCare
 
   io.write_back.bits.rob_ptr := s3_req.uop.rob_ptr
@@ -526,7 +516,6 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.write_back.bits.mem_addr := s3_req.vaddr
   io.write_back.bits.is_mmio := s3_mmio
   io.write_back.bits.sfence := 0.U.asTypeOf(io.write_back.bits.sfence)
-
 
   // 更新 LoadQueue（使用Decoupled握手）
   io.lq.update.valid := s3_fire && !s3_uncache

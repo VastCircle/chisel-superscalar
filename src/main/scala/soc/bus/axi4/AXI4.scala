@@ -7,7 +7,6 @@ import chisel3.util._
 
 import superscalar.common._
 
-
 object AXI4Parameters extends HasSuperScalarCoreParameter  {
   // These are all fixed by the AXI4 standard:
   val lenBits   = 8
@@ -78,7 +77,6 @@ class AXI4LiteBundleB extends Bundle {
 
 class AXI4LiteBundleR(override val dataBits: Int = AXI4Parameters.dataBits) extends AXI4LiteBundleB with AXI4HasData
 
-
 class AXI4Lite extends Bundle {
   val aw = Decoupled(new AXI4LiteBundleA)
   val w  = Decoupled(new AXI4LiteBundleW)
@@ -86,7 +84,6 @@ class AXI4Lite extends Bundle {
   val ar = Decoupled(new AXI4LiteBundleA)
   val r  = Flipped(Decoupled(new AXI4LiteBundleR))
 }
-
 
 // AXI4-full
 
@@ -112,7 +109,6 @@ class AXI4BundleB(override val idBits: Int) extends AXI4LiteBundleB with AXI4Has
 class AXI4BundleR(override val dataBits: Int, override val idBits: Int) extends AXI4LiteBundleR(dataBits) with AXI4HasLast with AXI4HasId with AXI4HasUser {
   override def toPrintable: Printable = p"resp = ${resp}, id = ${id}, data = ${Hexadecimal(data)}, last = ${last}"
 }
-
 
 class AXI4(val dataBits: Int = AXI4Parameters.dataBits, val idBits: Int = AXI4Parameters.idBits) extends AXI4Lite {
   override val aw = Decoupled(new AXI4BundleA(idBits))

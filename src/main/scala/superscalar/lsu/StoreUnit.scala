@@ -59,14 +59,13 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
 
   private val backendParams = BackendParams()
 
-
-  // ========== 流水线控制信号（与 LoadUnit 风格一致） ==========
+  // 流水线控制信号（与 LoadUnit 风格一致）
   val s0_valid, s1_valid, s2_valid, s3_valid = WireInit(false.B)
   val s0_ready, s1_ready, s2_ready, s3_ready = WireInit(false.B)
   val s0_fire, s1_fire, s2_fire, s3_fire = WireInit(false.B)
   val s0_flush, s1_flush, s2_flush, s3_flush = WireInit(false.B)
 
-  // ========== Stage 0: TLB Access ==========
+  // Stage 0: TLB Access
   s0_valid := io.replay.valid || io.mem_req.valid
   val s0_req = Mux(io.replay.valid, io.replay.bits, io.mem_req.bits)
 
@@ -91,7 +90,6 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   io.mem_req.ready := !io.replay.valid && s0_ready
   io.replay.ready := s0_ready
 
-
   // TLB 请求
   // TLBReq 沿用旧契约：当 is_paddr=1 时，vaddr 字段实际承载物理地址。
   io.tlb.req.valid := s0_fire && !s0_misalign_exception
@@ -100,13 +98,12 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   io.tlb.req.bits.size := s0_req.uop.mem_size
   io.tlb.req.bits.is_paddr := s0_req.paddr_valid
 
-  // ========== Stage 1: RAW Violation Check ==========
+  // Stage 1: RAW Violation Check
 
   // s1_valid/ready/fire
   s1_valid := generatePipeControl(s0_fire, s1_fire, s1_flush)
   s1_ready := !s1_valid || s2_ready || s1_flush
   s1_fire := s1_valid && s2_ready && !s1_flush
-
 
   val s1_tlb_valid = RegEnable(io.tlb.req.valid, s0_fire)
   val s1_req = RegEnable(s0_req, 0.U.asTypeOf(s0_req), s0_fire)
@@ -144,7 +141,6 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
 
   s1_flush := s1_req.uop.rob_ptr.needFlush(io.redirect)
 
-
   // 合并异常：对齐异常优先于TLB异常
   val s1_has_exception = s1_misalign_exception || s1_tlb_exception
   val s1_exception_cause = Mux(s1_misalign_exception,
@@ -161,7 +157,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
     s1_pmp_hold_mmio := io.tlb.resp.pmp_mmio
   }
 
-  // ========== Stage 2: Update StoreQueue ==========
+  // Stage 2: Update StoreQueue
 
   // s2_valid/ready/fire
   s2_valid := generatePipeControl(s1_fire, s2_fire, s2_flush)
@@ -239,7 +235,7 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   io.lq_raw.check.bits.paddr := s2_paddr
   io.lq_raw.check.bits.mask := GenWriteMask(s2_req.vaddr, s2_req.uop.mem_size)
 
-  // ========== Stage 3: Writeback ==========
+  // Stage 3: Writeback
 
   // s3_valid/ready/fire
   s3_ready := io.write_back.ready || s3_flush
@@ -252,7 +248,6 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   val s3_exception_cause = RegEnable(s2_exception_cause, 0.U(ssParams.xlen.W), s2_fire)
   val s3_paddr = RegEnable(s2_paddr, 0.U(pAddrBits.W), s2_fire)
   val s3_mmio = RegEnable(s2_mmio, false.B, s2_fire)
-
 
   val s3_raw_violation = RegEnable(io.lq_raw.check.resp.violation,s2_fire)
   val s3_raw_ldq_ptr = RegEnable(io.lq_raw.check.resp.ldq_ptr,s2_fire)
@@ -293,7 +288,6 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   io.write_back.bits.mem_addr := s3_req.vaddr
   io.write_back.bits.is_mmio := s3_mmio
   io.write_back.bits.sfence := 0.U.asTypeOf(io.write_back.bits.sfence)
-
 
   s3_fire := s3_valid && io.write_back.ready && !s3_flush
 
@@ -343,7 +337,6 @@ class StoreUnit(implicit p: Parameters) extends SSModule {
   io.debug.stage_stq_ptr(1) := Cat(s1_req.uop.stq_ptr.flag, s1_req.uop.stq_ptr.value)
   io.debug.stage_stq_ptr(2) := Cat(s2_req.uop.stq_ptr.flag, s2_req.uop.stq_ptr.value)
   io.debug.stage_stq_ptr(3) := Cat(s3_req.uop.stq_ptr.flag, s3_req.uop.stq_ptr.value)
-
 
 }
 

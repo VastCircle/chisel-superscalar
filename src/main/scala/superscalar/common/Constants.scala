@@ -2,7 +2,6 @@
 // Copyright (c) 2011 - 2018, The Regents of the University of California (Regents).
 // All Rights Reserved. See LICENSE and LICENSE.SiFive for license details.
 //------------------------------------------------------------------------------
-
 //------------------------------------------------------------------------------
 //------------------------------------------------------------------------------
 // RISCV Processor Constants
@@ -32,8 +31,6 @@ import superscalar.frontend.BranchDecode
 //   val IQT_MFP = 6.U(IQT_SZ.W)
 // }
 
-
-
 trait ScalarOpConstants
 {
   val X = BitPat("b?")
@@ -53,7 +50,6 @@ trait ScalarOpConstants
 
   //************************************
   // Control Signals
-
 
   // CFI types
   val CFI_SZ   = 3
@@ -126,7 +122,6 @@ trait ScalarOpConstants
   val RT_FLT   = 1.U(2.W)
   val RT_X     = 2.U(2.W) // not-a-register (prs1 = lrs1 special case)
   val RT_ZERO  = 3.U(2.W)
-
 
   // IQT type
   val IQ_SZ  = 4
