@@ -273,19 +273,17 @@ generated/dcache/
 
 ## 7. 旧命令和兼容入口
 
-当前根目录还有一些旧的 `sbt`/`make` 命令：
+历史 SBT 快速开始脚本已从根目录移入本地 `tmp/` 归档，不属于当前支持的
+Git 工作流。日常开发使用 Mill 和顶层 Makefile：
 
 ```bash
-make compile
-make test
-make verilog
-./quickstart.sh
+mill compileAll
+mill superscalar.test
+make emu EMU_TRACE=fst -j2
 ```
 
-说明：
-- 这些入口还可以用
-- 但从当前仓库约定看，日常开发更推荐 `mill`
-- `quickstart.sh` 走的是旧的 `sbt` 流程，适合快速 smoke test，不建议把它当成唯一标准流程
+需要复查旧脚本时，可在本机 `tmp/archive-root/scripts/` 中找到；这些文件不随
+仓库发布。
 
 ## 8. 常见输出目录
 
