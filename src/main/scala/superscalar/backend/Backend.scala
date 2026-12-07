@@ -611,6 +611,89 @@ class Backend(implicit p: Parameters) extends SSModule {
 
   rob.io.wb_res <> completedWbReqs
 
+  if (p(superscalar.perf.PerformanceAnalysisEnabledKey)) {
+    import superscalar.perf._
+    val iqReady = ssParams.issueParams.map { params =>
+      val events = WireDefault(0.U.asTypeOf(Vec(params.numEntries, Valid(new PipelineObservation))))
+      chisel3.util.experimental.BoringUtils.addSink(events, PipelinePerformance.readyName + params.iqType,
+        disableDedup = true)
+      events.toSeq
+    }.flatten
+    def observation(valid: Bool, ptr: RobPtr): Valid[PipelineObservation] = {
+      val event = Wire(Valid(new PipelineObservation))
+      event.valid := valid && !ptr.needFlush(backendRedirect)
+      event.bits.robPtr := ptr
+      event
+    }
+    val selected = issueQueues.flatMap(_.io.toDataPath.map(port => observation(port.valid, port.bits.rob_ptr)))
+    val iqAccepted = issueQueues.flatMap(_.io.toDataPath.map(port => observation(port.fire, port.bits.rob_ptr)))
+    // DataPath's output handshake is the RF/bypass-response acceptance boundary.
+    val rfAccepted = dataPath.io.toExeUnits.flatMap(_.map(port => observation(port.fire, port.bits.uop.rob_ptr)))
+    val exuRequests = aluUnits.map(_.io.req) ++ bruUnits.map(_.io.req) ++
+      aguUnits.map(_.io.req) ++ csrUnits.map(_.io.req) ++ mguUnits.map(_.io.req)
+    val exuAccepted = exuRequests.map(port => observation(port.fire, port.bits.uop.rob_ptr))
+    val results = robWbReqs.map(port => observation(port.valid, port.bits.robPtr))
+    val completions = completedWbReqs.map(port => observation(port.valid, port.bits.robPtr))
+    val stages = Seq(iqReady, selected, iqAccepted, rfAccepted, exuAccepted, results, completions)
+    val timeline = Module(new PipelineTimeline(stages.map(_.size)))
+    val control = WireDefault(0.U.asTypeOf(new PerformanceWindowControl))
+    chisel3.util.experimental.BoringUtils.addSink(control, PerformanceAnalysis.controlName, disableDedup = true)
+    timeline.io.control := control
+    timeline.io.redirect := backendRedirect
+    timeline.io.head := rob.io.headPtr
+    timeline.io.headWaiting := rob.io.debug.flags(3) && !rob.io.debug.flags(2) &&
+      !rob.io.debug.flags(6, 4).orR
+    for ((port, index) <- dispatch.io.toRob.zipWithIndex) {
+      timeline.io.allocate(index).valid := port.valid
+      timeline.io.allocate(index).bits.robPtr := port.bits.rob_ptr
+      timeline.io.allocate(index).bits.fuClass := PipelinePerformance.fuClass(port.bits)
+    }
+    stages.zipWithIndex.foreach { case (events, index) =>
+      timeline.io.stages(index).zip(events).foreach { case (port, event) => port := event }
+    }
+    for ((port, index) <- rob.io.commit.zipWithIndex) {
+      timeline.io.retire(index).valid := port.valid && !port.is_walk
+      timeline.io.retire(index).bits.robPtr := port.robPtr
+    }
+    PerformanceAnalysis.observeWide("pipeline_integrity", Seq(
+      "retired" -> PopCount(rob.io.commit.map(c => c.valid && !c.is_walk)),
+      "observed_retired" -> PopCount(timeline.io.samples.map(_.observed)),
+      "complete_retired" -> PopCount(timeline.io.samples.map(_.valid)),
+      "unmatched_events" -> timeline.io.unmatchedEvents,
+      "cancelled_late_events" -> timeline.io.cancelledLateEvents,
+      "retired_late_events" -> timeline.io.retiredLateEvents,
+      "allocation_overlaps" -> timeline.io.allocationOverlaps
+    ) ++ PipelinePerformance.stageNames.zipWithIndex.flatMap { case (name, stage) => Seq(
+      s"unmatched_$name" -> timeline.io.unmatchedByStage(stage),
+      s"cancelled_late_$name" -> timeline.io.cancelledByStage(stage),
+      s"retired_late_$name" -> timeline.io.retiredByStage(stage))
+    } ++ PipelinePerformance.classes.zipWithIndex.map { case (name, cls) =>
+      s"retired_late_class_$name" -> timeline.io.retiredByClass(cls)
+    })
+    for (cls <- Seq(0, 1, 2)) {
+      val samples = timeline.io.samples.zip(timeline.io.retire).map { case (sample, retire) =>
+        sample.valid && retire.valid && sample.fuClass === cls.U
+      }
+      val prefix = PipelinePerformance.classes(cls)
+      PerformanceAnalysis.observe(s"pipeline_$prefix", Seq(
+        "retired" -> PopCount(timeline.io.samples.zip(timeline.io.retire).map { case (s, r) =>
+          s.observed && r.valid && s.fuClass === cls.U }),
+        "complete" -> PopCount(samples),
+        "born_in_window" -> PopCount(timeline.io.samples.zip(samples).map { case (s, valid) => valid && s.bornInWindow })
+      ) ++ (0 to 8).map(state => s"head_state_${state}_cycles" ->
+        (timeline.io.headWaiting && timeline.io.headClass === cls.U && timeline.io.headState === state.U).asUInt))
+      for ((name, index) <- PipelinePerformance.latencyNames.zipWithIndex) {
+        val values = timeline.io.samples.zip(samples).map { case (sample, valid) =>
+          val value = Wire(Valid(UInt(32.W)))
+          value.valid := valid
+          value.bits := sample.latencies(index)
+          value
+        }
+        PerformanceAnalysis.histogram(s"hist_pipeline_${prefix}_$name", values, PipelinePerformance.latencyBins)
+      }
+    }
+  }
+
   dontTouch(rob.io.wb_res)
 
   // ========== 10. 提交阶段 (Commit) ==========

@@ -87,7 +87,8 @@ class IFUJalCorrectionTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.ftqResp.bits.correction.valid.expect(true.B)
       dut.io.ftqResp.bits.correction.bits.cfiType.expect(CFI_BR)
       dut.io.ftqResp.bits.correction.bits.ftqPtr.value.expect(2.U)
-      dut.io.ftqResp.bits.correction.bits.cfiIdx.expect(3.U)
+      dut.io.ftqResp.bits.correction.bits.offset.expect(3.U)
+      dut.io.ftqResp.bits.correction.bits.taken.expect(true.B)
       dut.io.ftqResp.bits.correction.bits.target.expect(0xffe.U)
     }
   }
@@ -114,7 +115,8 @@ class IFUJalCorrectionTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.toIBuffer.ready.poke(true.B)
       dut.io.ftqResp.bits.correction.bits.cfiType.expect(CFI_BR)
       dut.io.ftqResp.bits.correction.bits.ftqPtr.value.expect(2.U)
-      dut.io.ftqResp.bits.correction.bits.cfiIdx.expect(3.U)
+      dut.io.ftqResp.bits.correction.bits.offset.expect(3.U)
+      dut.io.ftqResp.bits.correction.bits.taken.expect(true.B)
     }
   }
 
@@ -152,7 +154,8 @@ class IFUJalCorrectionTest extends AnyFlatSpec with ChiselScalatestTester {
         dut.io.ftqResp.valid.expect(true.B)
         dut.io.ftqResp.bits.correction.valid.expect(true.B)
         dut.io.ftqResp.bits.correction.bits.ftqPtr.value.expect(3.U)
-        dut.io.ftqResp.bits.correction.bits.cfiIdx.expect(0.U)
+        dut.io.ftqResp.bits.correction.bits.offset.expect(0.U)
+        dut.io.ftqResp.bits.correction.bits.taken.expect(true.B)
         dut.io.ftqResp.bits.jalTarget.expect((0x1000 + offset).U)
         dut.clock.step()
         dut.io.ftqResp.valid.expect(false.B)
@@ -223,7 +226,44 @@ class IFUJalCorrectionTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.toIBuffer.bits.predTarget(0).expect(0x1106.U)
       dut.io.toIBuffer.ready.poke(true.B)
       dut.io.ftqResp.bits.correction.bits.ftqPtr.value.expect(2.U)
-      dut.io.ftqResp.bits.correction.bits.cfiIdx.expect(3.U)
+      dut.io.ftqResp.bits.correction.bits.offset.expect(3.U)
+      dut.io.ftqResp.bits.correction.bits.taken.expect(true.B)
+    }
+  }
+
+  it should "repair a false BTB CFI hit to the sequential PC after the real instruction" in {
+    test(new IFU) { dut =>
+      init(dut)
+      // The BTB predicts slot 0 as a taken CFI, but the fetched instruction
+      // is a 32-bit ADDI. The repair must retain that instruction and resume
+      // at its actual sequential successor.
+      response(dut, ptr = 3, pc = 0x1000, data = 0x00000013, pred = 0, target = 0x2000)
+      reachF3(dut)
+      dut.io.toIBuffer.ready.poke(true.B)
+      dut.io.toIBuffer.bits.validMask.expect(1.U)
+      dut.io.toIBuffer.bits.insts(0).expect(0x00000013.U)
+      dut.io.toIBuffer.bits.predTaken(0).expect(false.B)
+      dut.io.ftqResp.valid.expect(true.B)
+      dut.io.ftqResp.bits.correction.valid.expect(true.B)
+      dut.io.ftqResp.bits.correction.bits.offset.expect(0.U)
+      dut.io.ftqResp.bits.correction.bits.target.expect(0x1004.U)
+      dut.io.ftqResp.bits.correction.bits.cfiType.expect(CFI_X)
+      dut.io.ftqResp.bits.correction.bits.taken.expect(false.B)
+    }
+  }
+
+  it should "advance by two bytes after a false hit on a compressed instruction" in {
+    test(new IFU) { dut =>
+      init(dut)
+      response(dut, ptr = 3, pc = 0x1000, data = 0x00000001, pred = 0, target = 0x2000)
+      reachF3(dut)
+      dut.io.toIBuffer.ready.poke(true.B)
+      dut.io.toIBuffer.bits.validMask.expect(1.U)
+      dut.io.toIBuffer.bits.isRVC(0).expect(true.B)
+      dut.io.toIBuffer.bits.predTaken(0).expect(false.B)
+      dut.io.ftqResp.bits.correction.valid.expect(true.B)
+      dut.io.ftqResp.bits.correction.bits.target.expect(0x1002.U)
+      dut.io.ftqResp.bits.correction.bits.taken.expect(false.B)
     }
   }
 

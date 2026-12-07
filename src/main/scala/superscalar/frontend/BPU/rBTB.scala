@@ -47,6 +47,7 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
 
     val meta  = Output(UInt((ssParams.bankWidth * 2).W)) 
     val doing_reset = Output(Bool())
+    val invalidationBusy = Output(Bool())
 
     val stageFire = Input(Vec(3, Bool()))
     val flush = Input(Bool())
@@ -54,6 +55,7 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   })
 
   val bankWidth = ssParams.bankWidth
+  private val fetchBlockShift = log2Ceil(ssParams.fetchWidth) + 1
   val nSets         = params.nSets
   val nWays         = params.nWays
   // 一个表项存放的是 bankWidth 个 bank 的 meta 和 entry
@@ -62,7 +64,7 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   val offsetSz      = params.offsetSz
   val nWrBypassEntries = 2
 
-  val btbMetaSz = tagSz + 2 + 1
+  val btbMetaSz = tagSz + 2 + 1 + 2
   val btbEntrySz = offsetSz 
 
   require(nSets > 1 && isPow2(nSets), "L1BTB sets must be a power of two greater than one")
@@ -90,13 +92,14 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
     val valid = Bool()     // 表项是否已经被初始化/写入
     val is_cfi = Bool()   // 是否是控制流指令
     val is_br = Bool()   // 是否是分支指令
+    val isRVC = Bool()
+    val rvcKnown = Bool()
     val tag = UInt(tagSz.W)
   }
 
   class Meta extends Bundle {
     val way = UInt(log2Ceil(nWays).W)
   }
-
 
   // 复位逻辑
   val doing_reset = RegInit(true.B)
@@ -120,8 +123,48 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   private val singlePortedBtb = ssParams.storageType.isSram
   val s1_update = RegNext(io.update, 0.U.asTypeOf(io.update))
   val s1_update_meta = s1_update.bits.meta.asTypeOf(new Meta)
-  val btbUpdateValid = s1_update.valid
+  val btbUpdateValid = s1_update.valid && s1_update.bits.is_commit_update
   val btbUpdateWay = s1_update_meta.way
+  val invalidationQueue = Module(new Queue(new Bundle {
+    val pc = UInt(ssParams.vaddrBitsExtended.W)
+    val bank = UInt(log2Ceil(bankWidth).W)
+  }, entries = ssParams.ftqSize, pipe = true, flow = false))
+  invalidationQueue.io.enq.valid := s1_update.valid && s1_update.bits.invalidate
+  invalidationQueue.io.enq.bits.pc := s1_update.bits.pc
+  invalidationQueue.io.enq.bits.bank := s1_update.bits.cfi_idx.bits
+  assert(!invalidationQueue.io.enq.valid || invalidationQueue.io.enq.ready,
+    "L1BTB false-hit invalidation queue overflowed")
+
+  val invalidationIdle :: invalidationReadResponse :: invalidationWrite :: Nil = Enum(3)
+  val invalidationState = RegInit(invalidationIdle)
+  val invalidationRetryValid = RegInit(false.B)
+  val invalidationRetryPc = Reg(UInt(ssParams.vaddrBitsExtended.W))
+  val invalidationRetryBank = Reg(UInt(log2Ceil(bankWidth).W))
+  val invalidationPc = Reg(UInt(ssParams.vaddrBitsExtended.W))
+  val invalidationBank = Reg(UInt(log2Ceil(bankWidth).W))
+  val invalidationSet = Reg(UInt(log2Ceil(nSets).W))
+  val invalidationWayMask = RegInit(0.U(nWays.W))
+  val invalidationWriteData = Reg(Vec(nWays, Vec(bankWidth, new L1BTBMeta)))
+  val invalidationPipeEmpty = WireDefault(false.B)
+
+  val invalidationRequestAvailable = invalidationRetryValid || invalidationQueue.io.deq.valid
+  val invalidationReadStart = invalidationState === invalidationIdle &&
+    invalidationRequestAvailable && !doing_reset && !btbUpdateValid && invalidationPipeEmpty
+  invalidationQueue.io.deq.ready := invalidationReadStart && !invalidationRetryValid
+  io.invalidationBusy := io.update.valid && io.update.bits.invalidate ||
+    invalidationQueue.io.deq.valid || invalidationRetryValid ||
+    invalidationState =/= invalidationIdle || invalidationReadStart
+
+  when (invalidationReadStart) {
+    assert(!io.stageFire(0), "L1BTB invalidation read overlapped a new prediction request")
+    val requestPc = Mux(invalidationRetryValid, invalidationRetryPc, invalidationQueue.io.deq.bits.pc)
+    val requestBank = Mux(invalidationRetryValid, invalidationRetryBank, invalidationQueue.io.deq.bits.bank)
+    invalidationPc := requestPc
+    invalidationBank := requestBank
+    invalidationSet := (requestPc >> fetchBlockShift)(log2Ceil(nSets) - 1, 0)
+    invalidationRetryValid := false.B
+    invalidationState := invalidationReadResponse
+  }
   val btbUpdateAddr = WireDefault(0.U(s0_idx.getWidth.W))
   val btbUpdateData = WireDefault(0.U.asTypeOf(Vec(bankWidth, UInt(btbEntrySz.W))))
   val btbUpdateMask = WireDefault(0.U(bankWidth.W))
@@ -135,6 +178,9 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
 
 
   val s1_idx = RegEnable(s0_idx, 0.U(s0_idx.getWidth.W), s0_fire)
+  val invalidationRequestPc = Mux(invalidationRetryValid,
+    invalidationRetryPc, invalidationQueue.io.deq.bits.pc)
+  val invalidationReadAddr = invalidationRequestPc >> fetchBlockShift
   val s0_block_pc = io.bpuReq.s0_vpc &
     (~((ssParams.fetchBytes - 1).U(ssParams.vaddrBitsExtended.W)))
   val s1_pc = RegEnable(s0_block_pc, 0.U(ssParams.vaddrBitsExtended.W), s0_fire)
@@ -170,23 +216,76 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   })
   val s1_req_rmeta_raw = VecInit(meta.zipWithIndex.map { case (w, index) =>
     if (singlePortedBtb) {
-      val writeThisWay = doing_reset || (btbUpdateValid && btbUpdateWay === index.U)
-      val rwAddr = Mux(writeThisWay, Mux(doing_reset, reset_idx, metaUpdateAddr), s0_idx)
+      val trainingWriteThisWay = btbUpdateValid && btbUpdateWay === index.U
+      val invalidationWriteThisWay = invalidationState === invalidationWrite &&
+        invalidationWayMask(index) && !btbUpdateValid
+      val writeThisWay = doing_reset || trainingWriteThisWay || invalidationWriteThisWay
+      val rwAddr = Mux(doing_reset, reset_idx,
+        Mux(invalidationReadStart, invalidationReadAddr,
+          Mux(invalidationWriteThisWay, invalidationSet,
+            Mux(trainingWriteThisWay, metaUpdateAddr, s0_idx))))
+      val invalidationData = VecInit(invalidationWriteData(index).map(_.asUInt))
       val rwData = Mux(doing_reset,
         0.U.asTypeOf(Vec(bankWidth, UInt(btbMetaSz.W))),
-        metaUpdateData)
-      val rwMask = Mux(doing_reset, Fill(bankWidth, 1.U(1.W)), metaUpdateMask).asBools
+        Mux(invalidationWriteThisWay, invalidationData, metaUpdateData))
+      val invalidationMask = UIntToOH(invalidationBank, bankWidth)
+      val rwMask = Mux(doing_reset, Fill(bankWidth, 1.U(1.W)),
+        Mux(invalidationWriteThisWay, invalidationMask, metaUpdateMask)).asBools
       w.readWrite(
         rwAddr,
         rwData,
         rwMask,
-        writeThisWay || (s0_fire && !doing_reset && !btbUpdateValid),
-        writeThisWay
+        writeThisWay || invalidationReadStart ||
+          (s0_fire && !doing_reset && !btbUpdateValid && !io.invalidationBusy),
+        writeThisWay && (!invalidationWriteThisWay || !btbUpdateValid)
       ).asTypeOf(Vec(bankWidth, new L1BTBMeta))
     } else {
-      w.read(s0_idx, s0_fire).asTypeOf(Vec(bankWidth, new L1BTBMeta))
+      w.read(Mux(invalidationReadStart, invalidationReadAddr, s0_idx),
+        s0_fire || invalidationReadStart).asTypeOf(Vec(bankWidth, new L1BTBMeta))
     }
   })
+
+  val invalidationTag = invalidationPc >> (log2Ceil(nSets) + fetchBlockShift)
+  val invalidationMatches = VecInit((0 until nWays).map { way =>
+    val entry = s1_req_rmeta_raw(way)(invalidationBank)
+    entry.valid && entry.is_cfi && entry.tag === invalidationTag
+  })
+  val invalidationUpdatedData = Wire(Vec(nWays, Vec(bankWidth, new L1BTBMeta)))
+  invalidationUpdatedData := s1_req_rmeta_raw
+  for (way <- 0 until nWays; bank <- 0 until bankWidth) {
+    when (invalidationState === invalidationReadResponse &&
+      invalidationMatches(way) && invalidationBank === bank.U) {
+      invalidationUpdatedData(way)(bank).valid := false.B
+      invalidationUpdatedData(way)(bank).is_cfi := false.B
+      invalidationUpdatedData(way)(bank).is_br := false.B
+    }
+  }
+  when (invalidationState === invalidationReadResponse) {
+    when (btbUpdateValid) {
+      invalidationRetryValid := true.B
+      invalidationRetryPc := invalidationPc
+      invalidationRetryBank := invalidationBank
+      invalidationState := invalidationIdle
+    }.elsewhen (invalidationMatches.asUInt.orR) {
+      invalidationWayMask := invalidationMatches.asUInt
+      invalidationWriteData := invalidationUpdatedData
+      invalidationState := invalidationWrite
+    }.otherwise {
+      invalidationWayMask := 0.U
+      invalidationState := invalidationIdle
+    }
+  }.elsewhen (invalidationState === invalidationWrite) {
+    when (btbUpdateValid) {
+      // A committed write may have replaced the row after the tag read.
+      // Retry from SRAM after that write so the comparison uses current state.
+      invalidationRetryValid := true.B
+      invalidationRetryPc := invalidationPc
+      invalidationRetryBank := invalidationBank
+    }
+    invalidationWayMask := 0.U
+    invalidationState := invalidationIdle
+  }
+
   // Keep the complete SRAM response with the accepted request while S1 is
   // blocked. The raw output can become undefined after a disabled read or a
   // training write, so valid alone is insufficient.
@@ -202,6 +301,7 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
     s1_hold_rmeta := s1_req_rmeta_raw
     s1_hold_valid := true.B
   }
+  invalidationPipeEmpty := !s1_valid && !s1_hold_valid
   val s1_effective_rbtb = Mux(s1_hold_valid, s1_hold_rbtb, s1_req_rbtb_raw)
   val s1_effective_rmeta = Mux(s1_hold_valid, s1_hold_rmeta, s1_req_rmeta_raw)
   val s1_req_tag   = s1_idx >> log2Ceil(nSets)
@@ -210,10 +310,20 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   // A masked write can leave different tags in different banks of a way.
   // Match and select each bank separately; matching one bank never validates
   // its neighbours. A saved prediction hit is not a current training hit.
-  val s1_bank_hits = VecInit((0 until bankWidth).map { bank =>
+  val s1_tag_hits = VecInit((0 until bankWidth).map { bank =>
     VecInit((0 until nWays).map { way =>
       val entry = s1_effective_rmeta(way)(bank)
-      s1_valid && !doing_reset && entry.valid && entry.tag === s1_req_tag
+      // Instruction-length metadata is auxiliary state. It never validates
+      // a BTB row by itself; otherwise an old RVC bit can open the final
+      // parcel after the corresponding CFI entry has been replaced.
+      s1_valid && !doing_reset && entry.valid &&
+        entry.tag === s1_req_tag
+    })
+  })
+  val s1_bank_hits = VecInit((0 until bankWidth).map { bank =>
+    VecInit((0 until nWays).map { way =>
+      s1_tag_hits(bank)(way) && s1_effective_rmeta(way)(bank).valid &&
+        s1_effective_rmeta(way)(bank).is_cfi
     })
   })
   val s1_hits = VecInit(s1_bank_hits.map(_.asUInt.orR))
@@ -222,14 +332,16 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   })
   val s1_hit = s1_hits.asUInt.orR
   val s1_hit_meta = VecInit((0 until bankWidth).map { bank =>
-    VecInit(s1_effective_rmeta.map(_(bank)))(PriorityEncoder(s1_bank_hits(bank)))
+    VecInit(s1_effective_rmeta.map(_(bank)))(PriorityEncoder(s1_tag_hits(bank)))
   })
   val s1_hit_btb = VecInit((0 until bankWidth).map { bank =>
-    VecInit(s1_effective_rbtb.map(_(bank)))(PriorityEncoder(s1_bank_hits(bank)))
+    VecInit(s1_effective_rbtb.map(_(bank)))(PriorityEncoder(s1_tag_hits(bank)))
   })
+  val s1_tag_hit = VecInit(s1_tag_hits.map(_.asUInt.orR))
 
   val s2_valid = RegInit(false.B)
   val s2_hits = RegEnable(s1_hits, VecInit(Seq.fill(bankWidth)(false.B)), s1_fire)
+  val s2_tag_hits = RegEnable(s1_tag_hit, VecInit(Seq.fill(bankWidth)(false.B)), s1_fire)
   when (io.flush) {
     s2_valid := false.B
   }.elsewhen (s1_fire) {
@@ -261,14 +373,21 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   // 按照取指块为粒度进行划分
   // 命中时输出预测结果
   for (i <- 0 until bankWidth) {
-      val hit = s2_valid && s2_hits(i) && s2_hit_meta(i).valid &&
+      val metadataHit = s2_valid && s2_tag_hits(i)
+      val hit = metadataHit && s2_hits(i) && s2_hit_meta(i).valid &&
         s2_hit_meta(i).is_cfi && !doing_reset
       io.bpuResp(i) := 0.U.asTypeOf(new BranchPrediction)
       io.bpuResp(i).stage := 2.U
+      when (metadataHit) {
+        io.bpuResp(i).isRVC := s2_hit_meta(i).isRVC
+        io.bpuResp(i).rvcKnown := s2_hit_meta(i).rvcKnown
+      }
       when (hit) {
         io.bpuResp(i).valid := true.B
         io.bpuResp(i).is_br := s2_hit_meta(i).is_br
         io.bpuResp(i).is_jal := !s2_hit_meta(i).is_br
+        io.bpuResp(i).isRVC := s2_hit_meta(i).isRVC
+        io.bpuResp(i).rvcKnown := s2_hit_meta(i).rvcKnown
         io.bpuResp(i).taken := !s2_hit_meta(i).is_br
         io.bpuResp(i).predicted_pc :=
           (s2_pc.asSInt + (i << 1).S + s2_hit_btb(i).offset).asUInt
@@ -309,6 +428,8 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
           (s1_update.bits.cfi_is_jal || s1_update.bits.cfi_is_jalr) &&
           s1_update.bits.cfi_idx.bits === w.U)
       s1_update_wbtb_meta(w).is_br := s1_update.bits.br_mask(w)
+      s1_update_wbtb_meta(w).isRVC := s1_update.bits.rvcMask(w)
+      s1_update_wbtb_meta(w).rvcKnown := s1_update.bits.rvcKnownMask(w)
       // This BTB has no extended-target table. Do not publish a wrapped target
       // when a newly taken CFI exceeds the stored signed offset range.
       val selectedTaken = s1_update.bits.cfi_idx.valid &&
@@ -342,8 +463,8 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
   // own tag, so replacement changes only the banks explicitly written here.
   // In particular, two updates carrying the same old miss metadata must not
   // erase each other, and an old hit must not validate another bank's tag.
-  val s1_update_wmeta_mask = s1_update_cfi_mask &
-    Fill(bankWidth, s1_update.valid && s1_update.bits.is_commit_update)
+  val s1_update_wmeta_mask = (s1_update_cfi_mask | s1_update.bits.rvcKnownMask) &
+    Fill(bankWidth, btbUpdateValid)
   metaUpdateMask := s1_update_wmeta_mask
 
   val s1_update_way_mask = UIntToOH(s1_update_meta.way) 
@@ -352,7 +473,7 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
     btb.zipWithIndex.foreach{case (w, index) =>
       // Do not let the unspecified payload of an invalid update select a way.
       // This keeps SRAM write enables deterministic under VCS random init.
-      when (doing_reset || (s1_update.valid && index.U === s1_update_way)) {
+      when (doing_reset || (btbUpdateValid && index.U === s1_update_way)) {
         w.write(
         Mux(doing_reset,
           reset_idx,
@@ -369,17 +490,23 @@ class L1BTB(params: L1BTBParams)(implicit p: Parameters) extends SSModule {
 
   if (!singlePortedBtb) {
     meta.zipWithIndex.foreach{case (w, index) =>
-      when (doing_reset || (s1_update.valid && index.U === s1_update_way)) {
+      val invalidationWriteThisWay = invalidationState === invalidationWrite &&
+        invalidationWayMask(index) && !btbUpdateValid
+      val trainingWriteThisWay = btbUpdateValid && index.U === s1_update_way
+      when (doing_reset || trainingWriteThisWay || invalidationWriteThisWay) {
         w.write(
           Mux(doing_reset,
             reset_idx,
-            s1_update_idx),
+            Mux(invalidationWriteThisWay, invalidationSet, s1_update_idx)),
           Mux(doing_reset,
             VecInit(Seq.fill(bankWidth) { 0.U(btbMetaSz.W) }),
-            VecInit(s1_update_wbtb_meta.map(_.asUInt))),
+            Mux(invalidationWriteThisWay,
+              VecInit(invalidationWriteData(index).map(_.asUInt)),
+              VecInit(s1_update_wbtb_meta.map(_.asUInt)))),
           Mux(doing_reset,
             (~(0.U(bankWidth.W))),
-            s1_update_wmeta_mask).asBools
+            Mux(invalidationWriteThisWay, UIntToOH(invalidationBank, bankWidth),
+              s1_update_wmeta_mask)).asBools
         )
       }
     }

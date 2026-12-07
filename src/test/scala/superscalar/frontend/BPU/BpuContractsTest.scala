@@ -42,6 +42,13 @@ class BpuContractsTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   private def lookupL1(dut: L1BTB, pc: Int, hold: Int = 0): BigInt = {
+    var invalidationWait = 0
+    while (dut.io.invalidationBusy.peek().litToBoolean && invalidationWait < 8) {
+      dut.clock.step()
+      invalidationWait += 1
+    }
+    assert(!dut.io.invalidationBusy.peek().litToBoolean,
+      "L1BTB invalidation did not drain before the next lookup")
     dut.io.stageFire(2).poke(true.B)
     dut.io.stageFire(0).poke(true.B)
     dut.io.stageFire(1).poke(false.B)
@@ -413,6 +420,140 @@ class BpuContractsTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.bpuResp(0).predicted_pc.expect(0x1100.U)
       dut.io.bpuResp(2).valid.expect(true.B)
       dut.io.bpuResp(2).predicted_pc.expect(0x1200.U)
+    }
+  }
+
+  it should "invalidate only the false-hit bank in the uBTB" in {
+    implicit val p: Parameters = config(StorageType.Reg)
+    test(new uBTB(uBTBParams())) { dut =>
+      clear(dut.io.bpuReq)
+      clear(dut.io.update)
+      clear(dut.io.stageFire)
+      dut.io.flush.poke(false.B)
+      trainMicro(dut, 1, 0x1100, 2)
+
+      dut.io.bpuReq.s0_valid.poke(true.B)
+      dut.io.bpuReq.s0_vpc.poke(0x1000.U)
+      dut.io.stageFire(0).poke(true.B)
+      dut.clock.step()
+      dut.io.bpuResp(1).valid.expect(true.B)
+      dut.io.stageFire(0).poke(false.B)
+      dut.io.bpuReq.s0_valid.poke(false.B)
+      dut.io.flush.poke(true.B)
+      dut.clock.step()
+      dut.io.flush.poke(false.B)
+
+      dut.io.update.valid.poke(true.B)
+      dut.io.update.bits.pc.poke(0x1000.U)
+      dut.io.update.bits.cfi_idx.valid.poke(true.B)
+      dut.io.update.bits.cfi_idx.bits.poke(1.U)
+      dut.io.update.bits.invalidate.poke(true.B)
+      dut.io.update.bits.is_commit_update.poke(false.B)
+      dut.clock.step()
+      dut.io.update.valid.poke(false.B)
+      dut.io.update.bits.invalidate.poke(false.B)
+      dut.clock.step(2)
+
+      dut.io.bpuReq.s0_valid.poke(true.B)
+      dut.io.stageFire(0).poke(true.B)
+      dut.clock.step()
+      dut.io.bpuResp(1).valid.expect(false.B)
+    }
+  }
+
+  for (storage <- Seq(StorageType.Reg, StorageType.Sram)) {
+    it should s"find the current L1BTB way by tag before invalidating in $storage" in {
+      implicit val p: Parameters = config(storage)
+      test(new L1BTB(L1BTBParams(nSets = 4))) { dut =>
+        clear(dut.io.bpuReq)
+        clear(dut.io.update)
+        clear(dut.io.stageFire)
+        dut.io.flush.poke(false.B)
+        dut.clock.step(8)
+
+        val firstWay = lookupL1(dut, 0x1000)
+        trainL1(dut, 0x1000, 1, 0x1100, meta = firstWay, jal = true)
+        val sameBlockWay = lookupL1(dut, 0x1000)
+        trainL1(dut, 0x1000, 2, 0x1200, meta = sameBlockWay, jal = true)
+        val collidingSetWay = lookupL1(dut, 0x1040)
+        trainL1(dut, 0x1040, 1, 0x1140, meta = collidingSetWay, jal = true)
+
+        lookupL1(dut, 0x1000)
+        dut.io.bpuResp(1).valid.expect(true.B)
+        dut.io.bpuResp(2).valid.expect(true.B)
+        lookupL1(dut, 0x1040)
+        dut.io.bpuResp(1).valid.expect(true.B)
+
+        dut.io.stageFire.foreach(_.poke(false.B))
+        dut.io.bpuReq.s0_valid.poke(false.B)
+        clear(dut.io.update)
+        dut.io.update.valid.poke(true.B)
+        dut.io.update.bits.pc.poke(0x1000.U)
+        dut.io.update.bits.cfi_idx.valid.poke(true.B)
+        dut.io.update.bits.cfi_idx.bits.poke(1.U)
+        // Deliberately supply the other same-set way. The invalidation must
+        // find the live row from its tag instead of trusting this old hint.
+        dut.io.update.bits.meta.poke(1.U)
+        dut.io.update.bits.invalidate.poke(true.B)
+        dut.clock.step(3)
+        dut.io.update.valid.poke(false.B)
+        dut.clock.step()
+
+        lookupL1(dut, 0x1000)
+        dut.io.bpuResp(1).valid.expect(false.B)
+        dut.io.bpuResp(2).valid.expect(true.B)
+        lookupL1(dut, 0x1040)
+        dut.io.bpuResp(1).valid.expect(true.B)
+      }
+    }
+
+    it should s"retry L1BTB invalidation if commit replaces the row after lookup in $storage" in {
+      implicit val p: Parameters = config(storage)
+      test(new L1BTB(L1BTBParams(nSets = 4))) { dut =>
+        clear(dut.io.bpuReq)
+        clear(dut.io.update)
+        clear(dut.io.stageFire)
+        dut.io.flush.poke(false.B)
+        dut.clock.step(8)
+
+        val oldWay = lookupL1(dut, 0x1000)
+        trainL1(dut, 0x1000, 1, 0x1100, meta = oldWay, jal = true)
+
+        clear(dut.io.update)
+        dut.io.update.valid.poke(true.B)
+        dut.io.update.bits.pc.poke(0x1000.U)
+        dut.io.update.bits.cfi_idx.valid.poke(true.B)
+        dut.io.update.bits.cfi_idx.bits.poke(1.U)
+        dut.io.update.bits.meta.poke((oldWay ^ 1).U)
+        dut.io.update.bits.invalidate.poke(true.B)
+        dut.clock.step() // capture invalidation request
+        dut.io.update.valid.poke(false.B)
+        dut.clock.step() // enqueue request
+        dut.clock.step() // read the current set
+
+        // A commit update arrives after the tag read but before the metadata
+        // write. It replaces the old way with a different tag in the same set.
+        clear(dut.io.update)
+        dut.io.update.valid.poke(true.B)
+        dut.io.update.bits.pc.poke(0x1080.U)
+        dut.io.update.bits.target.poke(0x1180.U)
+        dut.io.update.bits.cfi_idx.valid.poke(true.B)
+        dut.io.update.bits.cfi_idx.bits.poke(1.U)
+        dut.io.update.bits.cfi_taken.poke(true.B)
+        dut.io.update.bits.cfi_is_jal.poke(true.B)
+        dut.io.update.bits.is_commit_update.poke(true.B)
+        dut.io.update.bits.meta.poke(oldWay.U)
+        dut.clock.step() // compare old read and capture the commit update
+        dut.io.update.valid.poke(false.B)
+        dut.clock.step() // commit replaces the row; invalidation must retry
+        dut.clock.step(2) // retry reads the replacement tag and does not clear it
+
+        lookupL1(dut, 0x1000)
+        dut.io.bpuResp(1).valid.expect(false.B)
+        lookupL1(dut, 0x1080)
+        dut.io.bpuResp(1).valid.expect(true.B)
+        dut.io.bpuResp(1).predicted_pc.expect(0x1180.U)
+      }
     }
   }
 

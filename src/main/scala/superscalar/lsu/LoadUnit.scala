@@ -542,6 +542,39 @@ class LoadUnit(params: NonBlockingDCacheParams = NonBlockingDCacheParams())(impl
   io.lq.update.bits.replay_case := s3_replay_case
   io.lq.update.bits.stq_ptr := s3_stq_ptr
 
+  if (p(superscalar.perf.PerformanceAnalysisEnabledKey)) {
+    import superscalar.perf._
+    PerformanceAnalysis.observe("load_attempt", Seq(
+      "attempts" -> s0_fire.asUInt,
+      "first_issue" -> (s0_fire && !io.replay.valid).asUInt,
+      "replay_issue" -> (s0_fire && io.replay.valid).asUInt,
+      "s1_fire" -> s1_fire.asUInt, "s2_fire" -> s2_fire.asUInt,
+      "s3_fire" -> s3_fire.asUInt,
+      "writeback" -> io.writeBack.fire.asUInt,
+      "replay_result" -> (s3_fire && s3_need_replay).asUInt,
+      "exception_result" -> (s3_fire && !s3_need_replay && s3_has_exception).asUInt,
+      "uncache_result" -> (s3_fire && !s3_need_replay && s3_uncache).asUInt,
+      "s2_full_forward" -> (s2_fire && s2_forward_success).asUInt,
+      "s2_partial_forward" -> (s2_fire && s2_forward_hit && !s2_forward_full_coverage).asUInt,
+      "s2_hit_no_forward" -> (s2_fire && !s2_forward_hit && !s2_dcache_miss && !s2_need_replay).asUInt
+    ) ++ (0 to 7).map(cause => s"replay_cause_$cause" ->
+      (s3_fire && s3_need_replay && s3_replay_case === cause.U).asUInt))
+    // Each sample belongs to an S0 attempt. S1/S2 may stall but cannot swap owner.
+    val now = RegInit(0.U(32.W))
+    now := now + 1.U
+    val s1Start = RegEnable(now, s0_fire)
+    val s2Start = RegEnable(s1Start, s1_fire)
+    val s3Start = RegEnable(s2Start, s2_fire)
+    for ((name, valid, start) <- Seq(
+      ("s0_s1", s1_fire, s1Start), ("s0_s2", s2_fire, s2Start),
+      ("s0_s3", s3_fire, s3Start), ("s0_writeback", io.writeBack.fire, s3Start))) {
+      val sample = Wire(Valid(UInt(32.W)))
+      sample.valid := valid
+      sample.bits := now - start
+      PerformanceAnalysis.histogram(s"hist_load_attempt_$name", Seq(sample), PipelinePerformance.latencyBins)
+    }
+  }
+
   io.uncache.valid := s3_valid && s3_uncache && !s3_flush && !s3_need_replay
   io.uncache.bits.uop := s3_req.uop
   io.uncache.bits.addr := s3_req.vaddr

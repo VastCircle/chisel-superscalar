@@ -1,5 +1,14 @@
 # Baseline simulation performance analysis
 
+For the XiangShan-based audit and proposed finer stall attribution, instruction
+latencies, histograms, and wakeup/bypass measurements, see
+[COUNTER-DESIGN.md](COUNTER-DESIGN.md). That document distinguishes the existing
+counters from instrumentation that still needs implementation.
+
+The implemented first set of precise Rename/IQ reasons, committed pipeline
+latencies, and Load attempt distributions is documented in
+[DETAILED-COUNTERS.md](DETAILED-COUNTERS.md).
+
 For committed raw-GShare accuracy, frontend adoption, training coverage, and
 passive branch traces, see [BPU-ACCURACY.md](BPU-ACCURACY.md).
 

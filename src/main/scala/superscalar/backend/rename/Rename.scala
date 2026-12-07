@@ -263,6 +263,43 @@ class Rename(implicit p: Parameters) extends SSModule {
         (!t1_needsPdst(i) || freeList.io.req(i).ready)
     }
 
+    if (p(superscalar.perf.PerformanceAnalysisEnabledKey)) {
+      import superscalar.perf._
+      val resources = WireDefault(0.U.asTypeOf(Vec(ssParams.renameWidth, new DispatchResourceObservation)))
+      chisel3.util.experimental.BoringUtils.addSink(resources, PipelinePerformance.resourceName, disableDedup = true)
+      val names = Seq("accepted", "empty", "redirect", "older_lane", "no_preg", "rob",
+        "int_iq", "mem_iq", "other_iq", "ldq", "sq", "unique", "other")
+      val allNames = names :+ "recovery"
+      val reasons = (0 until ssParams.renameWidth).map { i =>
+        val r = resources(i)
+        val older = if (i == 0) false.B else (0 until i).map(j =>
+          t1_valids(j) && (!t1_fires(j) || t1_reqs(j).block_younger)).reduce(_ || _)
+        MuxCase(12.U(4.W), Seq(
+          t1_fires(i) -> 0.U, !t1_valids(i) -> 1.U, io.redirect.valid -> 2.U,
+          r.recovering -> 13.U,
+          older -> 3.U, (t1_needsPdst(i) && !freeList.io.req(i).ready) -> 4.U,
+          !r.rob -> 5.U, (!r.iq && r.iqType(IQ_INT)) -> 6.U,
+          (!r.iq && r.iqType(IQ_MEM)) -> 7.U, !r.iq -> 8.U,
+          !r.ldq -> 9.U, !r.sq -> 10.U, !r.unique -> 11.U))
+      }
+      PerformanceAnalysis.observe("rename_dispatch", Seq(
+        "cycles" -> 1.U, "total_slots" -> ssParams.renameWidth.U,
+        "offered_slots" -> PopCount(t1_valids),
+        "blocked_slots" -> PopCount(t1_valids.zip(t1_fires).map { case (v, f) => v && !f })
+      ) ++ allNames.zipWithIndex.map { case (name, index) =>
+        s"reason_${name}_slots" -> PopCount(reasons.map(_ === index.U))
+      } ++ Seq(
+        "raw_no_preg_slots" -> PopCount((0 until ssParams.renameWidth).map(i =>
+          t1_valids(i) && t1_needsPdst(i) && !freeList.io.req(i).ready)),
+        "raw_dispatch_blocked_slots" -> PopCount((0 until ssParams.renameWidth).map(i =>
+          t1_valids(i) && !io.toDispatch(i).ready))
+      ))
+      val accepted = Wire(Valid(UInt(log2Ceil(ssParams.renameWidth + 1).W)))
+      accepted.valid := true.B
+      accepted.bits := PopCount(t1_fires)
+      PerformanceAnalysis.histogram("hist_rename_dispatch_accepted", Seq(accepted), 0 to ssParams.renameWidth)
+    }
+
     val snapshotSkippedLanes = VecInit((0 until ssParams.renameWidth).map { i =>
       t1_fires(i) && ssParams.EnableSnapShot.asBool && t1_branchInRename(i) &&
         !snapshotReadyForLane(i)

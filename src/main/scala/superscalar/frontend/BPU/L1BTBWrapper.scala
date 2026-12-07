@@ -21,7 +21,7 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
   val metaSize = ssParams.bankWidth * 2
   val l1Params = L1BTBParams()
   val mems = Seq(
-    ("L1BTB_meta", l1Params.nSets, ssParams.bankWidth * (ssParams.vaddrBitsExtended - log2Ceil(l1Params.nSets) - log2Ceil(ssParams.fetchWidth) - 1 + 2 + 2 + 1)),
+    ("L1BTB_meta", l1Params.nSets, ssParams.bankWidth * (ssParams.vaddrBitsExtended - log2Ceil(l1Params.nSets) - log2Ceil(ssParams.fetchWidth) - 1 + 2 + 2 + 1 + 2)),
     ("L1BTB_btb",  l1Params.nSets, ssParams.bankWidth * l1Params.offsetSz)
   )
 
@@ -72,6 +72,8 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
       pred.taken        := l1btb.io.bpuResp(i).taken
       pred.is_br        := l1btb.io.bpuResp(i).is_br
       pred.is_jal       := l1btb.io.bpuResp(i).is_jal
+      pred.isRVC        := l1btb.io.bpuResp(i).isRVC
+      pred.rvcKnown     := l1btb.io.bpuResp(i).rvcKnown
       pred.predicted_pc := l1btb.io.bpuResp(i).predicted_pc
       pred.stage        := 2.U
       pred.ghr          := Mux(responseValid, cur_ghr, 0.U)
@@ -101,11 +103,12 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
   // L1BTB registers the committed update internally before its SRAM write.
   // Expose that occupied cycle through BPU's normal component-ready handshake.
   val l1BtbTrainingWriteBusy = if (ssParams.storageType.isSram) {
-    RegNext(io.update.valid, init = false.B)
+    RegNext(io.update.valid &&
+      (io.update.bits.is_commit_update || io.update.bits.invalidateL1BTB), init = false.B)
   } else {
     false.B
   }
-  io.stageReady(0) := !l1BtbTrainingWriteBusy
+  io.stageReady(0) := !l1BtbTrainingWriteBusy && !l1btb.io.invalidationBusy
   io.stageReady(1) := true.B
   io.stageReady(2) := true.B
 
@@ -122,11 +125,15 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
   update_bits.cfi_is_br       := io.update.bits.cfi_is_br
   update_bits.cfi_is_jal      := io.update.bits.cfi_is_jal
   update_bits.cfi_is_jalr     := io.update.bits.cfi_is_jalr
+  update_bits.rvcMask         := io.update.bits.rvcMask
+  update_bits.rvcKnownMask    := io.update.bits.rvcKnownMask
   update_bits.meta            := io.update.bits.meta
   update_bits.is_commit_update:= io.update.bits.is_commit_update
+  update_bits.invalidate        := io.update.bits.invalidateL1BTB
   update_bits.ghr             := io.update.bits.ghr
   update_bits.stage           := 2.U
 
-  l1btb.io.update.valid := io.update.valid
+  l1btb.io.update.valid := io.update.valid &&
+    (io.update.bits.is_commit_update || io.update.bits.invalidateL1BTB)
   l1btb.io.update.bits  := update_bits
 }

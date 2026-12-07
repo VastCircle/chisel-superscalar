@@ -61,6 +61,8 @@ class uBTBWrapper(implicit p: Parameters) extends BasePredictor {
     pred.taken := s1_ubtb_resp(i).taken
     pred.is_br := s1_ubtb_resp(i).is_br
     pred.is_jal := s1_ubtb_resp(i).is_jal
+    pred.isRVC := s1_ubtb_resp(i).isRVC
+    pred.rvcKnown := s1_ubtb_resp(i).rvcKnown
     pred.predicted_pc := s1_ubtb_resp(i).predicted_pc
     pred.stage := 1.U
     pred.ghr := 0.U
@@ -103,12 +105,16 @@ class uBTBWrapper(implicit p: Parameters) extends BasePredictor {
   update_bits.cfi_is_br := io.update.bits.cfi_is_br
   update_bits.cfi_is_jal := io.update.bits.cfi_is_jal
   update_bits.cfi_is_jalr := io.update.bits.cfi_is_jalr
+  update_bits.rvcMask := io.update.bits.rvcMask
+  update_bits.rvcKnownMask := io.update.bits.rvcKnownMask
   update_bits.meta := io.update.bits.meta
   update_bits.is_commit_update := io.update.bits.is_commit_update
+  update_bits.invalidate := io.update.bits.invalidateUBTB
   update_bits.ghr := io.update.bits.ghr
   update_bits.stage := 1.U
   
-  ubtb.io.update.valid := io.update.valid
+  ubtb.io.update.valid := io.update.valid &&
+    (io.update.bits.is_commit_update || io.update.bits.invalidateUBTB)
   ubtb.io.update.bits := update_bits
   
   // 暴露复位状态

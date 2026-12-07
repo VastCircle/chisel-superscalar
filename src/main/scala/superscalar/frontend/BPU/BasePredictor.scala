@@ -16,6 +16,10 @@ class BranchPrediction(implicit p: Parameters) extends SSBundle()(p) {
   val taken           = Bool()  // 方向预测
   val is_br           = Bool()  // 是否是分支指令
   val is_jal          = Bool()  // 是否是JAL指令
+  // Instruction-length metadata learned by IFU predecode. A final parcel
+  // participates in prediction only when this metadata says it is RVC.
+  val isRVC           = Bool()
+  val rvcKnown        = Bool()
   val predicted_pc    = UInt(ssParams.vaddrBitsExtended.W)  // 预测的目标地址
   val stage = UInt(2.W)  // 预测器级数（1, 2, 或3）
   val ghr = UInt(ssParams.bpuGHRWidth.W)  // 预测时使用的GHR值（用于恢复）
@@ -35,8 +39,11 @@ class BranchPredictionUpdate(implicit p: Parameters) extends SSBundle()(p) {
   val cfi_is_br        = Bool()  // 条件分支指令
   val cfi_is_jal       = Bool()
   val cfi_is_jalr      = Bool()
+  val rvcMask          = UInt(ssParams.bankWidth.W)
+  val rvcKnownMask     = UInt(ssParams.bankWidth.W)
   val meta             = UInt(ssParams.bpuMaxMetaLength.W)  // uBTB的meta数据
   val is_commit_update = Bool()
+  val invalidate = Bool()
   val ghr = UInt(ssParams.bpuGHRWidth.W)  // 更新时使用的GHR值
   val stage = UInt(2.W)  // 哪个预测器级产生的预测
 }
@@ -92,8 +99,12 @@ class PredictorUpdate(implicit p: Parameters) extends SSBundle {
   val cfi_is_br = Bool()
   val cfi_is_jal = Bool()
   val cfi_is_jalr = Bool()
+  val rvcMask = UInt(ssParams.bankWidth.W)
+  val rvcKnownMask = UInt(ssParams.bankWidth.W)
   val ghr = UInt(ssParams.bpuGHRWidth.W)
   val is_commit_update = Bool()
+  val invalidateUBTB = Bool()
+  val invalidateL1BTB = Bool()
   val meta = UInt(ssParams.bpuMaxMetaLength.W)  // 预测时的元数据
 }
 

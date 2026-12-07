@@ -51,6 +51,8 @@ class GShareWrapper(implicit p: Parameters) extends BasePredictor {
     // 这些字段在BPU顶层会被合并
     pred.is_br := false.B
     pred.is_jal := false.B
+    pred.isRVC := false.B
+    pred.rvcKnown := false.B
     pred.predicted_pc := 0.U
     pred.stage := 2.U
     pred.ghr := Mux(gshare.io.resp.valid, gshare.io.resp.ghr, 0.U)

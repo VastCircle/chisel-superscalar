@@ -45,17 +45,20 @@ class BPU(implicit p: Parameters) extends SSModule {
     bankAlign(addr) + (2 * ssParams.bankWidth).U
   }
 
-  // fetchMask 就是从分支地址开始，到下一个block 
-  def fetchMask(addr: UInt) = { 
+  // The physical mask only removes parcels before the starting PC.
+  def fetchMask(addr: UInt) = {
     val idx = addr(
       log2Ceil(ssParams.bankWidth) + log2Ceil(ssParams.coreInstBytes) - 1,
       log2Ceil(ssParams.coreInstBytes)
     )
-    val rawMask = ((1 << ssParams.fetchWidth) - 1).U << idx
-    // A 32-bit instruction may begin at the final parcel and require the
-    // sequential next fetch for its upper half. Like BOOM's saved-half path,
-    // do not let that position redirect to a target before it is assembled.
-    rawMask & ~(1.U << (ssParams.fetchWidth - 1))
+    (((1 << ssParams.fetchWidth) - 1).U << idx)(ssParams.fetchWidth - 1, 0)
+  }
+
+  // Keep the final parcel on IFU's last-half path until an FTQ-generation-
+  // qualified prediction checker can prove its instruction boundary.
+  def predictionMask(physicalMask: UInt): UInt = {
+    val finalSlot = ssParams.bankWidth - 1
+    physicalMask & ~(1.U(ssParams.fetchWidth.W) << finalSlot)
   }
 
   /**
@@ -72,7 +75,11 @@ class BPU(implicit p: Parameters) extends SSModule {
     preds: Vec[BranchPrediction]
   ): (Bool, UInt, UInt) = {
     val takens = (0 until ssParams.bankWidth).map { i =>
-      fetchMask(i) && preds(i).valid && preds(i).taken && 
+      // A CFI at the final parcel may be a 32-bit RVI whose upper half is in
+      // the next fetch block. Keep it on IFU's last-half path until a
+      // generation-qualified FTQ prediction checker can prove its boundary.
+      val parcelCanRedirect = if (i == ssParams.bankWidth - 1) false.B else fetchMask(i)
+      parcelCanRedirect && preds(i).valid && preds(i).taken &&
       (preds(i).is_jal || (preds(i).is_br && preds(i).taken))
     }
     val has_taken = takens.reduce(_ || _)
@@ -143,8 +150,9 @@ class BPU(implicit p: Parameters) extends SSModule {
   // present. The predictor write enables are valid-gated, but leaving this
   // input as DontCare still creates avoidable X activity in simulation.
   composer.io.updateMeta := Mux(
-    io.fromFtq.update.valid && io.fromFtq.update.bits.is_commit_update,
-    io.fromFtq.update.bits.meta,
+    io.fromFtq.update.valid && (io.fromFtq.update.bits.is_commit_update ||
+      io.fromFtq.update.bits.invalidateUBTB || io.fromFtq.update.bits.invalidateL1BTB),
+    io.fromFtq.update.bits.stage1Meta | io.fromFtq.update.bits.stage2Meta,
     0.U(ssParams.bpuMaxMetaLength.W)
   )
   
@@ -390,6 +398,10 @@ class BPU(implicit p: Parameters) extends SSModule {
     pred.taken := isJalFrom || (isBrFrom && dirTaken)
     pred.is_br := isBrFrom
     pred.is_jal := isJalFrom
+    // Length metadata is meaningful even for a non-CFI slot.  It is carried
+    // separately from `valid`, which denotes a BTB control-flow hit.
+    pred.isRVC := stage2L1Resp.preds(i).isRVC
+    pred.rvcKnown := stage2L1Resp.preds(i).rvcKnown
     pred.predicted_pc := pcFrom
     pred.stage := 2.U
     pred.valid := l1Valid
@@ -410,9 +422,12 @@ class BPU(implicit p: Parameters) extends SSModule {
   mergedStage2Resp.bits.ftqPtr := 0.U.asTypeOf(new FtqPtr)
   mergedStage2Resp.bits.redirect := false.B
 
+  val s1_prediction_mask = predictionMask(s1_mask)
+  val s2_prediction_mask = predictionMask(s2_mask)
+
 
   val (s1_has_taken, s1_taken_idx, s1_predicted_pc) = 
-    extractTakenInfo(s1_mask, mergedStage1Resp.bits.preds)
+    extractTakenInfo(s1_prediction_mask, mergedStage1Resp.bits.preds)
 
   dontTouch(s1_has_taken)
   dontTouch(s1_taken_idx)
@@ -423,7 +438,7 @@ class BPU(implicit p: Parameters) extends SSModule {
   val last_s1_predicted_pc = RegEnable(s1_predicted_pc,0.U.asTypeOf(s1_predicted_pc), s1_fire)
 
   val (s2_has_taken, s2_taken_idx, s2_predicted_pc) = 
-    extractTakenInfo(s2_mask, mergedStage2Resp.bits.preds)
+    extractTakenInfo(s2_prediction_mask, mergedStage2Resp.bits.preds)
 
   // S2 is a completed response for the same fetch block whenever s2_fire is
   // asserted. A predictor miss is still a meaningful result: it means the
@@ -490,7 +505,7 @@ class BPU(implicit p: Parameters) extends SSModule {
     next
   }
 
-  val s1_history_mask = historyBranchMask(s1_mask, mergedStage1Resp.bits.preds)
+  val s1_history_mask = historyBranchMask(s1_prediction_mask, mergedStage1Resp.bits.preds)
   val s1_taken_bits = VecInit((0 until ssParams.bankWidth).map { i =>
     mergedStage1Resp.bits.preds(i).taken && s1_history_mask(i)
   }).asUInt
@@ -574,7 +589,7 @@ class BPU(implicit p: Parameters) extends SSModule {
     observation.bits.rawTaken := VecInit(stage2DirResp.preds.map(_.taken)).asUInt
     observation.bits.btbHits := VecInit(stage2L1Resp.preds.map(_.valid)).asUInt
     observation.bits.btbBranches := VecInit(stage2L1Resp.preds.map(_.is_br)).asUInt
-    observation.bits.fetchMask := s2_mask(ssParams.bankWidth - 1, 0)
+    observation.bits.fetchMask := s2_prediction_mask(ssParams.bankWidth - 1, 0)
     observation.bits.selectedTaken := s2_selectedPred.taken
     observation.bits.selectedIndex := s2_selectedPred.cfi_idx.bits
     chisel3.util.experimental.BoringUtils.addSource(
@@ -623,7 +638,7 @@ class BPU(implicit p: Parameters) extends SSModule {
   io.toFtq.s2.valid := s2OutValid
   io.toFtq.s2.bits := toFtqBundle
 
-  val s2_history_mask = historyBranchMask(s2_mask, mergedStage2Resp.bits.preds)
+  val s2_history_mask = historyBranchMask(s2_prediction_mask, mergedStage2Resp.bits.preds)
   val s2_taken_bits = VecInit((0 until ssParams.bankWidth).map { i =>
     mergedStage2Resp.bits.preds(i).taken && s2_history_mask(i)
   }).asUInt
@@ -675,37 +690,29 @@ class BPU(implicit p: Parameters) extends SSModule {
   
   // ========== 更新逻辑（指令提交后） ==========
   val update = io.fromFtq.update
-  when(update.valid && update.bits.is_commit_update) {
-    // Stage-specific snapshots are packed at the original predictor offsets.
-    composer.io.updateMeta := update.bits.stage1Meta | update.bits.stage2Meta
-
-    // 为每个预测器构造更新Bundle，使用拆分后的meta
-    for (i <- predictorStages.indices) {
-      val predictorUpdate = Wire(Valid(new PredictorUpdate))
-      predictorUpdate.bits.pc := update.bits.pc
-      predictorUpdate.bits.target := update.bits.actualTarget
-      predictorUpdate.bits.br_mask := update.bits.br_mask
-      predictorUpdate.bits.cfi_idx := update.bits.cfi_idx
-      predictorUpdate.bits.cfi_taken := update.bits.cfi_taken
-      predictorUpdate.bits.cfi_mispredicted := update.bits.cfi_mispredicted
-      predictorUpdate.bits.cfi_is_br := update.bits.cfi_is_br
-      predictorUpdate.bits.cfi_is_jal := update.bits.cfi_is_jal
-      predictorUpdate.bits.cfi_is_jalr := update.bits.cfi_is_jalr
-      predictorUpdate.bits.ghr := update.bits.ghr
-      predictorUpdate.bits.is_commit_update := true.B
-      // 使用Composer拆分后的meta（每个预测器只收到自己的meta）
-      predictorUpdate.bits.meta := composer.io.splitMetas(i)
-
-      predictorUpdate.valid := update.valid && update.bits.is_commit_update
-      predictorStages(i).io.update := predictorUpdate
-    }
-    
-  }.otherwise {
-    // 不更新时，所有预测器的update都无效
-    predictorStages.foreach { stage =>
-      stage.io.update.valid := false.B
-      stage.io.update.bits := 0.U.asTypeOf(new PredictorUpdate)
-    }
+  val predictorUpdateValid = update.valid && (update.bits.is_commit_update ||
+    update.bits.invalidateUBTB || update.bits.invalidateL1BTB)
+  for (i <- predictorStages.indices) {
+    val predictorUpdate = Wire(Valid(new PredictorUpdate))
+    predictorUpdate.bits.pc := update.bits.pc
+    predictorUpdate.bits.target := update.bits.actualTarget
+    predictorUpdate.bits.br_mask := update.bits.br_mask
+    predictorUpdate.bits.cfi_idx := update.bits.cfi_idx
+    predictorUpdate.bits.cfi_taken := update.bits.cfi_taken
+    predictorUpdate.bits.cfi_mispredicted := update.bits.cfi_mispredicted
+    predictorUpdate.bits.cfi_is_br := update.bits.cfi_is_br
+    predictorUpdate.bits.cfi_is_jal := update.bits.cfi_is_jal
+    predictorUpdate.bits.cfi_is_jalr := update.bits.cfi_is_jalr
+    predictorUpdate.bits.rvcMask := update.bits.rvcMask
+    predictorUpdate.bits.rvcKnownMask := update.bits.rvcKnownMask
+    predictorUpdate.bits.ghr := update.bits.ghr
+    predictorUpdate.bits.is_commit_update := update.bits.is_commit_update
+    predictorUpdate.bits.invalidateUBTB := update.bits.invalidateUBTB
+    predictorUpdate.bits.invalidateL1BTB := update.bits.invalidateL1BTB
+    // Split the generation-owned snapshot back into each predictor's field.
+    predictorUpdate.bits.meta := composer.io.splitMetas(i)
+    predictorUpdate.valid := predictorUpdateValid
+    predictorStages(i).io.update := predictorUpdate
   }
 
 }

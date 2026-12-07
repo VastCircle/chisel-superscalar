@@ -65,6 +65,7 @@ class ftq_pc_entry(implicit p: Parameters) extends SSBundle {
  * FTQ 预测信息 Entry - 存储各 stage 的预测结果
  */
 class ftq_pred_entry(implicit p: Parameters) extends SSBundle {
+  val owner = new FtqPtr
   val stage1Pred = Valid(new SelectedBranchPrediction)  // S1 预测结果（被选中的槽位）
   val stage2Pred = Valid(new SelectedBranchPrediction)  // S2 预测结果（被选中的槽位）
   val stage3Pred = Valid(new SelectedBranchPrediction)  // S3 预测结果（被选中的槽位）
@@ -82,6 +83,10 @@ class FTQWbEntry(implicit p: Parameters) extends SSBundle {
   
   val cfi_idx = Valid(UInt(log2Ceil(ssParams.fetchWidth).W))  // 控制流指令位置
   val inst_mask = UInt(ssParams.fetchWidth.W)  // 有效指令掩码
+  // Per-parcel instruction-length information produced by IFU predecode.
+  // rvcKnownMask distinguishes an absent parcel from a known RVI parcel.
+  val rvcMask = UInt(ssParams.fetchWidth.W)
+  val rvcKnownMask = UInt(ssParams.fetchWidth.W)
   
   // 辅助方法：判断是否有各类跳转
   def hasJal = jmpInfo.valid && !jmpInfo.bits(0)
@@ -138,6 +143,13 @@ class FTQWbEntry(implicit p: Parameters) extends SSBundle {
     
     // 有效指令掩码
     this.inst_mask := ownedOffset.asUInt
+    this.rvcMask := VecInit((0 until ssParams.fetchWidth).map { offset =>
+      val atOffset = (0 until ssParams.fetchWidth).map { i =>
+        ownedSlot(i) && ifuResp.ftqOffset(i) === offset.U
+      }
+      Mux1H(atOffset.zip(ifuResp.isRVC))
+    }).asUInt
+    this.rvcKnownMask := ownedOffset.asUInt
   }
   
   // 将写回信息转换为预译码信息（用于重定向时）
@@ -219,6 +231,11 @@ class ftqToIcacheIO(implicit p: Parameters) extends SSBundle {
 
 class UpdateBpuBundle(implicit p: Parameters) extends SSBundle {
   val ftqPtr = new FtqPtr
+  // False BTB hits are repaired from the prediction snapshot owned by this
+  // FTQ generation. Each table has a separate invalidation bit because the
+  // stage-2 BTB needs its saved way metadata while the uBTB is tag searched.
+  val invalidateUBTB = Bool()
+  val invalidateL1BTB = Bool()
   val actualTaken = Bool()
   val actualTarget = UInt(ssParams.vaddrBitsExtended.W)
   val cfi_idx = Valid(UInt(log2Ceil(ssParams.fetchWidth).W))
@@ -226,6 +243,8 @@ class UpdateBpuBundle(implicit p: Parameters) extends SSBundle {
   val cfi_is_br = Bool()
   val cfi_is_jal = Bool()
   val cfi_is_jalr = Bool()
+  val rvcMask = UInt(ssParams.bankWidth.W)
+  val rvcKnownMask = UInt(ssParams.bankWidth.W)
   
   // 多级预测器更新支持
   val ghr = UInt(ssParams.bpuGHRWidth.W)  // 更新时使用的GHR值
@@ -418,7 +437,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   val ftq_pred_mem = Module(new SyncDataModuleTemplate(
     new ftq_pred_entry,
     ssParams.ftqSize,
-    numRead = 1,  // 提交/调试读取
+    numRead = 2,  // 提交/调试读取 + false-hit generation lookup
     numWrite = 2, // Stage1 分配 + Stage2 覆盖
     useSram = false
   ))
@@ -426,6 +445,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
 
   // FTQ meta 子队列：每个 entry 存一份来自 BPU 的 meta 快照
   class ftq_meta_entry(implicit p: Parameters) extends SSBundle {
+    val owner = new FtqPtr
     val meta = UInt(ssParams.bpuMaxMetaLength.W)
     val stage1Meta = UInt(ssParams.bpuMaxMetaLength.W)
     val stage2Meta = UInt(ssParams.bpuMaxMetaLength.W)
@@ -489,10 +509,12 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   // )
 
   val stage1Entry = WireInit(0.U.asTypeOf(new ftq_pred_entry))
+  stage1Entry.owner := bpuS1Bundle.stage1Pred.bits.ftqPtr
   stage1Entry.stage1Pred := bpuS1Bundle.stage1Pred
   stage1Entry.winnerStage := 1.U
 
   val stage2Entry = WireInit(0.U.asTypeOf(new ftq_pred_entry))
+  stage2Entry.owner := bpuS2Bundle.stage2Pred.bits.ftqPtr
   stage2Entry.stage1Pred := bpuS2Bundle.stage2Stage1Pred
   stage2Entry.stage2Pred := bpuS2Bundle.stage2Pred
   stage2Entry.winnerStage := Mux(bpuS2Bundle.stage2Pred.bits.redirect, 2.U, 1.U)
@@ -544,10 +566,12 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
 
   // Keep stage-specific metadata so commit can train every predictor.
   val stage1MetaEntry = WireInit(0.U.asTypeOf(new ftq_meta_entry))
+  stage1MetaEntry.owner := bpuS1Bundle.stage1Pred.bits.ftqPtr
   stage1MetaEntry.meta := bpuS1Bundle.stage1Meta
   stage1MetaEntry.stage1Meta := bpuS1Bundle.stage1Meta
   stage1MetaEntry.stage2Meta := 0.U
   val stage2MetaEntry = WireInit(0.U.asTypeOf(new ftq_meta_entry))
+  stage2MetaEntry.owner := bpuS2Bundle.stage2Pred.bits.ftqPtr
   stage2MetaEntry.stage1Meta := bpuS2Bundle.stage2Stage1Meta
   stage2MetaEntry.stage2Meta := bpuS2Bundle.stage2Meta
   stage2MetaEntry.meta := bpuS2Bundle.stage2Stage1Meta | bpuS2Bundle.stage2Meta
@@ -565,6 +589,18 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   val ifuCorrection = io.fromIfu.valid && io.fromIfu.bits.correction.valid &&
     !backend_redirect.valid && !io.fromBackend.fencei
   val correction = io.fromIfu.bits.correction.bits
+  val falseHitCorrection = ifuCorrection && correction.cfiType === CFI_X && !correction.taken
+
+  // Read the prediction snapshot using the correction's exact FTQ index. It
+  // identifies which stage produced the stale CFI; the L1BTB records an
+  // exact-key false-hit filter and does not depend on a reusable SRAM way.
+  ftq_pred_mem.io.raddr(1) := Mux(falseHitCorrection, correction.ftqPtr.value, 0.U)
+  val falseHitCorrectionPending = RegNext(falseHitCorrection, init = false.B)
+  val falseHitCorrectionReg = RegEnable(
+    correction,
+    0.U.asTypeOf(new IFUPredictionCorrection),
+    falseHitCorrection
+  )
   val frontendRedirect = Wire(Valid(new RedirectBundle))
   frontendRedirect := backend_redirect
   when (ifuCorrection) {
@@ -572,14 +608,14 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
     frontendRedirect.valid := true.B
     frontendRedirect.bits := 0.U.asTypeOf(new RedirectBundle)
     frontendRedirect.bits.ftqPtr := correction.ftqPtr
-    frontendRedirect.bits.cfi_idx := correction.cfiIdx
+    frontendRedirect.bits.cfi_idx := correction.offset
     frontendRedirect.bits.target := correction.target
-    frontendRedirect.bits.taken := true.B
+    frontendRedirect.bits.taken := correction.taken
     frontendRedirect.bits.cfi_type := correction.cfiType
     frontendRedirect.bits.mispredict := true.B
     frontendRedirect.bits.flushItself := false.B
     assert(distanceBetween(correction.ftqPtr, commitPtr) < validEntries,
-      "IFU JAL correction no longer owns an allocated FTQ entry")
+      "IFU prediction correction no longer owns an allocated FTQ entry")
   }
   
   // 主要是要更新指针
@@ -633,8 +669,10 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   }
 
   val bpuUpdate = Wire(Valid(new UpdateBpuBundle))
-  bpuUpdate.valid := commitUpdatePending
+  bpuUpdate.valid := commitUpdatePending || falseHitCorrectionPending
   bpuUpdate.bits.ftqPtr := commitUpdateReg.ftqPtr
+  bpuUpdate.bits.invalidateUBTB := false.B
+  bpuUpdate.bits.invalidateL1BTB := false.B
   bpuUpdate.bits.actualTaken := commitUpdateReg.actual_taken
   bpuUpdate.bits.actualTarget := commitUpdateReg.actual_target
   bpuUpdate.bits.cfi_idx.valid := true.B
@@ -643,6 +681,12 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   bpuUpdate.bits.cfi_is_br := commitUpdateReg.cfi_type === CFI_BR
   bpuUpdate.bits.cfi_is_jal := commitUpdateReg.cfi_type === CFI_JAL
   bpuUpdate.bits.cfi_is_jalr := commitUpdateReg.cfi_type === CFI_JALR
+  // The synchronous read must be issued with the same FTQ generation as the
+  // training record. `commitPtr` is only the queue head and can advance or
+  // wrap while a record waits for its writeback; using it here can associate
+  // a committed CFI with another entry's RVC metadata.
+  bpuUpdate.bits.rvcMask := ftq_wb_mem.io.rdata(0).rvcMask
+  bpuUpdate.bits.rvcKnownMask := ftq_wb_mem.io.rdata(0).rvcKnownMask
   bpuUpdate.bits.ghr := 0.U
   bpuUpdate.bits.is_commit_update := bpuUpdate.valid
   bpuUpdate.bits.br_mask := Mux(
@@ -655,6 +699,52 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   bpuUpdate.bits.meta := ftq_meta_mem.io.rdata(0).meta
   bpuUpdate.bits.stage1Meta := ftq_meta_mem.io.rdata(0).stage1Meta
   bpuUpdate.bits.stage2Meta := ftq_meta_mem.io.rdata(0).stage2Meta
+
+  val falseHitPrediction = ftq_pred_mem.io.rdata(1)
+  val falseHitGenerationMatches = falseHitPrediction.owner === falseHitCorrectionReg.ftqPtr
+  val falseHitMatchesStage1 = falseHitGenerationMatches &&
+    falseHitPrediction.stage1Pred.valid &&
+    falseHitPrediction.stage1Pred.bits.taken &&
+    falseHitPrediction.stage1Pred.bits.cfi_idx.valid &&
+    falseHitPrediction.stage1Pred.bits.cfi_idx.bits === falseHitCorrectionReg.offset
+  val falseHitMatchesStage2 = falseHitGenerationMatches &&
+    falseHitPrediction.stage2Pred.valid &&
+    falseHitPrediction.stage2Pred.bits.taken &&
+    falseHitPrediction.stage2Pred.bits.cfi_idx.valid &&
+    falseHitPrediction.stage2Pred.bits.cfi_idx.bits === falseHitCorrectionReg.offset
+  when (falseHitCorrectionPending) {
+    // The correction cycle prevents a new commit record from entering the
+    // one-cycle update register, so the following cycle is reserved for this
+    // invalidation even if an older commit update was emitted concurrently.
+    assert(!commitUpdatePending,
+      "False-hit BTB invalidation collided with committed predictor training")
+    assert(falseHitGenerationMatches,
+      "False-hit correction read metadata from a reused FTQ generation")
+    assert(falseHitMatchesStage1 || falseHitMatchesStage2,
+      "False-hit correction lost its matching prediction-stage owner")
+    bpuUpdate.bits.ftqPtr := falseHitCorrectionReg.ftqPtr
+    bpuUpdate.bits.invalidateUBTB := falseHitMatchesStage1
+    bpuUpdate.bits.invalidateL1BTB := falseHitMatchesStage2
+    bpuUpdate.bits.actualTaken := false.B
+    bpuUpdate.bits.actualTarget := 0.U
+    bpuUpdate.bits.cfi_idx.valid := true.B
+    bpuUpdate.bits.cfi_idx.bits := falseHitCorrectionReg.offset
+    bpuUpdate.bits.cfi_mispredicted := true.B
+    bpuUpdate.bits.cfi_is_br := false.B
+    bpuUpdate.bits.cfi_is_jal := false.B
+    bpuUpdate.bits.cfi_is_jalr := false.B
+    bpuUpdate.bits.rvcMask := 0.U
+    bpuUpdate.bits.rvcKnownMask := 0.U
+    bpuUpdate.bits.ghr := 0.U
+    bpuUpdate.bits.is_commit_update := false.B
+    bpuUpdate.bits.br_mask := 0.U
+    bpuUpdate.bits.cfi_taken := false.B
+    bpuUpdate.bits.pc := falseHitCorrectionReg.pc &
+      (~((ssParams.fetchBytes - 1).U(ssParams.vaddrBitsExtended.W)))
+    bpuUpdate.bits.meta := 0.U
+    bpuUpdate.bits.stage1Meta := 0.U
+    bpuUpdate.bits.stage2Meta := 0.U
+  }
   io.toBpu.update := bpuUpdate
   
   // 调试信号
@@ -776,8 +866,11 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   ftq_wb_mem.io.waddr(1) := wb_owner1.value
   ftq_wb_mem.io.wdata(1) := ifu_wb_data1
 
-  // BUG:为了通过编译先这么写
-  ftq_wb_mem.io.raddr(0) := commitPtr.value
+  ftq_wb_mem.io.raddr(0) := Mux(
+    commitUpdateValid,
+    commitUpdate.ftqPtr.value,
+    commitPtr.value
+  )
 
   // Meta belongs to the committed branch FTQ entry; the SRAM response is
   // consumed one cycle after this request is issued.

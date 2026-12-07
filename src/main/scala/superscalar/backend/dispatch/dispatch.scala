@@ -80,6 +80,13 @@ class Dispatch(implicit p: Parameters) extends SSModule {
 
   val out_uop = VecInit(io.FromRename.map(_.bits))
 
+  val perfResources = if (p(superscalar.perf.PerformanceAnalysisEnabledKey)) {
+    val observations = Wire(Vec(ssParams.renameWidth, new superscalar.perf.DispatchResourceObservation))
+    chisel3.util.experimental.BoringUtils.addSource(observations,
+      superscalar.perf.PipelinePerformance.resourceName, disableDedup = true)
+    Some(observations)
+  } else None
+
 
   val final_readys = (0 until ssParams.dispatchWidth).scanLeft(false.B) {case (acc,i) =>
     val before_data = io.FromRename.take(i)
@@ -101,6 +108,16 @@ class Dispatch(implicit p: Parameters) extends SSModule {
 
     // 对于unique指令，它ready 一定要保证 empty 前面没有valid 的指令并且 rob是空的
     val unique_ready = !now_data.bits.is_unique || (before_rob_cnt === 0.U && io.fromRob.empty)
+
+    perfResources.foreach { observations =>
+      observations(i).rob := rob_ready
+      observations(i).recovering := !can_alloc
+      observations(i).iq := iq_ready
+      observations(i).ldq := ldq_ready
+      observations(i).sq := stq_ready
+      observations(i).unique := unique_ready
+      observations(i).iqType := now_data.bits.iq_type.asUInt
+    }
 
 
 

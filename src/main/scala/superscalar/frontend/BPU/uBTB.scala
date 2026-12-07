@@ -47,6 +47,8 @@ class uBTB(params: uBTBParams)(implicit p: Parameters) extends SSModule {
   class BankEntry extends Bundle {
     val isCfi = Bool()
     val isBranch = Bool()
+    val isRVC = Bool()
+    val rvcKnown = Bool()
     val counter = UInt(2.W)
     val offset = SInt(offsetSz.W)
   }
@@ -109,6 +111,10 @@ class uBTB(params: uBTBParams)(implicit p: Parameters) extends SSModule {
     val branchHit = cfiHit && s1HitEntry.banks(bank).isBranch
     io.bpuResp(bank) := 0.U.asTypeOf(new BranchPrediction)
     io.bpuResp(bank).stage := 1.U
+    when (s1Hit) {
+      io.bpuResp(bank).isRVC := s1HitEntry.banks(bank).isRVC
+      io.bpuResp(bank).rvcKnown := s1HitEntry.banks(bank).rvcKnown
+    }
     when (cfiHit) {
       io.bpuResp(bank).valid := true.B
       io.bpuResp(bank).taken := Mux(branchHit, s1HitEntry.banks(bank).counter(1), true.B)
@@ -151,10 +157,12 @@ class uBTB(params: uBTBParams)(implicit p: Parameters) extends SSModule {
   for (bank <- 0 until bankWidth) {
     val isSelectedCfi = delayedUpdate.bits.cfi_idx.valid &&
       delayedUpdate.bits.cfi_idx.bits === bank.U
+    val invalidateBank = delayedUpdate.bits.invalidate && isSelectedCfi
     val isBranch = delayedUpdate.bits.br_mask(bank)
     val isJal = isSelectedCfi &&
       (delayedUpdate.bits.cfi_is_jal || delayedUpdate.bits.cfi_is_jalr)
     val isMentioned = isBranch || isJal
+    val lengthMentioned = delayedUpdate.bits.rvcKnownMask(bank)
     val wasTaken = isSelectedCfi && (
       (delayedUpdate.bits.cfi_is_br && delayedUpdate.bits.cfi_taken) ||
       isJal
@@ -167,15 +175,26 @@ class uBTB(params: uBTBParams)(implicit p: Parameters) extends SSModule {
 
     val updatedBank = Wire(new BankEntry)
     updatedBank := oldBank
-    when (isMentioned) {
-      updatedBank.isCfi := true.B
-      updatedBank.isBranch := isBranch
-      updatedBank.counter := newCounter
-      updatedBank.offset := Mux(
-        isSelectedCfi && delayedUpdate.bits.cfi_taken && delayedUpdate.bits.is_commit_update,
-        updateOffset,
-        oldBank.offset
-      )
+    when (invalidateBank) {
+      updatedBank.isCfi := false.B
+      updatedBank.isBranch := false.B
+      updatedBank.counter := 0.U
+      updatedBank.offset := 0.S
+    }.elsewhen (isMentioned || lengthMentioned) {
+      when (isMentioned) {
+        updatedBank.isCfi := true.B
+        updatedBank.isBranch := isBranch
+        updatedBank.counter := newCounter
+        updatedBank.offset := Mux(
+          isSelectedCfi && delayedUpdate.bits.cfi_taken && delayedUpdate.bits.is_commit_update,
+          updateOffset,
+          oldBank.offset
+        )
+      }
+      when (lengthMentioned) {
+        updatedBank.isRVC := delayedUpdate.bits.rvcMask(bank)
+        updatedBank.rvcKnown := true.B
+      }
     }.elsewhen (!updateHit) {
       // A new tag starts with an empty row. An existing tag keeps every
       // unmentioned CFI because FTQ sends a per-commit mask.
@@ -184,9 +203,10 @@ class uBTB(params: uBTBParams)(implicit p: Parameters) extends SSModule {
     updatedEntry.banks(bank) := updatedBank
   }
 
-  when (delayedUpdate.valid && delayedUpdate.bits.is_commit_update) {
+  when (delayedUpdate.valid && (delayedUpdate.bits.is_commit_update ||
+    (delayedUpdate.bits.invalidate && updateHit))) {
     table(updateWay) := updatedEntry
-    when (!updateHit) {
+    when (!updateHit && delayedUpdate.bits.is_commit_update) {
       replacementWay := replacementWay + 1.U
     }
   }

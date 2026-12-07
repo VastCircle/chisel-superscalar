@@ -15,6 +15,8 @@ class JalPredictionCheckerTest extends AnyFlatSpec with ChiselScalatestTester {
     dut.io.validMask.poke(15.U)
     for (i <- 0 until 4) {
       dut.io.exceptions(i).poke(false.B)
+      dut.io.pc(i).poke((0x1000 + 2 * i).U)
+      dut.io.isRVC(i).poke(false.B)
       dut.io.branches(i).cfi_type.poke(0.U)
       dut.io.branches(i).target.poke(0x1100.U)
       dut.io.branches(i).is_call.poke(false.B)
@@ -91,6 +93,22 @@ class JalPredictionCheckerTest extends AnyFlatSpec with ChiselScalatestTester {
     }
   }
 
+  it should "repair a stale BTB hit on a non-CFI instruction to its sequential successor" in {
+    test(new JalPredictionChecker(enableConditional = true)) { dut =>
+      init(dut)
+      dut.io.predTaken(1).poke(true.B)
+      dut.io.hasCfi.expect(true.B)
+      dut.io.falsePrediction.expect(true.B)
+      dut.io.cfiSlot.expect(1.U)
+      dut.io.cfiType.expect(CFI_X)
+      dut.io.cfiTarget.expect(0x1006.U)
+      dut.io.missingPrediction.expect(false.B)
+      dut.io.wrongTarget.expect(false.B)
+      dut.io.correctedMask.expect(3.U)
+      dut.io.correctedTaken(1).expect(false.B)
+    }
+  }
+
   it should "ignore indirect jumps and invalid or faulting direct jumps" in {
     test(new JalPredictionChecker) { dut =>
       init(dut)
@@ -116,6 +134,8 @@ class JalPredictionCheckerMegaTest extends AnyFlatSpec with ChiselScalatestTeste
       dut.io.validMask.poke(255.U)
       for (i <- 0 until 8) {
         dut.io.exceptions(i).poke(false.B)
+        dut.io.pc(i).poke((0x1000 + 2 * i).U)
+        dut.io.isRVC(i).poke(false.B)
         dut.io.branches(i).cfi_type.poke((if (i == 7) 2 else 0).U)
         dut.io.branches(i).target.poke(0x1002.U)
         dut.io.branches(i).is_call.poke(false.B)

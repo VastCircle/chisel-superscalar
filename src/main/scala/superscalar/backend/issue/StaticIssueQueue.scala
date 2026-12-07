@@ -250,6 +250,64 @@ class StaticIssueQueue(params: IssueParams)(implicit p: Parameters) extends SSMo
   }
   val grantsOH = VecInit(grantSeqRev.reverse.map(_._2))
 
+  if (p(superscalar.perf.PerformanceAnalysisEnabledKey)) {
+    import superscalar.perf._
+    val scope = if (params.iqType == IQ_INT) "iq_int_detail" else if (params.iqType == IQ_MEM) "iq_mem_detail" else "iq_other_detail"
+    val live = Entries.indices.map(i => Entries(i).valid && !entryFlushed(i))
+    val selected = Entries.indices.map(i => grantsOH.map(_(i)).reduce(_ || _))
+    val eligible = Entries.indices.map(i => portMasks.map(_(i)).reduce(_ || _))
+    val accepted = Entries.indices.map(i => live(i) && (0 until params.issueWidth).map(port =>
+      grantsOH(port)(i) && io.toDataPath(port).fire).reduce(_ || _))
+    val stateNames = Seq("flush", "waiting_operands", "no_port", "not_selected", "downstream", "accepted")
+    val states = Entries.indices.map { i => MuxCase(5.U(3.W), Seq(
+      entryFlushed(i) -> 0.U, !issueReady(i) -> 1.U, !eligible(i) -> 2.U,
+      !selected(i) -> 3.U, !accepted(i) -> 4.U)) }
+    val readyEvents = Wire(Vec(depth, Valid(new PipelineObservation)))
+    for (i <- Entries.indices) {
+      readyEvents(i).valid := live(i) && issueReady(i)
+      readyEvents(i).bits.robPtr := Entries(i).uop.rob_ptr
+    }
+    chisel3.util.experimental.BoringUtils.addSource(readyEvents, PipelinePerformance.readyName + params.iqType,
+      disableDedup = true)
+    val events = scala.collection.mutable.ArrayBuffer[(String, UInt)](
+      "cycles" -> 1.U, "resident_entry_cycles" -> validCount)
+    for ((name, id) <- stateNames.zipWithIndex) {
+      events += s"${name}_entry_cycles" -> PopCount(Entries.indices.map(i => Entries(i).valid && states(i) === id.U))
+    }
+    for ((name, mask) <- Seq("resident" -> Entries.map(_.valid).toSeq,
+      "ready" -> Entries.indices.map(i => live(i) && issueReady(i)), "accepted" -> accepted)) {
+      val sample = Wire(Valid(UInt(log2Ceil(depth + 1).W)))
+      sample.valid := true.B
+      sample.bits := PopCount(mask)
+      PerformanceAnalysis.histogram(s"hist_${scope}_$name", Seq(sample), 0 to depth)
+    }
+    for (cls <- Seq(0, 1, 2, 4)) {
+      val matching = Entries.map(e => PipelinePerformance.fuClass(e.uop) === cls.U)
+      val prefix = PipelinePerformance.classes(cls)
+      events += s"${prefix}_resident_entry_cycles" -> PopCount(Entries.indices.map(i => live(i) && matching(i)))
+      events += s"${prefix}_waiting_entry_cycles" -> PopCount(Entries.indices.map(i => live(i) && matching(i) && !issueReady(i)))
+      events += s"${prefix}_ready_entry_cycles" -> PopCount(Entries.indices.map(i => live(i) && matching(i) && issueReady(i)))
+      events += s"${prefix}_accepted" -> PopCount(Entries.indices.map(i => accepted(i) && matching(i)))
+    }
+    for ((name, readies, fires) <- Seq(("store_address", agenReady, issuedAgen), ("store_data", dgenReady, issuedDgen))) {
+      events += s"${name}_ready_entry_cycles" -> PopCount(Entries.indices.map(i => live(i) && readies(i)))
+      events += s"${name}_accepted" -> PopCount(fires)
+    }
+    for (src <- 0 until (if (params.isFp) 3 else 2)) {
+      val ready = Entries.map(e => Seq(e.uop.prs1_ready, e.uop.prs2_ready, e.uop.prs3_ready)(src))
+      val regs = Entries.map(e => Seq(e.uop.prs1, e.uop.prs2, e.uop.prs3)(src))
+      val wb = regs.map(wakeup)
+      val fast = regs.map(r => fastWakeup(r)._1)
+      for ((kind, transitions) <- Seq(
+        "wb" -> Entries.indices.map(i => live(i) && !ready(i) && wb(i)),
+        "fast" -> Entries.indices.map(i => live(i) && !ready(i) && !wb(i) && fast(i)),
+        "overlap" -> Entries.indices.map(i => live(i) && !ready(i) && wb(i) && fast(i)))) {
+        events += s"src${src}_${kind}_wakeups" -> PopCount(transitions)
+      }
+    }
+    PerformanceAnalysis.observe(scope, events.toSeq)
+  }
+
   // Passive issue-port attribution. These counters intentionally observe the
   // existing candidate/grant/fire signals without changing arbitration. A
   // candidate may match multiple compatible ports; port candidate counts are

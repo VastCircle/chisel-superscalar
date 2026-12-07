@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+from detailed_counters import schema as detailed_schema, validate as validate_detailed, add_metrics as add_detailed_metrics
 
 
 SCHEMA = {
@@ -14,7 +15,7 @@ SCHEMA = {
     "bpu_commit": "cfi_commits conditional_commits conditional_with_snapshot conditional_without_snapshot raw_direction_correct s2_direction_correct raw_correct_s2_wrong raw_wrong_s2_correct btb_misses btb_type_misses raw_correct_taken_btb_miss raw_correct_taken_type_miss raw_correct_taken_fetch_masked raw_correct_taken_fetch_masked_before_start raw_correct_taken_fetch_masked_last_parcel raw_correct_taken_fetch_masked_last_parcel_rvc raw_correct_taken_fetch_masked_last_parcel_rvi raw_correct_taken_fetch_masked_other raw_correct_taken_not_selected other_adoption_losses taken_conditional_commits cfi_training_selected conditional_training_selected conditional_training_omitted raw_correct_taken_fetch_masked_slot_0 raw_correct_taken_fetch_masked_slot_1 raw_correct_taken_fetch_masked_slot_2 raw_correct_taken_fetch_masked_slot_3 raw_correct_taken_fetch_masked_slot_4 raw_correct_taken_fetch_masked_slot_5 raw_correct_taken_fetch_masked_slot_6 raw_correct_taken_fetch_masked_slot_7 multi_cfi_commit_cycles",
     "bpu_training": "updates_sent conditional_updates_sent",
     "bpu_gshare": "lookup_reads training_writes training_write_bypass_hits",
-    "ifu": "f0_fire f1_fire f2_fire f3_fire f0_stall f1_stall f2_stall jal_instructions jal_corrections jal_missing_predictions jal_wrong_targets jal_correct_predictions cut_younger_slots s3_stall_cycles f0_flush f1_flush f2_flush f3_flush redirect_flush icache_req_fire icache_resp_fire icache_resp_take trailing_half_save empty_packet_drop packet_instructions",
+    "ifu": "f0_fire f1_fire f2_fire f3_fire f0_stall f1_stall f2_stall jal_instructions jal_corrections false_btb_hits jal_missing_predictions jal_wrong_targets jal_correct_predictions cut_younger_slots s3_stall_cycles f0_flush f1_flush f2_flush f3_flush redirect_flush icache_req_fire icache_resp_fire icache_resp_take trailing_half_save empty_packet_drop packet_instructions",
     "ifu_branch": "conditional_candidates conditional_corrections conditional_missing_predictions conditional_wrong_targets conditional_correct_predictions",
     "icache": "req_valid req_fire req_blocked resp_valid resp_fire resp_blocked s1_held s2_wait_slot s2_wait_fill probe_accepts classified tag_hits tag_misses refill_bypass array_service miss_wait existing_mshr_wait miss_allocations refill_lines tlb_wait_cycles array_wait_cycles mshr_slot_wait_cycles refill_wait_cycles",
     "ibuffer": "cycles input_valid input_ready input_fire input_instructions input_blocked output_valid output_fire output_blocked output_empty output_refill_bubble queue_occupancy flush",
@@ -70,6 +71,8 @@ def validate_window(window):
         errors.append("missing scope " + scope)
     for scope, events in counts.items():
         schema = SCHEMA.get("dcache_load" if re.fullmatch(r"dcache_load\d+", scope) else scope)
+        if schema is None:
+            schema = detailed_schema(scope, events)
         if schema is None:
             errors.append("unknown scope " + scope)
             continue
@@ -213,6 +216,7 @@ def validate_window(window):
     if "bpu_gshare" in counts:
         c = counts["bpu_gshare"]
         check(c["training_write_bypass_hits"] <= c["training_writes"], "GShare bypass hits exceed writes")
+    validate_detailed(counts, check)
     if errors:
         window.update(valid=False, metrics={})
         return
@@ -257,7 +261,7 @@ def validate_window(window):
             )
     for scope, events in counts.items():
         for name, value in events.items():
-            if name.endswith("_cycles"):
+            if name.endswith("_cycles") and not name.endswith("_entry_cycles"):
                 metrics[scope + "." + name + "_fraction"] = ratio(value, core["cycles"])
     fraction_events = {
         "input_blocked", "output_empty", "output_blocked", "output_refill_bubble",
@@ -308,6 +312,7 @@ def validate_window(window):
         c = counts["rename_snapshot_freelist"]
         metrics["rename_snapshot.full_cycle_fraction"] = ratio(c["full_cycles"], core["cycles"])
         metrics["rename_snapshot.average_live_slots"] = ratio(c["used_slots"], core["cycles"])
+    add_detailed_metrics(counts, metrics, ratio)
     window.update(valid=not errors and header["complete"] == 1, metrics=metrics)
 
 
