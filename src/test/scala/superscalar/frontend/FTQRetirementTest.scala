@@ -13,6 +13,7 @@ class FTQRetirementTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   private def clear(data: Data): Unit = data match {
+    case x if chisel3.reflect.DataMirror.directionOf(x) == ActualDirection.Output => ()
     case value: Bool => value.poke(false.B)
     case value: UInt => value.poke(0.U)
     case value: SInt => value.poke(0.S)
@@ -21,6 +22,7 @@ class FTQRetirementTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   private def init(dut: FTQ): Unit = {
+    dut.io.to_bpu.update.ready.poke(true.B)
     clear(dut.io.from_bpu.s1.bits)
     clear(dut.io.from_bpu.s2.bits)
     clear(dut.io.from_ifu.bits)
@@ -179,4 +181,79 @@ class FTQRetirementTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.from_bpu.s1.ready.expect(true.B)
     }
   }
+  it should "retain complete training packets across backpressure and FTQ reuse" in {
+    test(new FTQ).withAnnotations(Seq(VerilatorBackendAnnotation)) { dut =>
+      init(dut)
+      dut.io.to_bpu.update.ready.poke(false.B)
+      val expected = scala.collection.mutable.ArrayBuffer.empty[(Int, BigInt, Int)]
+      for (entry <- 0 until 3) {
+        allocate(dut, entry)
+        clear(dut.io.from_bpu.s2.bits)
+        dut.io.from_bpu.s2.valid.poke(true.B)
+        dut.io.from_bpu.s2.bits.stage2_pred.valid.poke(true.B)
+        dut.io.from_bpu.s2.bits.stage2_pred.bits.ftq_ptr.value.poke(entry.U)
+        dut.io.from_bpu.s2.bits.stage2_stage1_meta.poke((0x1200 + entry).U)
+        dut.io.from_bpu.s2.bits.stage2_meta.poke((0x5600 + entry).U)
+        dut.clock.step(); dut.io.from_bpu.s2.valid.poke(false.B)
+        clear(dut.io.from_ifu.bits)
+        dut.io.from_ifu.valid.poke(true.B)
+        for (slot <- Seq(0, 2)) {
+          dut.io.from_ifu.bits.inst_mask(slot).poke(true.B)
+          dut.io.from_ifu.bits.ftq_ptr(slot).value.poke(entry.U)
+          dut.io.from_ifu.bits.ftq_offset(slot).poke(slot.U)
+        }
+        var waited = 0
+        while (!dut.io.from_ifu.ready.peek().litToBoolean && waited < 30) {
+          // Queue saturation is exercised after the final writeback below.
+          dut.clock.step(); waited += 1
+        }
+        assert(waited < 30)
+        dut.clock.step(); dut.io.from_ifu.valid.poke(false.B)
+        expected ++= Seq((entry, BigInt(0x1200 + entry), 0), (entry, BigInt(0x1200 + entry), 2))
+      }
+      for (entry <- 0 until 3) {
+        for ((c, lane) <- dut.io.from_backend.commit.zipWithIndex) {
+          c.valid.poke(true.B); c.ftq_ptr.value.poke(entry.U)
+          c.pc.poke((BigInt("80000000", 16) + entry * params.fetchBytes + lane * 4).U)
+          c.is_br.poke(true.B); c.resolved.poke(true.B); c.cfi_type.poke(CFI_BR)
+          c.actual_taken.poke((lane == 1).B)
+        }
+        dut.clock.step(); dut.io.from_backend.commit.foreach(_.valid.poke(false.B))
+        dut.clock.step(3)
+      }
+      // The oldest packets are buffered while their physical FTQ slot is
+      // reused and its prediction metadata is overwritten by a new generation.
+      allocate(dut, 3)
+      allocate(dut, 0, flag = true)
+      clear(dut.io.from_bpu.s2.bits)
+      dut.io.from_bpu.s2.valid.poke(true.B)
+      dut.io.from_bpu.s2.bits.stage2_pred.valid.poke(true.B)
+      dut.io.from_bpu.s2.bits.stage2_pred.bits.ftq_ptr.flag.poke(true.B)
+      dut.io.from_bpu.s2.bits.stage2_stage1_meta.poke(0xdead.U)
+      dut.clock.step(); dut.io.from_bpu.s2.valid.poke(false.B)
+      val held = dut.io.to_bpu.update.bits.stage1_meta.peek().litValue
+      for (_ <- 0 until 8) {
+        dut.io.to_bpu.update.valid.expect(true.B)
+        assert(dut.io.to_bpu.update.bits.stage1_meta.peek().litValue == held)
+        dut.clock.step()
+      }
+      dut.io.from_ifu.ready.expect(false.B)
+      dut.io.to_bpu.update.ready.poke(true.B)
+      val observed = scala.collection.mutable.ArrayBuffer.empty[(Int, BigInt, Int)]
+      for (_ <- 0 until 30) {
+        if (dut.io.to_bpu.update.valid.peek().litToBoolean) {
+          val u = dut.io.to_bpu.update.bits
+          val entry = u.ftq_ptr.value.peek().litValue.toInt
+          val slot = u.cfi_idx.bits.peek().litValue.toInt
+          u.stage2_meta.expect((0x5600 + entry).U)
+          u.actual_taken.expect((slot == 2).B)
+          observed += ((entry, u.stage1_meta.peek().litValue, slot))
+        }
+        dut.clock.step()
+      }
+      assert(observed == expected, s"training stream changed: $observed expected $expected")
+      dut.io.from_ifu.ready.expect(true.B)
+    }
+  }
+
 }

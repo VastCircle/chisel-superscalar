@@ -125,6 +125,8 @@ class BasePredictorIO(implicit p: Parameters) extends SSBundle {
 
   // 更新接口
   val update = Input(Valid(new PredictorUpdate))
+  // BPU broadcasts a pulse only when every relevant predictor can accept it.
+  val update_ready = Output(Bool())
 
   // ========= BPU 统一节拍控制 =========
   // BPU 作为总控单元，为每个 BPU stage 广播“本拍是否推进”的 fire 信号
@@ -187,5 +189,6 @@ class NullPredictor(implicit p: Parameters) extends BasePredictor {
   io.doing_reset := false.B
   io.resp := 0.U.asTypeOf(new PredictorResponse)
   io.meta := 0.U
+  io.update_ready := true.B
   io.stage_ready.foreach(_ := true.B)
 }

@@ -83,7 +83,7 @@ class IFULastHalfInfo(implicit p: Parameters) extends SSBundle {
 class IFU(implicit p: Parameters) extends SSModule()(p) {
   val io = IO(new Bundle {
     val from_ftq = Flipped(new FtqToIfuIO())
-    val ftq_resp = ValidIO(new FtqRespBundle)
+    val ftq_resp = Decoupled(new FtqRespBundle)
     val from_icache = Flipped(Decoupled(new ICacheFetchResp(ICacheConfig.fromCore(ssParams))))
     val to_icache = Decoupled(new ICacheFetchReq)
     val to_i_buffer = Decoupled(new IfuToIBufferBundle)
@@ -336,7 +336,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
   )).asUInt
   f3_flush := redirect_flush || (f3_valid && !f3_live_inst_mask.orR)
   f3_ready := !f3_valid || f3_fire || f3_flush
-  f3_fire := f3_valid && io.to_i_buffer.ready && !f3_flush
+  f3_fire := f3_valid && io.to_i_buffer.ready && io.ftq_resp.ready && !f3_flush
 
   f2_fire := f2_valid && f3_ready && !f2_flush
   f2_ready := !f2_valid || f2_fire || f2_flush
@@ -439,7 +439,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
 
   val f3_inst_mmio = VecInit((0 until ssParams.fetchWidth).map(_ => false.B))
 
-  io.to_i_buffer.valid := f3_valid && !f3_flush
+  io.to_i_buffer.valid := f3_valid && !f3_flush && io.ftq_resp.ready
   io.to_i_buffer.bits.ftq_ptr := f3_ftq_ptrs
   io.to_i_buffer.bits.pc := f3_pcs
   io.to_i_buffer.bits.insts := f3_expanded_inst
@@ -485,7 +485,7 @@ class IFU(implicit p: Parameters) extends SSModule()(p) {
     !f3_slot_flushed(ssParams.fetchWidth - 1) && !jal_checker.io.has_cfi
   ftq_resp.trailing_half.bits := f3_ftq_ptrs(ssParams.fetchWidth - 1)
 
-  io.ftq_resp.valid := f3_fire
+  io.ftq_resp.valid := f3_valid && !f3_flush && io.to_i_buffer.ready
   io.ftq_resp.bits := ftq_resp
 
   superscalar.perf.PerformanceAnalysis.observe("ifu", Seq(

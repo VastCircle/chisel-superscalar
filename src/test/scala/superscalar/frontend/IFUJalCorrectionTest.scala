@@ -15,6 +15,7 @@ class IFUJalCorrectionTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   private def clear(data: Data): Unit = data match {
+    case x if chisel3.reflect.DataMirror.directionOf(x) == ActualDirection.Output => ()
     case x: Bool => x.poke(false.B)
     case x: UInt => x.poke(0.U)
     case x: SInt => x.poke(0.S)
@@ -23,6 +24,7 @@ class IFUJalCorrectionTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   private def init(dut: IFU): Unit = {
+    dut.io.ftq_resp.ready.poke(true.B)
     clear(dut.io.from_ftq.req.bits)
     clear(dut.io.from_ftq.ftq_ptr)
     clear(dut.io.from_ftq.redirect)
@@ -68,6 +70,29 @@ class IFUJalCorrectionTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   behavior of "IFU direct-JAL repair"
+
+  it should "hold a correction and its instructions until FTQ accepts both" in {
+    test(new IFU) { dut =>
+      init(dut)
+      response(dut, 2, 0x1000, (BigInt("00000013", 16) << 32) | jal(256))
+      reachF3(dut)
+      dut.io.ftq_resp.ready.poke(false.B)
+      dut.io.to_i_buffer.ready.poke(true.B)
+      for (_ <- 0 until 8) {
+        dut.io.to_i_buffer.valid.expect(false.B)
+        dut.io.ftq_resp.valid.expect(true.B)
+        dut.io.ftq_resp.bits.correction.valid.expect(true.B)
+        dut.io.ftq_resp.bits.correction.bits.target.expect(0x1100.U)
+        dut.clock.step()
+      }
+      dut.io.ftq_resp.ready.poke(true.B)
+      dut.io.to_i_buffer.valid.expect(true.B)
+      dut.io.ftq_resp.valid.expect(true.B)
+      dut.clock.step()
+      dut.io.to_i_buffer.valid.expect(false.B)
+      dut.io.ftq_resp.valid.expect(false.B)
+    }
+  }
 
   it should "adopt the raw taken prediction for a complete last-parcel RVC branch under stall" in {
     test(new IFU) { dut =>

@@ -28,8 +28,9 @@ class FrontendBpuTimingHarness(implicit p: Parameters) extends SSModule {
   ftq.io.from_bpu <> io.from_bpu
   ftq.io.from_backend <> io.from_backend
   ftq.io.to_ifu <> ifu.io.from_ftq
-  ftq.io.from_ifu := ifu.io.ftq_resp
+  ftq.io.from_ifu <> ifu.io.ftq_resp
   ftq.io.to_icache.req.ready := true.B
+  ftq.io.to_bpu.update.ready := true.B
   io.cache_req <> ifu.io.to_icache
   io.cache_resp <> ifu.io.from_icache
   io.instructions <> ifu.io.to_i_buffer
@@ -46,6 +47,7 @@ class FrontendBpuTimingTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   private def clear(data: Data): Unit = data match {
+    case x if chisel3.reflect.DataMirror.directionOf(x) == ActualDirection.Output => ()
     case value: Bool => value.poke(false.B)
     case value: UInt => value.poke(0.U)
     case record: Record => record.elements.values.foreach(clear)

@@ -15,6 +15,7 @@ SCHEMA = {
     "bpu_commit": "cfi_commits conditional_commits conditional_with_snapshot conditional_without_snapshot raw_direction_correct s2_direction_correct raw_correct_s2_wrong raw_wrong_s2_correct btb_misses btb_type_misses raw_correct_taken_btb_miss raw_correct_taken_type_miss raw_correct_taken_fetch_masked raw_correct_taken_fetch_masked_before_start raw_correct_taken_fetch_masked_last_parcel raw_correct_taken_fetch_masked_last_parcel_rvc raw_correct_taken_fetch_masked_last_parcel_rvi raw_correct_taken_fetch_masked_other raw_correct_taken_not_selected other_adoption_losses taken_conditional_commits cfi_training_selected conditional_training_selected conditional_training_omitted raw_correct_taken_fetch_masked_slot_0 raw_correct_taken_fetch_masked_slot_1 raw_correct_taken_fetch_masked_slot_2 raw_correct_taken_fetch_masked_slot_3 raw_correct_taken_fetch_masked_slot_4 raw_correct_taken_fetch_masked_slot_5 raw_correct_taken_fetch_masked_slot_6 raw_correct_taken_fetch_masked_slot_7 multi_cfi_commit_cycles",
     "bpu_training": "updates_sent conditional_updates_sent",
     "bpu_gshare": "lookup_reads training_writes training_write_bypass_hits",
+    "l1btb_update": "accepted completed queue_full_cycles queue_occupancy_sum read_cycles write_cycles current_hits allocations duplicate_matches unknown_target_skips metadata_write_cycles target_write_cycles unchanged_skips",
     "ifu": "f0_fire f1_fire f2_fire f3_fire f0_stall f1_stall f2_stall jal_instructions jal_corrections false_btb_hits jal_missing_predictions jal_wrong_targets jal_correct_predictions cut_younger_slots s3_stall_cycles f0_flush f1_flush f2_flush f3_flush redirect_flush icache_req_fire icache_resp_fire icache_resp_take trailing_half_save empty_packet_drop packet_instructions",
     "ifu_branch": "conditional_candidates conditional_corrections conditional_missing_predictions conditional_wrong_targets conditional_correct_predictions",
     "icache": "req_valid req_fire req_blocked resp_valid resp_fire resp_blocked s1_held s2_wait_slot s2_wait_fill probe_accepts classified tag_hits tag_misses refill_bypass array_service miss_wait existing_mshr_wait miss_allocations refill_lines tlb_wait_cycles array_wait_cycles mshr_slot_wait_cycles refill_wait_cycles",
@@ -42,6 +43,9 @@ OPTIONAL_COUNTERS = {
     if scope in {"bpu_control", "bpu_resolution", "ifu", "icache", "ibuffer", "ftq", "rob_recovery", "rename_snapshot", "rename_snapshot_freelist", "rename_snapshot_map"}
     or scope in {"lsu_forward", "sbuffer_forward"}
     or scope in {"issueq_int", "issueq_mem", "issueq_fp", "issueq_other"}
+    or (scope == "l1btb_update" and name in {
+        "metadata_write_cycles", "target_write_cycles", "unchanged_skips"
+    })
     or (scope == "bpu_commit" and (name.startswith("raw_correct_taken_fetch_masked_") or name in {
         "raw_correct_taken_fetch_masked_before_start", "raw_correct_taken_fetch_masked_last_parcel",
         "raw_correct_taken_fetch_masked_last_parcel_rvc", "raw_correct_taken_fetch_masked_last_parcel_rvi",
@@ -103,6 +107,22 @@ def validate_window(window):
             errors.append(description)
 
     bpu, icache, core = (counts[s] for s in ("bpu", "icache", "core"))
+    if "l1btb_update" in counts:
+        c = counts["l1btb_update"]
+        for name in ("queue_full_cycles", "read_cycles", "write_cycles"):
+            check(c[name] <= core["cycles"], "L1BTB " + name + " exceeds window cycles")
+        check(c["read_cycles"] + c["write_cycles"] <= core["cycles"],
+              "L1BTB serialized read/write occupancy exceeds window cycles")
+        check(c["current_hits"] + c["allocations"] + c["unknown_target_skips"] <= c["read_cycles"] + 1,
+              "L1BTB classified updates exceed reads plus window-boundary transaction")
+        check(c["duplicate_matches"] <= c["current_hits"], "L1BTB duplicates exceed current hits")
+        check(c["queue_occupancy_sum"] <= 8 * core["cycles"], "L1BTB FIFO occupancy exceeds capacity")
+        if {"metadata_write_cycles", "target_write_cycles", "unchanged_skips"} <= c.keys():
+            check(max(c["metadata_write_cycles"], c["target_write_cycles"]) <= c["write_cycles"] <=
+                  c["metadata_write_cycles"] + c["target_write_cycles"],
+                  "L1BTB metadata/target write union disagrees with transaction occupancy")
+            check(c["unchanged_skips"] + c["write_cycles"] <= c["completed"],
+                  "L1BTB skipped and written updates exceed completed updates")
     check(bpu["correct_predictions"] + bpu["total_mispredicts"] == bpu["cfi_resolved"], "BPU correct + mispredict != resolved")
     check(bpu["conditional_direction_correct"] <= bpu["conditional_resolved"] <= bpu["cfi_resolved"], "BPU conditional counts out of range")
     check(bpu["direction_mispredicts"] + bpu["target_mispredicts"] == bpu["total_mispredicts"], "BPU direction + target errors != total errors")

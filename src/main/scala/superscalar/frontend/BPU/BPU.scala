@@ -275,20 +275,8 @@ class BPU(implicit p: Parameters) extends SSModule {
   // 检查是否有预测器正在复位（如uBTB）
   val any_predictor_resetting = predictorStages.map(_.doing_reset).reduce(_ || _)
 
-  // SRAM-backed Stage 2 predictors share a read/write port. GShare's commit
-  // update is aligned with L1BTB's existing one-cycle write pipeline. A lookup
-  // accepted with the update captures its read response first; defer only new
-  // requests in the common write cycle. Otherwise a missing SRAM read is
-  // indistinguishable from a completed BTB miss and S2 may override a taken S1
-  // path with fall-through.
-  val committed_predictor_update = io.from_ftq.update.valid &&
-    io.from_ftq.update.bits.is_commit_update
-  val update_needs_sram_port = committed_predictor_update &&
-    (ssParams.bpuUseL1BTB.B || (ssParams.bpuUseGShare.B && io.from_ftq.update.bits.cfi_is_br))
-  val delayed_btb_write = RegNext(update_needs_sram_port, init = false.B)
-  val stage2_training_port_busy = if (ssParams.storageType.isSram &&
-    (ssParams.bpuUseGShare || ssParams.bpuUseL1BTB)) delayed_btb_write else false.B
-
+  // Predictors report their actual lookup-port occupancy independently of
+  // update acceptance. BTB RMW is not represented by a fixed delayed pulse.
   // These are the actual transfer offers to FTQ. Keep the internally visible
   // stage fire tied to the same offer so flush and backpressure cannot drift.
   val s1_out_valid = s1_valid && s2_ready &&
@@ -300,11 +288,8 @@ class BPU(implicit p: Parameters) extends SSModule {
   // Match XiangShan's component-ready arbitration: predictor SRAM writes
   // lower s1_ready, and this shared fire holds the PC/history request token.
   s0_fire := s0_can_fire && s1_pred_ready
-  when (stage2_training_port_busy && s0_can_fire) {
-    assert(!s1_pred_ready, "Stage-2 SRAM write must block a new BPU lookup")
-  }
   superscalar.perf.PerformanceAnalysis.observe("bpu_control", Seq(
-    "prediction_port_stall_cycles" -> (s0_can_fire && stage2_training_port_busy).asUInt,
+    "prediction_port_stall_cycles" -> (s0_can_fire && !s1_pred_ready).asUInt,
     "s0_fire" -> s0_fire.asUInt,
     "s1_fire" -> s1_fire.asUInt,
     "s2_fire" -> s2_fire.asUInt,
@@ -690,7 +675,8 @@ class BPU(implicit p: Parameters) extends SSModule {
 
   // ========== 更新逻辑（指令提交后） ==========
   val update = io.from_ftq.update
-  val predictor_update_valid = update.valid && (update.bits.is_commit_update ||
+  io.from_ftq.update.ready := predictorStages.map(_.io.update_ready).reduceOption(_ && _).getOrElse(true.B)
+  val predictor_update_valid = update.fire && (update.bits.is_commit_update ||
     update.bits.invalidate_ubtb || update.bits.invalidate_l1_btb)
   for (i <- predictorStages.indices) {
     val predictor_update = Wire(Valid(new PredictorUpdate))

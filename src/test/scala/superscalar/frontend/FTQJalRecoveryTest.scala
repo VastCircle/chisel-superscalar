@@ -13,6 +13,7 @@ class FTQJalRecoveryTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   private def clear(data: Data): Unit = data match {
+    case x if chisel3.reflect.DataMirror.directionOf(x) == ActualDirection.Output => ()
     case x: Bool => x.poke(false.B)
     case x: UInt => x.poke(0.U)
     case x: SInt => x.poke(0.S)
@@ -21,6 +22,7 @@ class FTQJalRecoveryTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   private def init(dut: FTQ): Unit = {
+    dut.io.to_bpu.update.ready.poke(true.B)
     clear(dut.io.from_bpu.s1.bits)
     clear(dut.io.from_bpu.s2.bits)
     clear(dut.io.from_ifu)
@@ -198,6 +200,7 @@ class FTQJalRecoveryTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.to_bpu.redirect.bits.target.expect(0x1004.U)
       dut.clock.step()
       dut.io.from_ifu.valid.poke(false.B)
+      dut.clock.step() // Complete the synchronous metadata join into the update FIFO.
       dut.io.to_bpu.update.valid.expect(true.B)
       dut.io.to_bpu.update.bits.invalidate_ubtb.expect(true.B)
       dut.io.to_bpu.update.bits.invalidate_l1_btb.expect(false.B)
@@ -220,6 +223,7 @@ class FTQJalRecoveryTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.from_ifu.bits.jal_target.poke(0.U)
       dut.clock.step()
       dut.io.from_ifu.valid.poke(false.B)
+      dut.clock.step() // Complete the synchronous metadata join into the update FIFO.
       dut.io.to_bpu.update.valid.expect(true.B)
       dut.io.to_bpu.update.bits.invalidate_ubtb.expect(false.B)
       dut.io.to_bpu.update.bits.invalidate_l1_btb.expect(true.B)

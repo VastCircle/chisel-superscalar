@@ -22,6 +22,7 @@ class GShareWrapper(implicit p: Parameters) extends BasePredictor {
   )
 
   val io = IO(new BasePredictorIO)
+  io.update_ready := true.B
 
   // 实例化原始GShare
   val gshare = Module(new GShare)

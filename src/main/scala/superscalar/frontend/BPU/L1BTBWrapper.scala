@@ -100,15 +100,8 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
   // 对 BPU 的 ready 回报：
   // - Stage2：当本地有缓存响应时认为 ready（允许 BPU 在本拍消费）
   // - 其他 stage 对 L1BTB 无意义，恒为 true
-  // L1BTB registers the committed update internally before its SRAM write.
-  // Expose that occupied cycle through BPU's normal component-ready handshake.
-  val l1_btb_training_write_busy = if (ssParams.storageType.isSram) {
-    RegNext(io.update.valid &&
-      (io.update.bits.is_commit_update || io.update.bits.invalidate_l1_btb), init = false.B)
-  } else {
-    false.B
-  }
-  io.stage_ready(0) := !l1_btb_training_write_busy && !l1btb.io.invalidation_busy
+  io.stage_ready(0) := l1btb.io.lookup_ready
+  io.update_ready := l1btb.io.update.ready
   io.stage_ready(1) := true.B
   io.stage_ready(2) := true.B
 

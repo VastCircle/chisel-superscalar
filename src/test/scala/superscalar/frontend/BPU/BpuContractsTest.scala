@@ -8,6 +8,7 @@ import superscalar.common._
 
 class BpuContractsTest extends AnyFlatSpec with ChiselScalatestTester {
   private def clear(data: Data): Unit = data match {
+    case x if chisel3.reflect.DataMirror.directionOf(x) == ActualDirection.Output => ()
     case x: Bool => x.poke(false.B)
     case x: UInt => x.poke(0.U)
     case x: SInt => x.poke(0.S)

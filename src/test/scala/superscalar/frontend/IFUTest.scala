@@ -19,6 +19,7 @@ class IFUTest extends AnyFlatSpec with ChiselScalatestTester {
   private val fetch_mask = ((1 << p(SSCoreParamsKey).fetchWidth) - 1).U
 
   private def init(dut: IFU): Unit = {
+    dut.io.ftq_resp.ready.poke(true.B)
     dut.io.from_ftq.req.valid.poke(false.B)
     dut.io.from_ftq.req.bits.start_pc.poke(0.U)
     dut.io.from_ftq.req.bits.fall_through_pc.poke(0.U)

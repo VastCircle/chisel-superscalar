@@ -22,6 +22,7 @@ class MicroBTBWrapper(implicit p: Parameters) extends BasePredictor {
   val mems = Nil
 
   val io = IO(new BasePredictorIO)
+  io.update_ready := true.B
 
   // 额外的复位状态输出（uBTB特有）
   // val doing_reset = Wire(Bool())

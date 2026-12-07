@@ -262,7 +262,7 @@ class FtqToBpuIO(implicit p: Parameters) extends SSBundle {
   // 有些是直接valid 的 ， 有些是直接传递的
   val ftq_ptr = Output(new FtqPtr)
   val redirect = Valid(new RedirectBundle)
-  val update = Valid(new UpdateBpuBundle) // 提交的时候更新的
+  val update = Decoupled(new UpdateBpuBundle) // Ownership transfers on fire.
   val commit_history = Valid(new GHRUpdate)
   val redirect_history = Valid(UInt(ssParams.bpuGHRWidth.W))
 }
@@ -380,7 +380,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
     val to_ifu = new FtqToIfuIO
     val to_icache = new FtqToIcacheIO
 
-    val from_ifu = Flipped(Valid(new FtqRespBundle))
+    val from_ifu = Flipped(Decoupled(new FtqRespBundle))
     // ========== 后端接口 ==========
     // 后端提交接口
     val from_backend = Flipped(new BackendToFrontendIO)
@@ -583,10 +583,17 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   ftq_meta_mem.io.waddr(1) := bpu_s2_bundle.stage2_pred.bits.ftq_ptr.value
   ftq_meta_mem.io.wdata(1) := stage2_meta_entry
 
+  // One slot is reserved for every synchronous FTQ metadata read in flight.
+  // Both training and IFU correction produce their complete packet next cycle.
+  val update_queue = Module(new Queue(new UpdateBpuBundle, 4, pipe = true))
+  val update_read_pending = Wire(Bool())
+  val update_read_ready = update_queue.io.count +& update_read_pending.asUInt < 4.U
+  io.from_ifu.ready := update_read_ready
+
   // ========== 统一处理 redirect ==========
   val backend_redirect = io.from_backend.redirect
   val s0_backend_redirect = backend_redirect.valid
-  val ifu_correction = io.from_ifu.valid && io.from_ifu.bits.correction.valid &&
+  val ifu_correction = io.from_ifu.fire && io.from_ifu.bits.correction.valid &&
     !backend_redirect.valid && !io.from_backend.fencei
   val correction = io.from_ifu.bits.correction.bits
   val false_hit_correction = ifu_correction && correction.cfi_type === CFI_X && !correction.taken
@@ -631,7 +638,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   // completed head through the existing scalar predictor port, without dropping
   // simultaneous commits or releasing their prediction-time metadata early.
   val commit_update = commit_tracker.io.training.bits
-  val commit_update_valid = commit_tracker.io.training.valid && bpu_update_ready
+  val commit_update_valid = commit_tracker.io.training.valid && bpu_update_ready && update_read_ready
   commit_tracker.io.train_issue := commit_update_valid
   val commit_update_reg = RegEnable(
     commit_update,
@@ -745,7 +752,12 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
     bpu_update.bits.stage1_meta := 0.U
     bpu_update.bits.stage2_meta := 0.U
   }
-  io.to_bpu.update := bpu_update
+  update_read_pending := bpu_update.valid
+  update_queue.io.enq.valid := bpu_update.valid
+  update_queue.io.enq.bits := bpu_update.bits
+  assert(!bpu_update.valid || update_queue.io.enq.ready,
+    "FTQ lost reserved space for a predictor update")
+  io.to_bpu.update <> update_queue.io.deq
 
   // 调试信号
   dontTouch(bpu_redirect)
@@ -842,7 +854,7 @@ class FTQ(implicit p: Parameters) extends SSModule()(p) with HasCircularQueuePtr
   // ========== IFU 写回处理 ==========
   val from_ifu = io.from_ifu
   val fromifu_bits = from_ifu.bits
-  val fromifu_valid = from_ifu.valid && !backend_redirect.valid && !io.from_backend.fencei
+  val fromifu_valid = from_ifu.fire && !backend_redirect.valid && !io.from_backend.fencei
 
   val fromifu_mask = fromifu_bits.inst_mask.asUInt
   val fromifu_first_slot = PriorityEncoder(fromifu_mask)

@@ -19,6 +19,41 @@ def sample(complete=1):
 
 
 class CounterReportTest(unittest.TestCase):
+    def test_optional_btb_update_scope_checks_serial_port_occupancy(self):
+        old_log = "\n".join(line for line in sample().splitlines() if "scope=l1btb_update " not in line)
+        self.assertTrue(analyze(old_log)["valid"])
+        log = sample()
+        for name, value in (("read_cycles", 30), ("write_cycles", 25),
+                            ("metadata_write_cycles", 25), ("completed", 30),
+                            ("current_hits", 25), ("allocations", 4),
+                            ("queue_occupancy_sum", 400)):
+            log = log.replace(f"scope=l1btb_update name={name} value= 0",
+                              f"scope=l1btb_update name={name} value= {value}")
+        self.assertTrue(analyze(log)["valid"])
+        self.assertFalse(analyze(log.replace("name=write_cycles value= 25",
+                                             "name=write_cycles value= 80"))["valid"])
+        self.assertFalse(analyze(log.replace("name=queue_occupancy_sum value= 400",
+                                             "name=queue_occupancy_sum value= 801"))["valid"])
+
+    def test_btb_unchanged_skips_and_independent_write_enables(self):
+        log = sample()
+        for name, value in (("read_cycles", 30), ("write_cycles", 5),
+                            ("metadata_write_cycles", 3), ("target_write_cycles", 4),
+                            ("completed", 30), ("unchanged_skips", 25)):
+            log = log.replace(f"scope=l1btb_update name={name} value= 0",
+                              f"scope=l1btb_update name={name} value= {value}")
+        self.assertTrue(analyze(log)["valid"])
+        self.assertFalse(analyze(log.replace("name=unchanged_skips value= 25",
+                                             "name=unchanged_skips value= 26"))["valid"])
+        self.assertFalse(analyze(log.replace("name=target_write_cycles value= 4",
+                                             "name=target_write_cycles value= 6"))["valid"])
+        # Prior RMW logs have the scope but predate the dirty-write counters.
+        legacy = "\n".join(line for line in log.splitlines()
+                           if not ("scope=l1btb_update " in line and any(
+                               f"name={name} " in line for name in (
+                                   "metadata_write_cycles", "target_write_cycles", "unchanged_skips"))))
+        self.assertTrue(analyze(legacy)["valid"])
+
     def test_optional_committed_gshare_counters_validate_partitions(self):
         text = sample()
         values = dict(cfi_commits=10, conditional_commits=8, conditional_with_snapshot=7,

@@ -7,7 +7,7 @@ import org.scalatest.flatspec.AnyFlatSpec
 import superscalar.common._
 
 class BpuTrainingPortArbitrationTest extends AnyFlatSpec with ChiselScalatestTester {
-  private def testMode(storage: StorageType, expectStall: Boolean): Unit = {
+  private def testMode(storage: StorageType): Unit = {
     implicit val p: Parameters = Parameters.empty.alterPartial {
       case SSCoreParamsKey => SSCoreParams(
         storageType = storage,
@@ -19,6 +19,7 @@ class BpuTrainingPortArbitrationTest extends AnyFlatSpec with ChiselScalatestTes
 
     test(new BPU) { dut =>
       def clear(data: Data): Unit = data match {
+        case x if chisel3.reflect.DataMirror.directionOf(x) == ActualDirection.Output => ()
         case x: Bool => x.poke(false.B)
         case x: UInt => x.poke(0.U)
         case x: SInt => x.poke(0.S)
@@ -50,9 +51,10 @@ class BpuTrainingPortArbitrationTest extends AnyFlatSpec with ChiselScalatestTes
       update.bits.stage2_meta.poke((BigInt(3 << 2) << 16).U)
 
       // Train and drain first so the path is independently known-taken.
-      dut.clock.step(3)
+      update.ready.expect(true.B)
+      dut.clock.step()
       update.valid.poke(false.B)
-      dut.clock.step(3)
+      dut.clock.step(12)
 
       // Flush background requests issued while start was low and establish a
       // deterministic next PC. The optional update below then overlaps only
@@ -64,8 +66,8 @@ class BpuTrainingPortArbitrationTest extends AnyFlatSpec with ChiselScalatestTes
       dut.clock.step()
       dut.io.from_ftq.redirect.valid.poke(false.B)
 
-      // Start while the committed predictor write owns the SRAM port. The
-      // SRAM case holds two adjacent updates to catch a gap in busy tracking.
+      // Stream accepted updates while prediction runs. The read/merge/write
+      // controller decides its real port occupancy, independent of FIFO ready.
       dut.io.start.poke(true.B)
       var seenS1Taken = false
       var seenS2Taken = false
@@ -86,30 +88,22 @@ class BpuTrainingPortArbitrationTest extends AnyFlatSpec with ChiselScalatestTes
         }
       }
 
-      if (expectStall) {
-        // Both Stage 2 SRAM writes are aligned one cycle after the update. The
-        // first lookup can therefore be accepted with update beat zero; later
-        // requests stay blocked across the consecutive shared write beats.
-        for (beat <- 0 until 2) {
-          update.valid.poke(true.B)
-          capturePredictions()
-          dut.io.branch_prediction_perf.prediction_requests.expect((if (beat == 0) 1 else 0).U)
-          dut.clock.step()
-        }
-        update.valid.poke(false.B)
+      var accepted = 0
+      var stalled = 0
+      var fetched = 0
+      for (_ <- 0 until 80) {
+        update.valid.poke((accepted < 30).B)
+        if (accepted < 30 && update.ready.peek().litToBoolean) accepted += 1
+        if (dut.io.branch_prediction_perf.prediction_requests.peek().litValue == 0) stalled += 1
+        else fetched += 1
         capturePredictions()
-        dut.io.branch_prediction_perf.prediction_requests.expect(0.U)
         dut.clock.step()
-        capturePredictions()
-        dut.io.branch_prediction_perf.prediction_requests.expect(1.U)
-      } else {
-        update.valid.poke(false.B)
-        capturePredictions()
-        dut.io.branch_prediction_perf.prediction_requests.expect(1.U)
       }
+      update.valid.poke(false.B)
+      assert(accepted == 30, s"$storage update fanout made insufficient progress: $accepted")
+      assert(stalled > 0 && fetched > 0, s"$storage failed to arbitrate updates and prediction")
 
-      // The first request was accepted alongside the update input; ensure its
-      // trained prediction survives the following SRAM write bubble.
+      // The already-trained path must survive queued update reads/writes.
       for (_ <- 0 until 12) {
         capturePredictions()
         dut.clock.step()
@@ -121,11 +115,11 @@ class BpuTrainingPortArbitrationTest extends AnyFlatSpec with ChiselScalatestTes
 
   behavior of "BPU SRAM training-port arbitration"
 
-  it should "defer a fetch until both SRAM BTB and GShare writes finish" in {
-    testMode(StorageType.Sram, expectStall = true)
+  it should "arbitrate SRAM RMW updates without losing the trained prediction" in {
+    testMode(StorageType.Sram)
   }
 
-  it should "preserve the no-stall register-storage path" in {
-    testMode(StorageType.Reg, expectStall = false)
+  it should "arbitrate register-storage update reads without losing the trained prediction" in {
+    testMode(StorageType.Reg)
   }
 }
