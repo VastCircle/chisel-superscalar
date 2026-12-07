@@ -17,6 +17,7 @@
 #include <cpu/cpu.h>
 #include <readline/readline.h>
 #include <readline/history.h>
+#include <stdlib.h>
 #include "sdb.h"
 
 //by wzy
@@ -251,7 +252,9 @@ void expr_test() {
   word_t result ;
 
   //打开文件
-  FILE *fp = fopen("/home/wzy/ysyx-workbench/nemu/input","r");
+  const char *input_path = getenv("NEMU_EXPR_TEST_INPUT");
+  if (input_path == NULL || *input_path == '\0') input_path = "input";
+  FILE *fp = fopen(input_path, "r");
   assert(fp != NULL);
 
   while (fgets(ch1,sizeof(ch1),fp)) {      //read one line

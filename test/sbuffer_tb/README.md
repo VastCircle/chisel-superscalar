@@ -60,9 +60,11 @@ The exact qsort command used, from
 `build/sbuffer-setup-closure-20261104/fullvcs-v7/runs/qsort`, was:
 
 ```sh
-/data1/wzy/home-wzy/project/superscalar/build/sbuffer-setup-closure-20261104/fullvcs-v7/simv \
-  +workload=/data1/wzy/home-wzy/project/superscalar/workload/riscv-tests/benchmarks/qsort.riscv \
-  +diff=/data1/wzy/home-wzy/project/xs-env/NEMU/build-shared/riscv64-nemu-interpreter-so \
+REPO_ROOT=$(git rev-parse --show-toplevel)
+NEMU_HOME=${NEMU_HOME:-"$REPO_ROOT/../xs-env/NEMU"}
+"$REPO_ROOT/build/sbuffer-setup-closure-20261104/fullvcs-v7/simv" \
+  "+workload=$REPO_ROOT/workload/riscv-tests/benchmarks/qsort.riscv" \
+  "+diff=$NEMU_HOME/build-shared/riscv64-nemu-interpreter-so" \
   +max-cycles=3000000 +notimingcheck +uart_tx=0
 ```
 

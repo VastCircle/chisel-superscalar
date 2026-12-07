@@ -170,11 +170,6 @@ void init_monitor(int argc, char *argv[]) {
   // 示例：加载Linux内核的vmlinux文件
   // add_elf_file("/path/to/linux/vmlinux", 0x80000000);
   
-  // 自动检测并加载常见的内核符号文件
-  // if (access("/home/wzy/Project/ysyx-workbench/am-kernels/kernels/linux-6.15.9/vmlinux", F_OK) == 0) {
-  //   add_elf_file("/home/wzy/Project/ysyx-workbench/am-kernels/kernels/linux-6.15.9/vmlinux", 0x80000000);
-  //   Log("Automatically loaded Linux kernel symbols");
-  // }
 #endif
 
   /* Initialize differential testing. */

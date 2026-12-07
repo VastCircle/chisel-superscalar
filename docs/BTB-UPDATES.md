@@ -78,9 +78,11 @@ RMW 全写回 496,897，跳过未变化写回 482,492。后两版更新写周期
 实际运行命令（仓库根目录）：
 
 ```sh
-/data1/wzy/home-wzy/project/superscalar/build/btb-rmw-skipwrite-three-wide-fetch8-20261207/design/build/verilator-compile/emu \
-  -i /data1/wzy/home-wzy/project/superscalar/build/performance-baseline-vcs-20261201/coremark-1/coremark.bare.riscv \
-  --diff /data1/wzy/home-wzy/project/xs-env/NEMU/build-shared/riscv64-nemu-interpreter-so \
+REPO_ROOT=$(git rev-parse --show-toplevel)
+NEMU_HOME=${NEMU_HOME:-"$REPO_ROOT/../xs-env/NEMU"}
+"$REPO_ROOT/build/btb-rmw-skipwrite-three-wide-fetch8-20261207/design/build/verilator-compile/emu" \
+  -i "$REPO_ROOT/build/performance-baseline-vcs-20261201/coremark-1/coremark.bare.riscv" \
+  --diff "$NEMU_HOME/build-shared/riscv64-nemu-interpreter-so" \
   --max-cycles 10000000 -- +uart_tx=0
 ```
 

@@ -13,11 +13,10 @@ VCS_CLEAN_ENV = env -u CPATH -u C_INCLUDE_PATH -u CPLUS_INCLUDE_PATH -u OBJC_INC
 EMU ?= $(CURDIR)/build/verilator-compile/emu
 SOC_EMU ?= $(CURDIR)/build/soc/build/verilator-compile/emu
 SOC_VCS ?= $(CURDIR)/build/soc/build/simv
-# Prefer the shared NEMU build.  The regular xs-env/NEMU build may be a
-# PIE-style executable with a .so suffix, which dlopen rejects even though
-# the file exists.  Keep the repository-local link as a fallback for setups
-# that do not provide the shared build.
-REF_SO ?= $(or $(wildcard $(abspath $(CURDIR)/../xs-env/NEMU/build-shared/riscv64-nemu-interpreter-so)),$(CURDIR)/riscv64-nemu-interpreter-so)
+# Difftest uses NEMU's shared build. Override NEMU_HOME or REF_SO for a
+# different checkout; the repository no longer carries a local NEMU binary.
+NEMU_HOME ?= $(CURDIR)/../xs-env/NEMU
+REF_SO ?= $(NEMU_HOME)/build-shared/riscv64-nemu-interpreter-so
 BOOTROM_DIR ?= $(CURDIR)/bootrom
 BOOTROM_IMG ?= $(BOOTROM_DIR)/bootrom.img
 SOC_COLLATERAL_DIR ?= $(CURDIR)/build/soc/collateral
@@ -97,7 +96,7 @@ SOC_VCS_DIFF ?= 0
 SOC_VCS_REF_SO ?= $(REF_SO)
 SOC_VCS_EXTRA_ARGS ?=
 SOC_COLLATERAL_VCS_DIFF ?= 1
-SOC_COLLATERAL_VCS_REF_SO ?= $(or $(wildcard $(abspath $(CURDIR)/../xs-env/NEMU/build-shared/riscv64-nemu-interpreter-so)),$(REF_SO))
+SOC_COLLATERAL_VCS_REF_SO ?= $(REF_SO)
 SOC_COLLATERAL_VCS_TEST_MAX_CYCLES ?= $(SOC_VCS_TEST_MAX_CYCLES)
 ifeq ($(SOC_COLLATERAL_SRAM_TECH),tsmc28)
 # TSMC functional models enforce pin timing checks by default; those checks

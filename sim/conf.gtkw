@@ -2,10 +2,10 @@
 [*] GTKWave Analyzer v3.3.103 (w)1999-2019 BSI
 [*] Sat Nov 29 06:26:48 2025
 [*]
-[dumpfile] "/home/wzy/project/chisel-superscalar/sim/frontend_nemu_backend.vcd"
+[dumpfile] "frontend_nemu_backend.vcd"
 [dumpfile_mtime] "Sat Nov 29 06:22:16 2025"
 [dumpfile_size] 414670
-[savefile] "/home/wzy/project/chisel-superscalar/sim/conf.gtkw"
+[savefile] "conf.gtkw"
 [timestart] 575
 [size] 1920 1080
 [pos] 2560 0

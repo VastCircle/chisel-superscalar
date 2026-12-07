@@ -59,6 +59,10 @@ csrc/
 csrc
 test_run_dir
 waveforms
+test/dcache_cocotb/coverage/*.dat
+test/dcache_cocotb/coverage/*.info
+test/dcache_cocotb/coverage/.dir
+test/dcache_cocotb/results.xml
 abstract-machine/
 Tapeout-Workbench/
 EDA-DOCKER-USER-GUIDE/

@@ -29,6 +29,9 @@ mill superscalar.test.testOnly superscalar.CoreTest
 make emu EMU_TRACE=fst -j2
 ```
 
+Difftest uses the shared NEMU library at `../xs-env/NEMU/build-shared/` by
+default. Set `NEMU_HOME` or `REF_SO` when using another NEMU build.
+
 Generate a Difftest RTL image with a selected core profile:
 
 ```bash

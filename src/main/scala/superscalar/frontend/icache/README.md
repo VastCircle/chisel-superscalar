@@ -34,7 +34,7 @@
 
 ## 2. 顶层结构
 
-顶层 [ICache.scala](/home/wzy/project/superscalar/src/main/scala/superscalar/frontend/icache/ICache.scala:12) 只做两类事情：
+顶层 [ICache.scala](ICache.scala#L12) 只做两类事情：
 
 - 例化并连接各个子模块
 - 持有真正的 array 资源：
@@ -121,7 +121,7 @@
 
 ## 3.1 Fetch Queue
 
-文件：[ICacheFetchQueue.scala](/home/wzy/project/superscalar/src/main/scala/superscalar/frontend/icache/ICacheFetchQueue.scala:1)
+文件：[ICacheFetchQueue.scala](ICacheFetchQueue.scala)
 
 每个 `ICacheFetchQueueEntry` 包含：
 
@@ -151,7 +151,7 @@
 
 ## 3.2 Replay Queue
 
-文件：[ICacheReplayQueue.scala](/home/wzy/project/superscalar/src/main/scala/superscalar/frontend/icache/ICacheReplayQueue.scala:1)
+文件：[ICacheReplayQueue.scala](ICacheReplayQueue.scala)
 
 内容很简单：
 
@@ -166,7 +166,7 @@
 
 ## 3.3 MSHR
 
-文件：[ICacheMSHR.scala](/home/wzy/project/superscalar/src/main/scala/superscalar/frontend/icache/ICacheMSHR.scala:1)
+文件：[ICacheMSHR.scala](ICacheMSHR.scala)
 
 每个 `ICacheMshrState` 包含：
 
@@ -195,7 +195,7 @@
 
 ## 3.4 Cache Array
 
-在顶层 [ICache.scala](/home/wzy/project/superscalar/src/main/scala/superscalar/frontend/icache/ICache.scala:30)：
+在顶层 [ICache.scala](ICache.scala#L30)：
 
 - `tagArray: SyncReadMem(numSets, Vec(numWays, UInt(tagBits.W)))`
 - `dataArray: SyncReadMem(numSets * refillCycles, Vec(numWays, UInt(wordBits.W)))`
@@ -230,7 +230,7 @@
 
 ## 5. 主流水
 
-主流水在 [ICachePipe.scala](/home/wzy/project/superscalar/src/main/scala/superscalar/frontend/icache/ICachePipe.scala:1)。
+主流水在 [ICachePipe.scala](ICachePipe.scala)。
 
 ## 5.1 请求来源
 
@@ -326,7 +326,7 @@
 
 虽然主命中路径已经直通 pipeline，但对 IFU 的返回仍然保持按序。
 
-机制在 [ICacheFrontend.scala](/home/wzy/project/superscalar/src/main/scala/superscalar/frontend/icache/ICacheFrontend.scala:25)：
+机制在 [ICacheFrontend.scala](ICacheFrontend.scala#L25)：
 
 - 只有 `fetchQueue.head.state === respReady` 时，`io.resp.valid` 才会拉高
 - 后面的请求即使更早在内部命中，也必须等队头先出队
@@ -387,7 +387,7 @@
 
 ## 8. Refill 路径
 
-`MissUnit` 在 [ICacheMissUnit.scala](/home/wzy/project/superscalar/src/main/scala/superscalar/frontend/icache/ICacheMissUnit.scala:29)：
+`MissUnit` 在 [ICacheMissUnit.scala](ICacheMissUnit.scala#L29)：
 
 - 选 `valid && !issued` 的 MSHR 发 `TileLink Get`
 - 每个 refill beat 返回时：
@@ -452,7 +452,7 @@
 
 ## 12. 已验证行为
 
-参考测试：[ICacheTest.scala](/home/wzy/project/superscalar/src/test/scala/superscalar/frontend/icache/ICacheTest.scala:1)
+参考测试：[ICacheTest.scala](../../../../../test/scala/superscalar/frontend/icache/ICacheTest.scala)
 
 已覆盖：
 
