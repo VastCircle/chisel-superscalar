@@ -36,8 +36,8 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
   //
   // L1BTB 内部只看 s0_valid/s0_vpc，由外层决定何时接收新请求。
   // 这里简单使用 req.valid 作为 s0_valid，BPU 已保证 req.valid 只在 s0_fire 时拉高。
-  l1btb.io.bpuReq.s0_valid := io.req.valid && !l1btb.io.doing_reset
-  l1btb.io.bpuReq.s0_vpc   := io.req.bits.pc
+  l1btb.io.bpu_req.s0_valid := io.req.valid && !l1btb.io.doing_reset
+  l1btb.io.bpu_req.s0_vpc   := io.req.bits.pc
 
   // The shared flush also cancels any locally held SRAM response.
 
@@ -48,11 +48,11 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
   // - 只有在 BPU 对 Stage2 发出 stageFire(1) 时才对外“消费”该响应
   // - 通过 stageReady(1) 告诉 BPU：当本地有缓存响应时，该 stage 已 ready
 
-  val s2_fire = io.stageFire(1)
+  val s2_fire = io.stage_fire(1)
 
-  l1btb.io.stageFire(0) := io.stageFire(0)  // 控制 S0 -> S1 推进
-  l1btb.io.stageFire(1) := io.stageFire(1)  // S1 ->
-  l1btb.io.stageFire(2) := io.stageFire(2)          // S2 -> 输出
+  l1btb.io.stage_fire(0) := io.stage_fire(0)  // 控制 S0 -> S1 推进
+  l1btb.io.stage_fire(1) := io.stage_fire(1)  // S1 ->
+  l1btb.io.stage_fire(2) := io.stage_fire(2)          // S2 -> 输出
   l1btb.io.flush := io.flush
 
 
@@ -60,7 +60,7 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
   val s2_resp = WireInit(0.U.asTypeOf(new PredictorResponse))
 
   // 是否有至少一个槽位命中
-  val responseValid = l1btb.io.bpuResp.map(_.valid).reduce(_ || _)
+  val response_valid = l1btb.io.bpu_resp.map(_.valid).reduce(_ || _)
 
     val resp = WireInit(0.U.asTypeOf(new PredictorResponse))
     val cur_pc  = io.req.bits.pc
@@ -69,20 +69,20 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
     resp.preds := VecInit((0 until ssParams.bankWidth).map { i =>
       val pred = Wire(new BranchPrediction)
       // L1BTB 提供 is_br / is_jal / predicted_pc：
-      pred.taken        := l1btb.io.bpuResp(i).taken
-      pred.is_br        := l1btb.io.bpuResp(i).is_br
-      pred.is_jal       := l1btb.io.bpuResp(i).is_jal
-      pred.isRVC        := l1btb.io.bpuResp(i).isRVC
-      pred.rvcKnown     := l1btb.io.bpuResp(i).rvcKnown
-      pred.predicted_pc := l1btb.io.bpuResp(i).predicted_pc
+      pred.taken        := l1btb.io.bpu_resp(i).taken
+      pred.is_br        := l1btb.io.bpu_resp(i).is_br
+      pred.is_jal       := l1btb.io.bpu_resp(i).is_jal
+      pred.is_rvc        := l1btb.io.bpu_resp(i).is_rvc
+      pred.rvc_known     := l1btb.io.bpu_resp(i).rvc_known
+      pred.predicted_pc := l1btb.io.bpu_resp(i).predicted_pc
       pred.stage        := 2.U
-      pred.ghr          := Mux(responseValid, cur_ghr, 0.U)
-      pred.valid        := l1btb.io.bpuResp(i).valid && responseValid
+      pred.ghr          := Mux(response_valid, cur_ghr, 0.U)
+      pred.valid        := l1btb.io.bpu_resp(i).valid && response_valid
       pred
     })
-    resp.ghr   := Mux(responseValid, cur_ghr, 0.U)
+    resp.ghr   := Mux(response_valid, cur_ghr, 0.U)
     resp.stage := 2.U
-    resp.ftqPtr := 0.U.asTypeOf(new FtqPtr)
+    resp.ftq_ptr := 0.U.asTypeOf(new FtqPtr)
     resp.redirect := false.B
 
     s2_resp := resp
@@ -102,15 +102,15 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
   // - 其他 stage 对 L1BTB 无意义，恒为 true
   // L1BTB registers the committed update internally before its SRAM write.
   // Expose that occupied cycle through BPU's normal component-ready handshake.
-  val l1BtbTrainingWriteBusy = if (ssParams.storageType.isSram) {
+  val l1_btb_training_write_busy = if (ssParams.storageType.isSram) {
     RegNext(io.update.valid &&
-      (io.update.bits.is_commit_update || io.update.bits.invalidateL1BTB), init = false.B)
+      (io.update.bits.is_commit_update || io.update.bits.invalidate_l1_btb), init = false.B)
   } else {
     false.B
   }
-  io.stageReady(0) := !l1BtbTrainingWriteBusy && !l1btb.io.invalidationBusy
-  io.stageReady(1) := true.B
-  io.stageReady(2) := true.B
+  io.stage_ready(0) := !l1_btb_training_write_busy && !l1btb.io.invalidation_busy
+  io.stage_ready(1) := true.B
+  io.stage_ready(2) := true.B
 
   // ===== 更新适配 =====
   //
@@ -125,15 +125,15 @@ class L1BTBWrapper(implicit p: Parameters) extends BasePredictor {
   update_bits.cfi_is_br       := io.update.bits.cfi_is_br
   update_bits.cfi_is_jal      := io.update.bits.cfi_is_jal
   update_bits.cfi_is_jalr     := io.update.bits.cfi_is_jalr
-  update_bits.rvcMask         := io.update.bits.rvcMask
-  update_bits.rvcKnownMask    := io.update.bits.rvcKnownMask
+  update_bits.rvc_mask         := io.update.bits.rvc_mask
+  update_bits.rvc_known_mask    := io.update.bits.rvc_known_mask
   update_bits.meta            := io.update.bits.meta
   update_bits.is_commit_update:= io.update.bits.is_commit_update
-  update_bits.invalidate        := io.update.bits.invalidateL1BTB
+  update_bits.invalidate        := io.update.bits.invalidate_l1_btb
   update_bits.ghr             := io.update.bits.ghr
   update_bits.stage           := 2.U
 
   l1btb.io.update.valid := io.update.valid &&
-    (io.update.bits.is_commit_update || io.update.bits.invalidateL1BTB)
+    (io.update.bits.is_commit_update || io.update.bits.invalidate_l1_btb)
   l1btb.io.update.bits  := update_bits
 }

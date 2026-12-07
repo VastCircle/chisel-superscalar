@@ -1,0 +1,9 @@
+---
+description: Shared repository instructions and mandatory BOOM-inspired naming conventions
+alwaysApply: true
+---
+
+Before editing, read `AGENTS.md` and `docs/NAMING.md` from the repository root.
+Apply those shared instructions to every task, including bug fixes, features,
+and tests. `docs/NAMING.md` is the canonical naming policy; retain its documented
+external ABI and inherited API exceptions. Do not create a separate Cursor style.

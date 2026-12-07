@@ -7,33 +7,33 @@ import superscalar.common._
 import utility._
 
 class FtqCompletionWriteback(implicit p: Parameters) extends SSBundle {
-  val ftqPtr = new FtqPtr
-  val instructionMask = UInt(ssParams.bankWidth.W)
-  val branchMask = UInt(ssParams.bankWidth.W)
-  val takenMask = UInt(ssParams.bankWidth.W)
+  val ftq_ptr = new FtqPtr
+  val instruction_mask = UInt(ssParams.bankWidth.W)
+  val branch_mask = UInt(ssParams.bankWidth.W)
+  val taken_mask = UInt(ssParams.bankWidth.W)
 }
 
 class FtqCompletionRedirect(implicit p: Parameters) extends SSBundle {
-  val ftqPtr = new FtqPtr
+  val ftq_ptr = new FtqPtr
   val offset = UInt(log2Ceil(ssParams.bankWidth).W)
-  val flushItself = Bool()
-  val cfiType = UInt(CFI_SZ.W)
+  val flush_itself = Bool()
+  val cfi_type = UInt(CFI_SZ.W)
   val taken = Bool()
 }
 
 class FtqCommitEvent(implicit p: Parameters) extends SSBundle {
-  val ftqPtr = new FtqPtr
+  val ftq_ptr = new FtqPtr
   val pc = UInt(ssParams.vaddrBitsExtended.W)
-  val isWalk = Bool()
-  val isCfi = Bool()
+  val is_walk = Bool()
+  val is_cfi = Bool()
   val resolved = Bool()
-  val cfiType = UInt(CFI_SZ.W)
+  val cfi_type = UInt(CFI_SZ.W)
   val taken = Bool()
   val target = UInt(ssParams.vaddrBitsExtended.W)
 }
 
 class FtqTrainingRecord(implicit p: Parameters) extends SSBundle {
-  val ftqPtr = new FtqPtr
+  val ftq_ptr = new FtqPtr
   val pc = UInt(ssParams.vaddrBitsExtended.W)
   val cfi_idx = UInt(log2Ceil(ssParams.bankWidth).W)
   val cfi_type = UInt(CFI_SZ.W)
@@ -49,236 +49,236 @@ class FtqTrainingRecord(implicit p: Parameters) extends SSBundle {
 class FtqCommitTracker(implicit p: Parameters) extends SSModule with HasCircularQueuePtrHelper {
   val io = IO(new Bundle {
     val allocate = Input(Valid(new FtqPtr))
-    val allocationHistory = Input(UInt(ssParams.bpuGHRWidth.W))
-    val predictionHistory = Input(Valid(new Bundle {
-      val ftqPtr = new FtqPtr
+    val allocation_history = Input(UInt(ssParams.bpuGHRWidth.W))
+    val prediction_history = Input(Valid(new Bundle {
+      val ftq_ptr = new FtqPtr
       val history = UInt(ssParams.bpuGHRWidth.W)
     }))
     val writebacks = Input(Vec(2, Valid(new FtqCompletionWriteback)))
-    val trailingHalf = Input(Valid(new FtqPtr))
+    val trailing_half = Input(Valid(new FtqPtr))
     val redirect = Input(Valid(new FtqCompletionRedirect))
-    val flushYounger = Input(Valid(new FtqPtr))
-    val flushYoungerSlots = Input(Valid(new FtqPtr))
+    val flush_younger = Input(Valid(new FtqPtr))
+    val flush_younger_slots = Input(Valid(new FtqPtr))
     val commits = Input(Vec(ssParams.commitWidth, Valid(new FtqCommitEvent)))
     val head = Input(new FtqPtr)
-    val trainIssue = Input(Bool())
+    val train_issue = Input(Bool())
     val retire = Input(Valid(new FtqPtr))
-    val headComplete = Output(Bool())
+    val head_complete = Output(Bool())
     // Passive attribution of an incomplete head. Unknown has priority when
     // both unknown and waiting parcels are present.
-    val headHasUnknown = Output(Bool())
-    val headHasWaiting = Output(Bool())
+    val head_has_unknown = Output(Bool())
+    val head_has_waiting = Output(Bool())
     val training = Output(Valid(new FtqTrainingRecord))
-    val redirectHistory = Output(Valid(UInt(ssParams.bpuGHRWidth.W)))
+    val redirect_history = Output(Valid(UInt(ssParams.bpuGHRWidth.W)))
     val done = Output(Vec(ssParams.ftqSize, Vec(ssParams.bankWidth, Bool())))
   })
 
   val unknown :: empty :: waiting :: committed :: flushed :: Nil = Enum(5)
   val states = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(
     VecInit(Seq.fill(ssParams.bankWidth)(unknown)))))
-  val ownerValid = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(false.B)))
-  val ownerFlag = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(false.B)))
-  val orphanValid = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(false.B)))
-  val orphanFlag = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(false.B)))
-  val cfiCommitted = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(
+  val owner_valid = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(false.B)))
+  val owner_flag = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(false.B)))
+  val orphan_valid = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(false.B)))
+  val orphan_flag = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(false.B)))
+  val cfi_committed = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(
     VecInit(Seq.fill(ssParams.bankWidth)(false.B)))))
-  val cfiTrained = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(
+  val cfi_trained = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(
     VecInit(Seq.fill(ssParams.bankWidth)(false.B)))))
   val records = Reg(Vec(ssParams.ftqSize, Vec(ssParams.bankWidth, new FtqTrainingRecord)))
   val checkpoints = Reg(Vec(ssParams.ftqSize, UInt(ssParams.bpuGHRWidth.W)))
-  val branchMasks = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(0.U(ssParams.bankWidth.W))))
-  val takenMasks = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(0.U(ssParams.bankWidth.W))))
-  val actualMasks = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(0.U(ssParams.bankWidth.W))))
-  val actualTakens = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(0.U(ssParams.bankWidth.W))))
+  val branch_masks = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(0.U(ssParams.bankWidth.W))))
+  val taken_masks = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(0.U(ssParams.bankWidth.W))))
+  val actual_masks = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(0.U(ssParams.bankWidth.W))))
+  val actual_takens = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(0.U(ssParams.bankWidth.W))))
 
   // The combinational next masks also bypass the current IFU writeback and
   // ROB commits into recovery. IFU correction accompanies that writeback.
-  val recoveryBranches = Wire(Vec(ssParams.ftqSize, UInt(ssParams.bankWidth.W)))
-  val recoveryTakens = Wire(Vec(ssParams.ftqSize, UInt(ssParams.bankWidth.W)))
+  val recovery_branches = Wire(Vec(ssParams.ftqSize, UInt(ssParams.bankWidth.W)))
+  val recovery_takens = Wire(Vec(ssParams.ftqSize, UInt(ssParams.bankWidth.W)))
 
   for (entry <- 0 until ssParams.ftqSize) {
-    val owner = FtqPtr(ownerFlag(entry), entry.U)
-    val wbMatches = io.writebacks.map(w => w.valid && w.bits.ftqPtr === owner && ownerValid(entry))
-    val wbMask = io.writebacks.zip(wbMatches).map { case (w, hit) =>
-      Mux(hit, w.bits.instructionMask, 0.U(ssParams.bankWidth.W))
+    val owner = FtqPtr(owner_flag(entry), entry.U)
+    val wb_matches = io.writebacks.map(w => w.valid && w.bits.ftq_ptr === owner && owner_valid(entry))
+    val wb_mask = io.writebacks.zip(wb_matches).map { case (w, hit) =>
+      Mux(hit, w.bits.instruction_mask, 0.U(ssParams.bankWidth.W))
     }.reduce(_ | _)
-    val hasWriteback = wbMatches.reduce(_ || _)
-    val trailing = io.trailingHalf.valid && io.trailingHalf.bits === owner && ownerValid(entry)
-    val wbBranches = io.writebacks.zip(wbMatches).map { case (w, hit) =>
-      Mux(hit, w.bits.branchMask & w.bits.instructionMask, 0.U(ssParams.bankWidth.W))
+    val has_writeback = wb_matches.reduce(_ || _)
+    val trailing = io.trailing_half.valid && io.trailing_half.bits === owner && owner_valid(entry)
+    val wb_branches = io.writebacks.zip(wb_matches).map { case (w, hit) =>
+      Mux(hit, w.bits.branch_mask & w.bits.instruction_mask, 0.U(ssParams.bankWidth.W))
     }.reduce(_ | _)
-    val wbTakens = io.writebacks.zip(wbMatches).map { case (w, hit) =>
-      Mux(hit, w.bits.takenMask & w.bits.instructionMask, 0.U(ssParams.bankWidth.W))
+    val wb_takens = io.writebacks.zip(wb_matches).map { case (w, hit) =>
+      Mux(hit, w.bits.taken_mask & w.bits.instruction_mask, 0.U(ssParams.bankWidth.W))
     }.reduce(_ | _)
-    val committedBranches = VecInit((0 until ssParams.bankWidth).map { slot =>
-      io.commits.map(c => c.valid && !c.bits.isWalk && c.bits.ftqPtr === owner &&
+    val committed_branches = VecInit((0 until ssParams.bankWidth).map { slot =>
+      io.commits.map(c => c.valid && !c.bits.is_walk && c.bits.ftq_ptr === owner &&
         c.bits.pc(log2Ceil(ssParams.bankWidth), 1) === slot.U &&
-        c.bits.isCfi && c.bits.resolved && c.bits.cfiType === CFI_BR).reduce(_ || _)
+        c.bits.is_cfi && c.bits.resolved && c.bits.cfi_type === CFI_BR).reduce(_ || _)
     }).asUInt
-    val committedTakens = VecInit((0 until ssParams.bankWidth).map { slot =>
-      io.commits.map(c => c.valid && !c.bits.isWalk && c.bits.ftqPtr === owner &&
+    val committed_takens = VecInit((0 until ssParams.bankWidth).map { slot =>
+      io.commits.map(c => c.valid && !c.bits.is_walk && c.bits.ftq_ptr === owner &&
         c.bits.pc(log2Ceil(ssParams.bankWidth), 1) === slot.U &&
-        c.bits.isCfi && c.bits.resolved && c.bits.cfiType === CFI_BR && c.bits.taken).reduce(_ || _)
+        c.bits.is_cfi && c.bits.resolved && c.bits.cfi_type === CFI_BR && c.bits.taken).reduce(_ || _)
     }).asUInt
-    val decodedBranches = (branchMasks(entry) & ~wbMask) | wbBranches
-    val predictedTakens = (takenMasks(entry) & ~wbMask) | wbTakens
-    val allActual = actualMasks(entry) | committedBranches
-    val allActualTaken = (actualTakens(entry) & ~committedBranches) | committedTakens
-    recoveryBranches(entry) := decodedBranches | allActual
-    recoveryTakens(entry) := (predictedTakens & ~allActual) | allActualTaken
-    when (ownerValid(entry)) {
-      branchMasks(entry) := decodedBranches
-      takenMasks(entry) := predictedTakens
-      actualMasks(entry) := allActual
-      actualTakens(entry) := allActualTaken
+    val decoded_branches = (branch_masks(entry) & ~wb_mask) | wb_branches
+    val predicted_takens = (taken_masks(entry) & ~wb_mask) | wb_takens
+    val all_actual = actual_masks(entry) | committed_branches
+    val all_actual_taken = (actual_takens(entry) & ~committed_branches) | committed_takens
+    recovery_branches(entry) := decoded_branches | all_actual
+    recovery_takens(entry) := (predicted_takens & ~all_actual) | all_actual_taken
+    when (owner_valid(entry)) {
+      branch_masks(entry) := decoded_branches
+      taken_masks(entry) := predicted_takens
+      actual_masks(entry) := all_actual
+      actual_takens(entry) := all_actual_taken
     }
-    when (io.predictionHistory.valid && io.predictionHistory.bits.ftqPtr === owner && ownerValid(entry)) {
-      checkpoints(entry) := io.predictionHistory.bits.history
+    when (io.prediction_history.valid && io.prediction_history.bits.ftq_ptr === owner && owner_valid(entry)) {
+      checkpoints(entry) := io.prediction_history.bits.history
     }
 
     for (slot <- 0 until ssParams.bankWidth) {
       io.done(entry)(slot) := states(entry)(slot) === empty ||
         states(entry)(slot) === committed || states(entry)(slot) === flushed
-      val required = wbMask(slot) || (if (slot == ssParams.bankWidth - 1) trailing else false.B)
-      when (hasWriteback && states(entry)(slot) === unknown) {
+      val required = wb_mask(slot) || (if (slot == ssParams.bankWidth - 1) trailing else false.B)
+      when (has_writeback && states(entry)(slot) === unknown) {
         states(entry)(slot) := Mux(required, waiting, empty)
       }
       when (required && (states(entry)(slot) === unknown || states(entry)(slot) === empty)) {
         states(entry)(slot) := waiting
       }
 
-      val commitsHere = io.commits.map { c =>
-        c.valid && !c.bits.isWalk && c.bits.ftqPtr === owner &&
+      val commits_here = io.commits.map { c =>
+        c.valid && !c.bits.is_walk && c.bits.ftq_ptr === owner &&
           c.bits.pc(log2Ceil(ssParams.bankWidth), 1) === slot.U
       }
       for ((c, lane) <- io.commits.zipWithIndex) {
-        when (commitsHere(lane) && ownerValid(entry)) {
+        when (commits_here(lane) && owner_valid(entry)) {
           states(entry)(slot) := committed
-          when (c.bits.isCfi) {
+          when (c.bits.is_cfi) {
             assert(c.bits.resolved, "Committed FTQ CFI has no resolved outcome")
-            cfiCommitted(entry)(slot) := true.B
-            records(entry)(slot).ftqPtr := c.bits.ftqPtr
+            cfi_committed(entry)(slot) := true.B
+            records(entry)(slot).ftq_ptr := c.bits.ftq_ptr
             records(entry)(slot).pc := c.bits.pc
             records(entry)(slot).cfi_idx := slot.U
-            records(entry)(slot).cfi_type := c.bits.cfiType
+            records(entry)(slot).cfi_type := c.bits.cfi_type
             records(entry)(slot).actual_taken := c.bits.taken
             records(entry)(slot).actual_target := c.bits.target
           }
         }
       }
 
-      val discard = io.redirect.valid && io.redirect.bits.ftqPtr === owner &&
+      val discard = io.redirect.valid && io.redirect.bits.ftq_ptr === owner &&
         (slot.U > io.redirect.bits.offset ||
-          (io.redirect.bits.flushItself && slot.U === io.redirect.bits.offset))
-      when (discard && ownerValid(entry) && states(entry)(slot) =/= committed && !commitsHere.reduce(_ || _)) {
+          (io.redirect.bits.flush_itself && slot.U === io.redirect.bits.offset))
+      when (discard && owner_valid(entry) && states(entry)(slot) =/= committed && !commits_here.reduce(_ || _)) {
         states(entry)(slot) := flushed
-        cfiCommitted(entry)(slot) := false.B
-        cfiTrained(entry)(slot) := false.B
+        cfi_committed(entry)(slot) := false.B
+        cfi_trained(entry)(slot) := false.B
       }
     }
 
-    when (io.flushYounger.valid && ownerValid(entry) && isAfter(owner, io.flushYounger.bits)) {
-      ownerValid(entry) := false.B
+    when (io.flush_younger.valid && owner_valid(entry) && isAfter(owner, io.flush_younger.bits)) {
+      owner_valid(entry) := false.B
     }
     // A local IFU correction discards younger frontend parcels, but does not
     // flush the ROB. Keep their generation owner alive until any surviving
     // ROB commits retire it; only a backend/BPU flush may invalidate ownerValid.
-    when (io.flushYoungerSlots.valid && ownerValid(entry) &&
-      isAfter(owner, io.flushYoungerSlots.bits)) {
-      orphanValid(entry) := true.B
-      orphanFlag(entry) := ownerFlag(entry)
-      ownerValid(entry) := false.B
+    when (io.flush_younger_slots.valid && owner_valid(entry) &&
+      isAfter(owner, io.flush_younger_slots.bits)) {
+      orphan_valid(entry) := true.B
+      orphan_flag(entry) := owner_flag(entry)
+      owner_valid(entry) := false.B
       for (slot <- 0 until ssParams.bankWidth) {
-        val commitsHere = io.commits.map { c =>
-          c.valid && !c.bits.isWalk && c.bits.ftqPtr === owner &&
+        val commits_here = io.commits.map { c =>
+          c.valid && !c.bits.is_walk && c.bits.ftq_ptr === owner &&
             c.bits.pc(log2Ceil(ssParams.bankWidth), 1) === slot.U
         }.reduce(_ || _)
-        when (!commitsHere) {
+        when (!commits_here) {
           states(entry)(slot) := flushed
-          cfiCommitted(entry)(slot) := false.B
-          cfiTrained(entry)(slot) := false.B
+          cfi_committed(entry)(slot) := false.B
+          cfi_trained(entry)(slot) := false.B
         }
       }
     }
     when (io.retire.valid && io.retire.bits === owner) {
-      orphanValid(entry) := true.B
-      orphanFlag(entry) := ownerFlag(entry)
-      ownerValid(entry) := false.B
+      orphan_valid(entry) := true.B
+      orphan_flag(entry) := owner_flag(entry)
+      owner_valid(entry) := false.B
     }
     when (io.allocate.valid && io.allocate.bits.value === entry.U) {
-      assert(!ownerValid(entry) || (io.retire.valid && io.retire.bits === owner),
+      assert(!owner_valid(entry) || (io.retire.valid && io.retire.bits === owner),
         "FTQ allocation overwrote a surviving generation")
-      ownerValid(entry) := true.B
-      ownerFlag(entry) := io.allocate.bits.flag
-      orphanValid(entry) := false.B
+      owner_valid(entry) := true.B
+      owner_flag(entry) := io.allocate.bits.flag
+      orphan_valid(entry) := false.B
       states(entry) := VecInit(Seq.fill(ssParams.bankWidth)(unknown))
-      cfiCommitted(entry) := VecInit(Seq.fill(ssParams.bankWidth)(false.B))
-      cfiTrained(entry) := VecInit(Seq.fill(ssParams.bankWidth)(false.B))
-      checkpoints(entry) := io.allocationHistory
-      branchMasks(entry) := 0.U
-      takenMasks(entry) := 0.U
-      actualMasks(entry) := 0.U
-      actualTakens(entry) := 0.U
+      cfi_committed(entry) := VecInit(Seq.fill(ssParams.bankWidth)(false.B))
+      cfi_trained(entry) := VecInit(Seq.fill(ssParams.bankWidth)(false.B))
+      checkpoints(entry) := io.allocation_history
+      branch_masks(entry) := 0.U
+      taken_masks(entry) := 0.U
+      actual_masks(entry) := 0.U
+      actual_takens(entry) := 0.U
     }
   }
 
-  val redirectOwner = io.redirect.bits.ftqPtr
-  io.redirectHistory.valid := io.redirect.valid && ownerValid(redirectOwner.value) &&
-    ownerFlag(redirectOwner.value) === redirectOwner.flag
-  var recovered = checkpoints(redirectOwner.value)
+  val redirect_owner = io.redirect.bits.ftq_ptr
+  io.redirect_history.valid := io.redirect.valid && owner_valid(redirect_owner.value) &&
+    owner_flag(redirect_owner.value) === redirect_owner.flag
+  var recovered = checkpoints(redirect_owner.value)
   for (slot <- 0 until ssParams.bankWidth) {
-    val atRedirect = slot.U === io.redirect.bits.offset
-    val inPrefix = slot.U < io.redirect.bits.offset ||
-      (atRedirect && !io.redirect.bits.flushItself)
-    val isBranch = Mux(atRedirect, io.redirect.bits.cfiType === CFI_BR,
-      recoveryBranches(redirectOwner.value)(slot))
-    val taken = Mux(atRedirect, io.redirect.bits.taken,
-      recoveryTakens(redirectOwner.value)(slot))
-    recovered = Mux(inPrefix && isBranch,
+    val at_redirect = slot.U === io.redirect.bits.offset
+    val in_prefix = slot.U < io.redirect.bits.offset ||
+      (at_redirect && !io.redirect.bits.flush_itself)
+    val is_branch = Mux(at_redirect, io.redirect.bits.cfi_type === CFI_BR,
+      recovery_branches(redirect_owner.value)(slot))
+    val taken = Mux(at_redirect, io.redirect.bits.taken,
+      recovery_takens(redirect_owner.value)(slot))
+    recovered = Mux(in_prefix && is_branch,
       Cat(recovered(ssParams.bpuGHRWidth - 2, 0), taken), recovered)
   }
-  io.redirectHistory.bits := recovered
+  io.redirect_history.bits := recovered
   when (io.redirect.valid) {
-    assert(io.redirectHistory.valid, "Redirect lost its prediction-time FTQ history")
+    assert(io.redirect_history.valid, "Redirect lost its prediction-time FTQ history")
   }
 
   for ((c, lane) <- io.commits.zipWithIndex) {
-    when (c.valid && !c.bits.isWalk) {
-      val ownerMatch = ownerValid(c.bits.ftqPtr.value) && ownerFlag(c.bits.ftqPtr.value) === c.bits.ftqPtr.flag
-      val orphanMatch = orphanValid(c.bits.ftqPtr.value) && orphanFlag(c.bits.ftqPtr.value) === c.bits.ftqPtr.flag
-      when (!ownerMatch && !orphanMatch) {
-        printf(p"[FTQ owner-loss] lane=$lane commitFtq=${c.bits.ftqPtr.flag}${c.bits.ftqPtr.value} " +
-          p"ownerValid=${ownerValid(c.bits.ftqPtr.value)} ownerFlag=${ownerFlag(c.bits.ftqPtr.value)} " +
-          p"flushYounger=${io.flushYounger.valid} flushPtr=${io.flushYounger.bits.flag}${io.flushYounger.bits.value} " +
+    when (c.valid && !c.bits.is_walk) {
+      val owner_match = owner_valid(c.bits.ftq_ptr.value) && owner_flag(c.bits.ftq_ptr.value) === c.bits.ftq_ptr.flag
+      val orphan_match = orphan_valid(c.bits.ftq_ptr.value) && orphan_flag(c.bits.ftq_ptr.value) === c.bits.ftq_ptr.flag
+      when (!owner_match && !orphan_match) {
+        printf(p"[FTQ owner-loss] lane=$lane commitFtq=${c.bits.ftq_ptr.flag}${c.bits.ftq_ptr.value} " +
+          p"ownerValid=${owner_valid(c.bits.ftq_ptr.value)} ownerFlag=${owner_flag(c.bits.ftq_ptr.value)} " +
+          p"flushYounger=${io.flush_younger.valid} flushPtr=${io.flush_younger.bits.flag}${io.flush_younger.bits.value} " +
           p"retire=${io.retire.valid} retirePtr=${io.retire.bits.flag}${io.retire.bits.value} " +
-          p"redirect=${io.redirect.valid} redirectPtr=${io.redirect.bits.ftqPtr.flag}${io.redirect.bits.ftqPtr.value} " +
+          p"redirect=${io.redirect.valid} redirectPtr=${io.redirect.bits.ftq_ptr.flag}${io.redirect.bits.ftq_ptr.value} " +
           p"allocate=${io.allocate.valid} allocPtr=${io.allocate.bits.flag}${io.allocate.bits.value} " +
           p"head=${io.head.flag}${io.head.value}\n")
       }
-      assert(ownerMatch || orphanMatch,
+      assert(owner_match || orphan_match,
         "ROB commit lost its FTQ generation")
     }
   }
 
-  val headOwned = ownerValid(io.head.value) && ownerFlag(io.head.value) === io.head.flag
-  val headUnknownSlots = VecInit((0 until ssParams.bankWidth).map { slot =>
-    headOwned && states(io.head.value)(slot) === unknown
+  val head_owned = owner_valid(io.head.value) && owner_flag(io.head.value) === io.head.flag
+  val head_unknown_slots = VecInit((0 until ssParams.bankWidth).map { slot =>
+    head_owned && states(io.head.value)(slot) === unknown
   })
-  val headWaitingSlots = VecInit((0 until ssParams.bankWidth).map { slot =>
-    headOwned && states(io.head.value)(slot) === waiting
+  val head_waiting_slots = VecInit((0 until ssParams.bankWidth).map { slot =>
+    head_owned && states(io.head.value)(slot) === waiting
   })
-  io.headHasUnknown := headUnknownSlots.asUInt.orR
-  io.headHasWaiting := headWaitingSlots.asUInt.orR
-  io.headComplete := headOwned && io.done(io.head.value).reduce(_ && _)
-  val pendingCfis = VecInit((0 until ssParams.bankWidth).map { slot =>
-    cfiCommitted(io.head.value)(slot) && !cfiTrained(io.head.value)(slot)
+  io.head_has_unknown := head_unknown_slots.asUInt.orR
+  io.head_has_waiting := head_waiting_slots.asUInt.orR
+  io.head_complete := head_owned && io.done(io.head.value).reduce(_ && _)
+  val pending_cfis = VecInit((0 until ssParams.bankWidth).map { slot =>
+    cfi_committed(io.head.value)(slot) && !cfi_trained(io.head.value)(slot)
   })
-  val selectedSlot = PriorityEncoder(pendingCfis)
-  io.training.valid := io.headComplete && pendingCfis.asUInt.orR
-  io.training.bits := Mux(io.training.valid, records(io.head.value)(selectedSlot),
+  val selected_slot = PriorityEncoder(pending_cfis)
+  io.training.valid := io.head_complete && pending_cfis.asUInt.orR
+  io.training.bits := Mux(io.training.valid, records(io.head.value)(selected_slot),
     0.U.asTypeOf(new FtqTrainingRecord))
-  when (io.trainIssue) {
+  when (io.train_issue) {
     assert(io.training.valid, "FTQ consumed an unavailable training record")
-    cfiTrained(io.head.value)(selectedSlot) := true.B
+    cfi_trained(io.head.value)(selected_slot) := true.B
   }
 }

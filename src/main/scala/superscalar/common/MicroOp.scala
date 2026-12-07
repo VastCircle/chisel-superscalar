@@ -9,7 +9,7 @@
 //------------------------------------------------------------------------------
 //------------------------------------------------------------------------------
 
-package superscalar.common  
+package superscalar.common
 
 
 import chisel3._
@@ -20,8 +20,8 @@ import freechips.rocketchip.rocket.Causes
 import org.chipsalliance.cde.config.Parameters
 import superscalar.frontend.IBufEntry
 import superscalar.backend.rob.RobPtr
-import superscalar.lsu.stqPtr
-import superscalar.lsu.lqPtr
+import superscalar.lsu.StqPtr
+import superscalar.lsu.LdqPtr
 
 
 
@@ -39,46 +39,46 @@ class MicroOp(implicit p: Parameters) extends SSBundle
   val valid = Bool()
   val pc = UInt(ssParams.vaddrBitsExtended.W)
   val inst = UInt(32.W)
-  val isRVC = Bool()
-  
+  val is_rvc = Bool()
+
   // // ========== ROB 和 FTQ 信息 ==========
   // val robIdx = UInt(log2Ceil(ssParams.robEntries).W)
-  val ftqPtr = new superscalar.frontend.FtqPtr 
+  val ftq_ptr = new superscalar.frontend.FtqPtr
 
   val ftq_offset = UInt(log2Ceil(ssParams.fetchWidth).W)
-  
+
   val cfi_idx = UInt(log2Ceil(ssParams.fetchWidth).W)
-  
+
   // // ========== 功能单元信息 ==========
   // val fuType = FUType()
   // val fuOpType = UInt(7.W)
-  
+
   // // ========== 源操作数 ==========
   // val psrc = Vec(3, UInt(log2Ceil(ssParams.numPhysRegs).W))
   // val srcType = Vec(3, UInt(2.W))  // SrcType enum
-  
+
   // // ========== 目的操作数 ==========
   // val pdest = UInt(log2Ceil(ssParams.numPhysRegs).W)
   // val ldest = UInt(log2Ceil(ssParams.numArchRegs).W)
   // val rfWen = Bool()
-  
+
   // // ========== 立即数 ==========
   // val imm = UInt(ssParams.xlen.W)
-  
+
   // // ========== 分支预测信息 ==========
   val pred_taken = Bool()
   val pred_target = UInt(ssParams.vaddrBitsExtended.W)
-  
+
   // ========== 异常信息 ==========
   val exception = Bool()
-  val exceptionVec = UInt(16.W)
-  val trapValue = UInt(ssParams.vaddrBitsExtended.W)
-  
+  val exception_vec = UInt(16.W)
+  val trap_value = UInt(ssParams.vaddrBitsExtended.W)
+
   // // ========== LSU 相关 ==========
   // val isLoad = Bool()
   // val isStore = Bool()
   // val memWidth = UInt(3.W)
-  
+
   // val debug_inst       = UInt(32.W)
   // val is_rvc           = Bool()
   // val debug_pc         = UInt(coreMaxAddrBits.W)
@@ -111,7 +111,7 @@ class MicroOp(implicit p: Parameters) extends SSBundle
   // val is_fence         = Bool()
   // val is_fencei        = Bool()
   val is_sfence        = Bool()
-  val isAtomic        = Bool()
+  val is_atomic        = Bool()
   val aq              = Bool()
   val rl              = Bool()
   val is_eret          = Bool()
@@ -146,8 +146,8 @@ class MicroOp(implicit p: Parameters) extends SSBundle
   // val rob_idx          = UInt(log2Ceil(ssParams.robEntries).W)
   // val lqIdx            = UInt(log2Ceil(ssParams.loadQueueSize).W)   // LoadQueue 索引
   // val sqIdx            = UInt(log2Ceil(ssParams.storeQueueSize).W)  // StoreQueue 索引
-  val stq_ptr          = new stqPtr
-  val ldq_ptr          = new lqPtr
+  val stq_ptr          = new StqPtr
+  val ldq_ptr          = new LdqPtr
   // val rxq_idx          = UInt(log2Ceil(numRxqEntries).W)
   val pdst             = UInt(log2Ceil(ssParams.numPregs).W)
   val prs1             = UInt(log2Ceil(ssParams.numPregs).W)
@@ -251,14 +251,14 @@ class MicroOp(implicit p: Parameters) extends SSBundle
     this.valid := true.B
     this.pc := ibuf.pc
     this.inst := ibuf.inst
-    this.isRVC := ibuf.isRVC
-    this.ftqPtr := ibuf.ftqPtr
-    this.ftq_offset := ibuf.ftqOffset
-    this.pred_taken := ibuf.predTaken
-    this.pred_target := ibuf.predTarget
+    this.is_rvc := ibuf.is_rvc
+    this.ftq_ptr := ibuf.ftq_ptr
+    this.ftq_offset := ibuf.ftq_offset
+    this.pred_taken := ibuf.pred_taken
+    this.pred_target := ibuf.pred_target
     this.has_snapshot := false.B
     this.exception := ibuf.exception
-    this.exceptionVec := Mux(ibuf.exception, ibuf.exceptionCause, 0.U(16.W))
-    this.trapValue := ibuf.exceptionVaddr
+    this.exception_vec := Mux(ibuf.exception, ibuf.exception_cause, 0.U(16.W))
+    this.trap_value := ibuf.exception_vaddr
   }
 }

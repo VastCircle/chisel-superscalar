@@ -113,7 +113,7 @@ gtkwave frontend_nemu_backend.vcd
 
 关键信号：
 - `clock`, `reset`
-- `io_toBackend_bits_*` - 前端输出的指令
+- `io_to_backend_bits_*` - 前端输出的指令
 - `io_redirect_*` - 重定向信号
 - `frontend.bpu.*` - BPU 内部信号
 - `frontend.ftq.*` - FTQ 内部信号

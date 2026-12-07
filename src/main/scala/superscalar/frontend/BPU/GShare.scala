@@ -8,9 +8,9 @@ import superscalar.common._
 
 /**
  * GShare - Global Shared Predictor
- * 
+ *
  * 全局共享预测器，使用PC和全局分支历史（GHR）异或索引PHT
- * 
+ *
  * 延迟：2周期
  * - Stage 0: PC和GHR异或计算索引
  * - Stage 1: 读取PHT表项
@@ -20,13 +20,13 @@ class GShare(implicit p: Parameters) extends SSModule {
   val io = IO(new Bundle {
     // 预测请求
     val req = Input(Valid(new GShareReq))
-    
+
     // 预测响应（2周期延迟）
     val resp = Output(new GShareResp)
-    
+
     // 更新接口
     val update = Input(Valid(new GShareUpdate))
-    
+
     // GHR接口（用于获取当前GHR值）
     val ghr = Input(UInt(ssParams.bpuGHRWidth.W))
 
@@ -41,15 +41,15 @@ class GShare(implicit p: Parameters) extends SSModule {
     //
     // 注意：这里的 stage 是 GShare 内部局部流水级，与 BPU 的全局 Stage1/Stage2
     // 通过 Wrapper 做简单映射（BPU 统一决定何时推进）。
-    val stageFire = Input(Vec(3, Bool()))
+    val stage_fire = Input(Vec(3, Bool()))
 
     // redirect/flush：来自 BPU 的统一冲刷信号，用于清空本地 valid
     val flush = Input(Bool())
   })
-  
+
   val phtSize = ssParams.bpuGShareSize
   val indexWidth = log2Ceil(phtSize)
-  
+
   // PHT表：2位饱和计数器，以槽位为粒度存储
   // 索引以取指块为粒度，但每个表项存储bankWidth个槽位的预测
   val pht = SyncReadMem(phtSize, Vec(ssParams.bankWidth, UInt(2.W)))
@@ -77,7 +77,7 @@ class GShare(implicit p: Parameters) extends SSModule {
     val index = UInt(indexWidth.W)
     val ctrs  = Vec(ssParams.bankWidth, UInt(2.W))
   }
-  
+
   // 饱和计数器更新函数
   def ctrUpdate(v: UInt, taken: Bool): UInt = {
     val old_ctr_sat_taken  = v === 3.U
@@ -86,24 +86,24 @@ class GShare(implicit p: Parameters) extends SSModule {
       Mux(old_ctr_sat_ntaken && !taken, 0.U,
       Mux(taken, v + 1.U, v - 1.U)))
   }
-  
+
   // Stage 0: 计算索引（以取指块为粒度）
   val s0_pc = io.req.bits.pc
   val s0_ghr = io.req.bits.ghr
   val s0_valid = io.req.valid
 
   // BPU 下发的局部流水节拍控制
-  val s0_fire = io.stageFire(0)
-  val s1_fire = io.stageFire(1)
-  val s2_fire = io.stageFire(2)
+  val s0_fire = io.stage_fire(0)
+  val s1_fire = io.stage_fire(1)
+  val s2_fire = io.stage_fire(2)
 
-  
+
   // 索引计算：以取指块为粒度（fetchIdx = PC >> log2Ceil(fetchBytes)）
   // 然后与GHR异或作为PHT索引
-  val s0_fetchIdx = s0_pc >> log2Ceil(ssParams.fetchBytes)
-  val s0_index = (s0_fetchIdx(indexWidth-1, 0) ^ s0_ghr(indexWidth-1, 0))
+  val s0_fetch_idx = s0_pc >> log2Ceil(ssParams.fetchBytes)
+  val s0_index = (s0_fetch_idx(indexWidth-1, 0) ^ s0_ghr(indexWidth-1, 0))
 
-  
+
   // Stage 1: 读取PHT（一次读取一个取指块的所有槽位）
   // 按 s0_fire 节拍推进：只有当上一阶段 fire 时，才更新本阶段寄存器
   val s0_req_valid = s0_valid && s0_fire && !doing_reset
@@ -149,7 +149,7 @@ class GShare(implicit p: Parameters) extends SSModule {
     s1_hold_valid := true.B
   }
   val s1_pht_entry_held = Mux(s1_hold_valid, s1_hold_entry, s1_pht_entry)
-  
+
   // Stage 2: 输出预测结果（为每个槽位生成预测）
   // 按 s1_fire 节拍推进：只有当上一阶段 fire 时，才更新本阶段寄存器
   val s1_pht_entry_safe = Mux(
@@ -181,7 +181,7 @@ class GShare(implicit p: Parameters) extends SSModule {
     s2_valid := false.B
   }
 
-  
+
   // 为每个槽位生成预测方向：2位饱和计数器的高位决定（>=2表示taken）
   io.resp.preds := VecInit((0 until ssParams.bankWidth).map { i =>
     val pred = Wire(new GShareSlotPrediction)
@@ -194,7 +194,7 @@ class GShare(implicit p: Parameters) extends SSModule {
   io.resp.ghr := Mux(io.resp.valid, s2_ghr, 0.U)
 
   io.meta := Mux(io.resp.valid, s2_meta.asUInt, 0.U(ssParams.bpuMaxMetaLength.W))  // 输出meta（index + ctrs）
-  
+
   // 更新逻辑：使用meta中的旧计数器，避免重新读取PHT
   val update = io.update
   val update_meta = update.bits.meta.asTypeOf(new GShareMeta)
@@ -209,47 +209,47 @@ class GShare(implicit p: Parameters) extends SSModule {
   // write-bypass table; the SRAM port arbitration above handles the separate
   // physical read/write collision problem.
   private val numWriteBypassEntries = 2
-  val writeBypassValid = RegInit(VecInit(Seq.fill(numWriteBypassEntries)(false.B)))
-  val writeBypassIndex = Reg(Vec(numWriteBypassEntries, UInt(indexWidth.W)))
-  val writeBypassData = Reg(Vec(
+  val write_bypass_valid = RegInit(VecInit(Seq.fill(numWriteBypassEntries)(false.B)))
+  val write_bypass_index = Reg(Vec(numWriteBypassEntries, UInt(indexWidth.W)))
+  val write_bypass_data = Reg(Vec(
     numWriteBypassEntries,
     Vec(ssParams.bankWidth, UInt(2.W))
   ))
-  val writeBypassEnq = RegInit(0.U(log2Ceil(numWriteBypassEntries).W))
-  val writeBypassHits = VecInit((0 until numWriteBypassEntries).map { i =>
-    writeBypassValid(i) && writeBypassIndex(i) === update_index
+  val write_bypass_enq = RegInit(0.U(log2Ceil(numWriteBypassEntries).W))
+  val write_bypass_hits = VecInit((0 until numWriteBypassEntries).map { i =>
+    write_bypass_valid(i) && write_bypass_index(i) === update_index
   })
-  val writeBypassHit = writeBypassHits.asUInt.orR
-  val writeBypassHitIdx = PriorityEncoder(writeBypassHits)
-  val forwardedOldCtrs = Mux(
-    writeBypassHit,
-    writeBypassData(writeBypassHitIdx),
+  val write_bypass_hit = write_bypass_hits.asUInt.orR
+  val write_bypass_hit_idx = PriorityEncoder(write_bypass_hits)
+  val forwarded_old_ctrs = Mux(
+    write_bypass_hit,
+    write_bypass_data(write_bypass_hit_idx),
     old_ctrs
   )
 
   val new_ctrs = Wire(Vec(ssParams.bankWidth, UInt(2.W)))
   for (i <- 0 until ssParams.bankWidth) {
     when(i.U === slot_idx) {
-      new_ctrs(i) := ctrUpdate(forwardedOldCtrs(i), update.bits.taken)
+      new_ctrs(i) := ctrUpdate(forwarded_old_ctrs(i), update.bits.taken)
     }.otherwise {
-      new_ctrs(i) := forwardedOldCtrs(i)
+      new_ctrs(i) := forwarded_old_ctrs(i)
     }
   }
 
-  val trainingWrite = update.valid && !doing_reset
+  val training_write = update.valid && !doing_reset
   superscalar.perf.PerformanceAnalysis.observe("bpu_gshare", Seq(
     "lookup_reads" -> pht_read_valid.asUInt,
-    "training_writes" -> trainingWrite.asUInt,
-    "training_write_bypass_hits" -> (trainingWrite && writeBypassHit).asUInt
+    "training_writes" -> training_write.asUInt,
+    "training_write_bypass_hits" -> (training_write && write_bypass_hit).asUInt
   ))
-  when (trainingWrite) {
-    when (writeBypassHit) {
-      writeBypassData(writeBypassHitIdx) := new_ctrs
+  when (training_write) {
+    when (write_bypass_hit) {
+      write_bypass_data(write_bypass_hit_idx) := new_ctrs
     }.otherwise {
-      writeBypassValid(writeBypassEnq) := true.B
-      writeBypassIndex(writeBypassEnq) := update_index
-      writeBypassData(writeBypassEnq) := new_ctrs
-      writeBypassEnq := writeBypassEnq + 1.U
+      write_bypass_valid(write_bypass_enq) := true.B
+      write_bypass_index(write_bypass_enq) := update_index
+      write_bypass_data(write_bypass_enq) := new_ctrs
+      write_bypass_enq := write_bypass_enq + 1.U
     }
   }
 

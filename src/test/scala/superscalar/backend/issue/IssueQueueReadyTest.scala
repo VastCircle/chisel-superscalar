@@ -51,19 +51,19 @@ abstract class IssueQueueReadyBehavior(useStaticQueue: Boolean) extends AnyFlatS
   }
 
   private def init(dut: IssueQueueTestHarness, store: Boolean = false): Unit = {
-    zero(dut.io.FromDispatch)
-    zero(dut.io.FromWriteBack)
-    zero(dut.io.FromFastWakeup)
+    zero(dut.io.dis_uops)
+    zero(dut.io.wb_results)
+    zero(dut.io.fast_wakeup)
     zero(dut.io.redirect)
-    zero(dut.io.FromDataPath)
-    zero(dut.io.FromDataPathFlush)
-    for (port <- dut.io.toDataPath.indices) {
-      dut.io.toDataPath(port).ready.poke(false.B)
+    zero(dut.io.fu_types)
+    zero(dut.io.issue_kill)
+    for (port <- dut.io.iss_uops.indices) {
+      dut.io.iss_uops(port).ready.poke(false.B)
       if (store) {
-        dut.io.FromDataPath(port)(FC_AGEN).poke(true.B)
-        dut.io.FromDataPath(port)(FC_DGEN).poke(true.B)
+        dut.io.fu_types(port)(FC_AGEN).poke(true.B)
+        dut.io.fu_types(port)(FC_DGEN).poke(true.B)
       } else {
-        dut.io.FromDataPath(port)(FC_ALU).poke(true.B)
+        dut.io.fu_types(port)(FC_ALU).poke(true.B)
       }
     }
     dut.reset.poke(true.B)
@@ -73,7 +73,7 @@ abstract class IssueQueueReadyBehavior(useStaticQueue: Boolean) extends AnyFlatS
 
   private def input(dut: IssueQueueTestHarness, port: Int, id: Int, fu: Int = FC_ALU,
                     store: Boolean = false, dataReady: Boolean = true): Unit = {
-    val in = dut.io.FromDispatch(port)
+    val in = dut.io.dis_uops(port)
     zero(in)
     in.valid.poke(true.B)
     in.bits.pc.poke((0x80000000L + id * 4L).U)
@@ -91,7 +91,7 @@ abstract class IssueQueueReadyBehavior(useStaticQueue: Boolean) extends AnyFlatS
   // The selected operation, including split-store flags, must not change
   // combinationally when only downstream readiness changes.
   private def selections(dut: IssueQueueTestHarness): Seq[(Boolean, BigInt, BigInt, BigInt, Boolean, Boolean)] =
-    dut.io.toDataPath.map { out =>
+    dut.io.iss_uops.map { out =>
       (out.valid.peek().litToBoolean, out.bits.pc.peek().litValue,
         out.bits.prs1.peek().litValue, out.bits.prs2.peek().litValue,
         out.bits.iw_issued_partial_agen.peek().litToBoolean,
@@ -106,26 +106,26 @@ abstract class IssueQueueReadyBehavior(useStaticQueue: Boolean) extends AnyFlatS
       input(dut, 0, 1)
       input(dut, 1, 2)
       dut.clock.step()
-      zero(dut.io.FromDispatch)
+      zero(dut.io.dis_uops)
       for (_ <- 0 until 5) {
         val blocked = selections(dut)
         assert(blocked.forall(_._1))
         assert(blocked.map(_._2).distinct.size == 2)
         for (mask <- 0 until 4) {
-          for (port <- 0 until 2) dut.io.toDataPath(port).ready.poke(((mask & (1 << port)) != 0).B)
+          for (port <- 0 until 2) dut.io.iss_uops(port).ready.poke(((mask & (1 << port)) != 0).B)
           assert(selections(dut) == blocked)
         }
-        dut.io.toDataPath.foreach(_.ready.poke(false.B))
+        dut.io.iss_uops.foreach(_.ready.poke(false.B))
         dut.clock.step()
       }
-      dut.io.toDataPath(0).bits.pc.expect(0x80000004L.U)
-      dut.io.toDataPath(1).bits.pc.expect(0x80000008L.U)
-      dut.io.toDataPath(1).ready.poke(true.B)
+      dut.io.iss_uops(0).bits.pc.expect(0x80000004L.U)
+      dut.io.iss_uops(1).bits.pc.expect(0x80000008L.U)
+      dut.io.iss_uops(1).ready.poke(true.B)
       dut.clock.step()
-      dut.io.toDataPath(0).bits.pc.expect(0x80000004L.U)
-      dut.io.toDataPath(0).valid.expect(true.B)
-      dut.io.toDataPath(1).valid.expect(false.B)
-      dut.io.toDataPath(0).ready.poke(true.B)
+      dut.io.iss_uops(0).bits.pc.expect(0x80000004L.U)
+      dut.io.iss_uops(0).valid.expect(true.B)
+      dut.io.iss_uops(1).valid.expect(false.B)
+      dut.io.iss_uops(0).ready.poke(true.B)
       dut.clock.step()
       dut.io.empty.expect(true.B)
     }
@@ -134,21 +134,21 @@ abstract class IssueQueueReadyBehavior(useStaticQueue: Boolean) extends AnyFlatS
   it should "reserve the next overlapping candidate while ignoring disjoint FU ports" in {
     test(new IssueQueueTestHarness(overlapParams, useStaticQueue)).withAnnotations(annotations("overlap")) { dut =>
       init(dut)
-      dut.io.FromDataPath(2)(FC_ALU).poke(false.B)
-      dut.io.FromDataPath(2)(FC_BRU).poke(true.B)
+      dut.io.fu_types(2)(FC_ALU).poke(false.B)
+      dut.io.fu_types(2)(FC_BRU).poke(true.B)
       input(dut, 0, 1, fu = FC_ALU)
       input(dut, 1, 2, fu = FC_BRU)
       dut.clock.step()
-      zero(dut.io.FromDispatch)
+      zero(dut.io.dis_uops)
 
       input(dut, 0, 3, fu = FC_ALU)
       dut.clock.step()
-      zero(dut.io.FromDispatch)
+      zero(dut.io.dis_uops)
 
-      dut.io.toDataPath(0).bits.pc.expect(0x80000004L.U)
-      dut.io.toDataPath(1).bits.pc.expect(0x8000000cL.U)
-      dut.io.toDataPath(2).bits.pc.expect(0x80000008L.U)
-      assert(dut.io.toDataPath.map(_.bits.pc.peek().litValue).distinct.size == 3)
+      dut.io.iss_uops(0).bits.pc.expect(0x80000004L.U)
+      dut.io.iss_uops(1).bits.pc.expect(0x8000000cL.U)
+      dut.io.iss_uops(2).bits.pc.expect(0x80000008L.U)
+      assert(dut.io.iss_uops.map(_.bits.pc.peek().litValue).distinct.size == 3)
     }
   }
 
@@ -157,43 +157,43 @@ abstract class IssueQueueReadyBehavior(useStaticQueue: Boolean) extends AnyFlatS
       init(dut, store = true)
       input(dut, 0, 3, fu = FC_AGEN, store = true, dataReady = false)
       dut.clock.step()
-      zero(dut.io.FromDispatch)
+      zero(dut.io.dis_uops)
       for (_ <- 0 until 4) {
-        dut.io.toDataPath(0).valid.expect(true.B)
-        dut.io.toDataPath(0).bits.iw_issued_partial_agen.expect(true.B)
-        dut.io.toDataPath(0).bits.iw_issued_partial_dgen.expect(false.B)
+        dut.io.iss_uops(0).valid.expect(true.B)
+        dut.io.iss_uops(0).bits.iw_issued_partial_agen.expect(true.B)
+        dut.io.iss_uops(0).bits.iw_issued_partial_dgen.expect(false.B)
         val before = selections(dut)
-        dut.io.toDataPath(0).ready.poke(true.B)
+        dut.io.iss_uops(0).ready.poke(true.B)
         assert(selections(dut) == before)
-        dut.io.toDataPath(0).ready.poke(false.B)
+        dut.io.iss_uops(0).ready.poke(false.B)
         dut.clock.step()
       }
-      dut.io.toDataPath(0).ready.poke(true.B)
+      dut.io.iss_uops(0).ready.poke(true.B)
       dut.clock.step()
-      dut.io.toDataPath(0).ready.poke(false.B)
-      dut.io.toDataPath(0).valid.expect(false.B)
+      dut.io.iss_uops(0).ready.poke(false.B)
+      dut.io.iss_uops(0).valid.expect(false.B)
       dut.io.empty.expect(false.B)
       dut.clock.step(3)
-      dut.io.FromWriteBack(0).valid.poke(true.B)
-      dut.io.FromWriteBack(0).bits.pdest.poke(23.U)
+      dut.io.wb_results(0).valid.poke(true.B)
+      dut.io.wb_results(0).bits.pdest.poke(23.U)
       dut.clock.step()
-      zero(dut.io.FromWriteBack)
+      zero(dut.io.wb_results)
       for (_ <- 0 until 3) {
-        dut.io.toDataPath(0).valid.expect(true.B)
-        dut.io.toDataPath(0).bits.pc.expect(0x8000000cL.U)
-        dut.io.toDataPath(0).bits.iw_issued_partial_agen.expect(false.B)
-        dut.io.toDataPath(0).bits.iw_issued_partial_dgen.expect(true.B)
+        dut.io.iss_uops(0).valid.expect(true.B)
+        dut.io.iss_uops(0).bits.pc.expect(0x8000000cL.U)
+        dut.io.iss_uops(0).bits.iw_issued_partial_agen.expect(false.B)
+        dut.io.iss_uops(0).bits.iw_issued_partial_dgen.expect(true.B)
         dut.clock.step()
       }
-      dut.io.toDataPath(0).ready.poke(true.B)
+      dut.io.iss_uops(0).ready.poke(true.B)
       dut.clock.step()
       dut.io.empty.expect(true.B)
 
       input(dut, 0, 4, fu = FC_AGEN, store = true)
       dut.clock.step()
-      zero(dut.io.FromDispatch)
-      dut.io.toDataPath(0).bits.iw_issued_partial_agen.expect(true.B)
-      dut.io.toDataPath(0).bits.iw_issued_partial_dgen.expect(true.B)
+      zero(dut.io.dis_uops)
+      dut.io.iss_uops(0).bits.iw_issued_partial_agen.expect(true.B)
+      dut.io.iss_uops(0).bits.iw_issued_partial_dgen.expect(true.B)
       dut.clock.step()
       dut.io.empty.expect(true.B)
     }
@@ -202,17 +202,17 @@ abstract class IssueQueueReadyBehavior(useStaticQueue: Boolean) extends AnyFlatS
   it should "exclude a multi-FU store even when port capability masks are disjoint" in {
     test(new IssueQueueTestHarness(splitMemParams, useStaticQueue)).withAnnotations(annotations("store-overlap")) { dut =>
       init(dut, store = true)
-      dut.io.FromDataPath(0)(FC_DGEN).poke(false.B)
-      dut.io.FromDataPath(1)(FC_AGEN).poke(false.B)
+      dut.io.fu_types(0)(FC_DGEN).poke(false.B)
+      dut.io.fu_types(1)(FC_AGEN).poke(false.B)
       input(dut, 0, 1, fu = FC_AGEN, store = true)
       dut.clock.step()
-      zero(dut.io.FromDispatch)
+      zero(dut.io.dis_uops)
 
-      dut.io.toDataPath(0).valid.expect(true.B)
-      dut.io.toDataPath(0).bits.pc.expect(0x80000004L.U)
-      dut.io.toDataPath(1).valid.expect(false.B)
+      dut.io.iss_uops(0).valid.expect(true.B)
+      dut.io.iss_uops(0).bits.pc.expect(0x80000004L.U)
+      dut.io.iss_uops(1).valid.expect(false.B)
       dut.clock.step(3)
-      dut.io.toDataPath(1).valid.expect(false.B)
+      dut.io.iss_uops(1).valid.expect(false.B)
     }
   }
 
@@ -221,9 +221,9 @@ abstract class IssueQueueReadyBehavior(useStaticQueue: Boolean) extends AnyFlatS
       init(dut)
       val capabilities = Seq(Set(FC_ALU), Set(FC_ALU), Set(FC_BRU),
         Set(FC_CSR), Set(FC_MUL, FC_DIV))
-      zero(dut.io.FromDataPath)
+      zero(dut.io.fu_types)
       for ((fus, port) <- capabilities.zipWithIndex; fu <- fus) {
-        dut.io.FromDataPath(port)(fu).poke(true.B)
+        dut.io.fu_types(port)(fu).poke(true.B)
       }
       val random = new scala.util.Random(0x49513136)
       val pending = scala.collection.mutable.Map.empty[Int, Int]
@@ -231,8 +231,8 @@ abstract class IssueQueueReadyBehavior(useStaticQueue: Boolean) extends AnyFlatS
       var nextId = 1
       var issued = 0
       for (cycle <- 0 until 100) {
-        zero(dut.io.FromDispatch)
-        val capacity = dut.io.toDispatch.peek().litValue.toInt
+        zero(dut.io.dis_uops)
+        val capacity = dut.io.free_entries.peek().litValue.toInt
         // Fill all 16 entries before draining, exercising each local group.
         val count = if (cycle < 8) math.min(capacity, 2)
           else if (cycle < 75) math.min(capacity, random.nextInt(3)) else 0
@@ -243,7 +243,7 @@ abstract class IssueQueueReadyBehavior(useStaticQueue: Boolean) extends AnyFlatS
           input(dut, port, id, fu = fu)
           (id, fu)
         }
-        dut.io.toDataPath.foreach(_.ready.poke(false.B))
+        dut.io.iss_uops.foreach(_.ready.poke(false.B))
         val before = selections(dut)
         val claimed = scala.collection.mutable.Set.empty[Int]
         val expected = capabilities.map { fus =>
@@ -254,9 +254,9 @@ abstract class IssueQueueReadyBehavior(useStaticQueue: Boolean) extends AnyFlatS
           candidate
         }
         for ((candidate, port) <- expected.zipWithIndex) {
-          dut.io.toDataPath(port).valid.expect(candidate.nonEmpty.B)
+          dut.io.iss_uops(port).valid.expect(candidate.nonEmpty.B)
           candidate.foreach { id =>
-            dut.io.toDataPath(port).bits.pc.expect((0x80000000L + id * 4L).U)
+            dut.io.iss_uops(port).bits.pc.expect((0x80000000L + id * 4L).U)
           }
         }
         // Batch ready changes so interpreted simulation evaluates the large
@@ -265,7 +265,7 @@ abstract class IssueQueueReadyBehavior(useStaticQueue: Boolean) extends AnyFlatS
           cycle >= 8 && (cycle >= 75 || random.nextBoolean())
         }
         for ((ready, port) <- readies.zipWithIndex) {
-          dut.io.toDataPath(port).ready.poke(ready.B)
+          dut.io.iss_uops(port).ready.poke(ready.B)
         }
         assert(selections(dut) == before, "grant depends on downstream ready")
         for ((candidate, ready) <- expected.zip(readies) if ready) {
@@ -289,17 +289,17 @@ abstract class IssueQueueReadyBehavior(useStaticQueue: Boolean) extends AnyFlatS
       input(dut, 0, 4)
       input(dut, 1, 10)
       dut.clock.step()
-      zero(dut.io.FromDispatch)
+      zero(dut.io.dis_uops)
       dut.clock.step(2)
       dut.io.redirect.valid.poke(true.B)
-      dut.io.redirect.bits.robPtr.value.poke(6.U)
+      dut.io.redirect.bits.rob_ptr.value.poke(6.U)
       dut.clock.step()
       dut.io.redirect.valid.poke(false.B)
       dut.clock.step(3)
-      dut.io.toDataPath(0).valid.expect(true.B)
-      dut.io.toDataPath(0).bits.pc.expect(0x80000010L.U)
-      dut.io.toDataPath(1).valid.expect(false.B)
-      dut.io.toDataPath.foreach(_.ready.poke(true.B))
+      dut.io.iss_uops(0).valid.expect(true.B)
+      dut.io.iss_uops(0).bits.pc.expect(0x80000010L.U)
+      dut.io.iss_uops(1).valid.expect(false.B)
+      dut.io.iss_uops.foreach(_.ready.poke(true.B))
       dut.clock.step()
       dut.io.empty.expect(true.B)
     }
@@ -308,14 +308,14 @@ abstract class IssueQueueReadyBehavior(useStaticQueue: Boolean) extends AnyFlatS
   it should "issue every accepted uop exactly once under random stalls and mixed FU masks" in {
     test(new IssueQueueTestHarness(intParams, useStaticQueue)).withAnnotations(annotations("random")) { dut =>
       init(dut)
-      dut.io.FromDataPath(0)(FC_BRU).poke(true.B)
+      dut.io.fu_types(0)(FC_BRU).poke(true.B)
       val random = new scala.util.Random(0x49515244)
       val pending = scala.collection.mutable.Map.empty[BigInt, Int]
       var nextId = 1
       var issued = 0
       for (cycle <- 0 until 600) {
-        zero(dut.io.FromDispatch)
-        val count = if (cycle < 500) math.min(dut.io.toDispatch.peek().litValue.toInt, random.nextInt(3)) else 0
+        zero(dut.io.dis_uops)
+        val count = if (cycle < 500) math.min(dut.io.free_entries.peek().litValue.toInt, random.nextInt(3)) else 0
         val incoming = (0 until count).map { port =>
           val id = nextId
           nextId += 1
@@ -323,9 +323,9 @@ abstract class IssueQueueReadyBehavior(useStaticQueue: Boolean) extends AnyFlatS
           input(dut, port, id, fu = fu)
           (BigInt(0x80000000L + id * 4L), fu)
         }
-        dut.io.toDataPath.foreach(_.ready.poke(false.B))
+        dut.io.iss_uops.foreach(_.ready.poke(false.B))
         val before = selections(dut)
-        for (port <- 0 until 2) dut.io.toDataPath(port).ready.poke((cycle >= 500 || random.nextBoolean()).B)
+        for (port <- 0 until 2) dut.io.iss_uops(port).ready.poke((cycle >= 500 || random.nextBoolean()).B)
         assert(selections(dut) == before)
         val selected = before.filter(_._1).map(_._2)
         assert(selected.distinct.size == selected.size, "duplicate candidate across issue ports")
@@ -333,7 +333,7 @@ abstract class IssueQueueReadyBehavior(useStaticQueue: Boolean) extends AnyFlatS
           val pc = before(port)._2
           assert(pending.contains(pc), s"unexpected or repeated uop at $pc, cycle $cycle")
           if (port == 1) assert(pending(pc) == FC_ALU)
-          if (dut.io.toDataPath(port).ready.peek().litToBoolean) {
+          if (dut.io.iss_uops(port).ready.peek().litToBoolean) {
             pending.remove(pc)
             issued += 1
           }

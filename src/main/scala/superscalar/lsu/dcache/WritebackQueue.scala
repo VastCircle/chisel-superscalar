@@ -9,7 +9,7 @@ import superscalar.lsu._
 class WritebackEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends SSModule {
   val io = IO(new Bundle {
     val req = Flipped(Decoupled(new Bundle {
-      val paddr = UInt(PAddrBits.W)
+      val paddr = UInt(pAddrBits.W)
       val data = Vec(params.wordsPerBlock, UInt(params.wordBits.W))
       val cmd = UInt(2.W)
       val has_data = Bool()
@@ -22,7 +22,7 @@ class WritebackEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) ex
     val fixed_source = Input(UInt(ssParams.idBits.W))
 
     val mem_release = Decoupled(new Bundle {
-      val paddr = UInt(PAddrBits.W)
+      val paddr = UInt(pAddrBits.W)
       val data = UInt(params.wordBits.W)
       val source = UInt(ssParams.idBits.W)
       val param = UInt(3.W)
@@ -37,7 +37,7 @@ class WritebackEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) ex
       val dummy = Bool()
     }))
 
-    val block_addr = Output(Valid(UInt(PAddrBits.W)))
+    val block_addr = Output(Valid(UInt(pAddrBits.W)))
     val source_assigned = Output(Valid(UInt(ssParams.idBits.W)))
     val wait_releaseack = Output(Bool())
     val flush = Input(Bool())
@@ -49,21 +49,21 @@ class WritebackEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) ex
   val state = RegInit(s_invalid)
 
   val valid = RegInit(false.B)
-  val paddr = Reg(UInt(PAddrBits.W))
+  val paddr = Reg(UInt(pAddrBits.W))
   val data = Reg(Vec(wordsPerBlock, UInt(wordBits.W)))
   val cmd = Reg(UInt(2.W))
-  val hasData = RegInit(false.B)
+  val has_data = RegInit(false.B)
   val param = Reg(UInt(3.W))
   val size = Reg(UInt(3.W))
-  val cSource = Reg(UInt(ssParams.idBits.W))
-  val needsReleaseAck = RegInit(false.B)
+  val c_source = Reg(UInt(ssParams.idBits.W))
+  val needs_release_ack = RegInit(false.B)
   val remain = RegInit(VecInit(Seq.fill(wordsPerBlock)(true.B)))
 
   io.block_addr.valid := valid
   io.block_addr.bits := paddr
-  io.source_assigned.valid := valid && needsReleaseAck
+  io.source_assigned.valid := valid && needs_release_ack
   io.source_assigned.bits := io.fixed_source
-  io.wait_releaseack := valid && needsReleaseAck && (state === s_release_resp)
+  io.wait_releaseack := valid && needs_release_ack && (state === s_release_resp)
 
   io.req.ready := (state === s_invalid) && !valid
   when (io.req.fire) {
@@ -71,61 +71,61 @@ class WritebackEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) ex
     paddr := io.req.bits.paddr
     data := io.req.bits.data
     cmd := io.req.bits.cmd
-    hasData := io.req.bits.has_data
+    has_data := io.req.bits.has_data
     param := io.req.bits.param
     size := io.req.bits.size
-    cSource := io.req.bits.c_source
-    needsReleaseAck := io.req.bits.needs_release_ack
+    c_source := io.req.bits.c_source
+    needs_release_ack := io.req.bits.needs_release_ack
     remain := VecInit(Seq.fill(wordsPerBlock)(io.req.bits.has_data))
     state := s_release_req
   }
 
-  val beatOH = Mux(hasData, PriorityEncoderOH(remain.asUInt), 1.U(wordsPerBlock.W))
-  val beatIdx = Mux(hasData, PriorityEncoder(remain), 0.U)
-  val beatData = Mux(hasData, data(beatIdx), 0.U)
-  val tlSource = Mux(needsReleaseAck, io.fixed_source, cSource)
+  val beat_oh = Mux(has_data, PriorityEncoderOH(remain.asUInt), 1.U(wordsPerBlock.W))
+  val beat_idx = Mux(has_data, PriorityEncoder(remain), 0.U)
+  val beat_data = Mux(has_data, data(beat_idx), 0.U)
+  val tl_source = Mux(needs_release_ack, io.fixed_source, c_source)
 
   io.mem_release.valid := valid && (state === s_release_req)
   io.mem_release.bits.paddr := paddr
-  io.mem_release.bits.data := beatData
-  io.mem_release.bits.source := tlSource
+  io.mem_release.bits.data := beat_data
+  io.mem_release.bits.source := tl_source
   io.mem_release.bits.param := param
   io.mem_release.bits.size := size
-  io.mem_release.bits.has_data := hasData
-  io.mem_release.bits.first := !hasData || beatOH(0)
-  io.mem_release.bits.last := !hasData || (PopCount(remain) === 1.U)
-  io.mem_release.bits.is_release := needsReleaseAck && (cmd === 0.U)
+  io.mem_release.bits.has_data := has_data
+  io.mem_release.bits.first := !has_data || beat_oh(0)
+  io.mem_release.bits.last := !has_data || (PopCount(remain) === 1.U)
+  io.mem_release.bits.is_release := needs_release_ack && (cmd === 0.U)
 
   when (state === s_release_req && io.mem_release.fire) {
-    when (hasData) {
-      remain := VecInit(remain.zip(beatOH.asBools).map { case (r, oh) => r && !oh })
+    when (has_data) {
+      remain := VecInit(remain.zip(beat_oh.asBools).map { case (r, oh) => r && !oh })
     }
     when (io.mem_release.bits.last) {
-      when (needsReleaseAck) {
+      when (needs_release_ack) {
         state := s_release_resp
       } .otherwise {
         valid := false.B
-        hasData := false.B
-        needsReleaseAck := false.B
+        has_data := false.B
+        needs_release_ack := false.B
         state := s_invalid
         remain := VecInit(Seq.fill(wordsPerBlock)(true.B))
       }
     }
   }
 
-  io.mem_grant.ready := valid && needsReleaseAck && (state === s_release_resp)
+  io.mem_grant.ready := valid && needs_release_ack && (state === s_release_resp)
   when (state === s_release_resp && io.mem_grant.fire) {
     valid := false.B
-    hasData := false.B
-    needsReleaseAck := false.B
+    has_data := false.B
+    needs_release_ack := false.B
     state := s_invalid
     remain := VecInit(Seq.fill(wordsPerBlock)(true.B))
   }
 
   when (io.flush) {
     valid := false.B
-    hasData := false.B
-    needsReleaseAck := false.B
+    has_data := false.B
+    needs_release_ack := false.B
     state := s_invalid
     remain := VecInit(Seq.fill(wordsPerBlock)(true.B))
   }
@@ -134,7 +134,7 @@ class WritebackEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) ex
 class WritebackQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) extends SSModule {
   val io = IO(new Bundle {
     val req = Flipped(Decoupled(new Bundle {
-      val paddr = UInt(PAddrBits.W)
+      val paddr = UInt(pAddrBits.W)
       val data = Vec(params.wordsPerBlock, UInt(params.wordBits.W))
       val cmd = UInt(2.W)
       val has_data = Bool()
@@ -145,7 +145,7 @@ class WritebackQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) ex
     }))
 
     val mem_release = Decoupled(new Bundle {
-      val paddr = UInt(PAddrBits.W)
+      val paddr = UInt(pAddrBits.W)
       val data = UInt(params.wordBits.W)
       val source = UInt(ssParams.idBits.W)
       val param = UInt(3.W)
@@ -160,7 +160,7 @@ class WritebackQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) ex
       val source = UInt(ssParams.idBits.W)
     }))
 
-    val block_addr = Output(Vec(params.nWBQEntries, Valid(UInt(PAddrBits.W))))
+    val block_addr = Output(Vec(params.nWBQEntries, Valid(UInt(pAddrBits.W))))
     val flush = Input(Bool())
   })
 
@@ -168,24 +168,24 @@ class WritebackQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) ex
   private val firstWBSource = nMSHRs
   private val totalSources = 1 << ssParams.idBits
   private val nWBSources = totalSources - firstWBSource
-  private def getBlockAddr(addr: UInt): UInt = addr(PAddrBits - 1, params.offsetBits)
+  private def getBlockAddr(addr: UInt): UInt = addr(pAddrBits - 1, params.offsetBits)
   require(nWBSources > 0, s"WritebackQueue requires free TileLink source IDs beyond ${firstWBSource - 1}")
   require(nWBQEntries <= nWBSources, s"WritebackQueue has $nWBQEntries entries but only $nWBSources TileLink sources are available")
 
   val entries = Seq.fill(nWBQEntries)(Module(new WritebackEntry(params)))
-  val sendLockValid = RegInit(false.B)
-  val sendLockIdx = RegInit(0.U(log2Ceil(nWBQEntries).W))
+  val send_lock_valid = RegInit(false.B)
+  val send_lock_idx = RegInit(0.U(log2Ceil(nWBQEntries).W))
 
-  val entryReadyVec = VecInit(entries.map(_.io.req.ready))
-  val hasFree = entryReadyVec.asUInt.orR
-  val freeIdx = PriorityEncoder(entryReadyVec.asUInt)
-  val blockConflict = VecInit(entries.map { entry =>
+  val entry_ready_vec = VecInit(entries.map(_.io.req.ready))
+  val has_free = entry_ready_vec.asUInt.orR
+  val free_idx = PriorityEncoder(entry_ready_vec.asUInt)
+  val block_conflict = VecInit(entries.map { entry =>
     entry.io.block_addr.valid && getBlockAddr(entry.io.block_addr.bits) === getBlockAddr(io.req.bits.paddr)
   }).asUInt.orR
-  io.req.ready := hasFree && !blockConflict
+  io.req.ready := has_free && !block_conflict
 
   for (i <- 0 until nWBQEntries) {
-    entries(i).io.req.valid := io.req.valid && hasFree && !blockConflict && (freeIdx === i.U)
+    entries(i).io.req.valid := io.req.valid && has_free && !block_conflict && (free_idx === i.U)
     entries(i).io.req.bits := io.req.bits
     entries(i).io.fixed_source := (firstWBSource + i).U
     entries(i).io.mem_release.ready := false.B
@@ -194,47 +194,47 @@ class WritebackQueue(params: NonBlockingDCacheParams)(implicit p: Parameters) ex
     entries(i).io.flush := io.flush
   }
 
-  val releaseBits = Wire(Vec(nWBQEntries, entries.head.io.mem_release.bits.cloneType))
-  val releaseValidVec = VecInit(entries.map(_.io.mem_release.valid))
+  val release_bits = Wire(Vec(nWBQEntries, entries.head.io.mem_release.bits.cloneType))
+  val release_valid_vec = VecInit(entries.map(_.io.mem_release.valid))
   for (i <- 0 until nWBQEntries) {
-    releaseBits(i) := entries(i).io.mem_release.bits
+    release_bits(i) := entries(i).io.mem_release.bits
   }
 
-  val arbReleaseIdx = PriorityEncoder(releaseValidVec.asUInt)
-  val chosenReleaseIdx = Mux(sendLockValid, sendLockIdx, arbReleaseIdx)
-  val chosenReleaseValid = Mux(sendLockValid, releaseValidVec(sendLockIdx), releaseValidVec.asUInt.orR)
-  val chosenReleaseBits = WireDefault(0.U.asTypeOf(entries.head.io.mem_release.bits.cloneType))
+  val arb_release_idx = PriorityEncoder(release_valid_vec.asUInt)
+  val chosen_release_idx = Mux(send_lock_valid, send_lock_idx, arb_release_idx)
+  val chosen_release_valid = Mux(send_lock_valid, release_valid_vec(send_lock_idx), release_valid_vec.asUInt.orR)
+  val chosen_release_bits = WireDefault(0.U.asTypeOf(entries.head.io.mem_release.bits.cloneType))
   for (i <- 0 until nWBQEntries) {
-    when (chosenReleaseIdx === i.U) {
-      chosenReleaseBits := releaseBits(i)
+    when (chosen_release_idx === i.U) {
+      chosen_release_bits := release_bits(i)
     }
-    entries(i).io.mem_release.ready := io.mem_release.ready && chosenReleaseValid && (chosenReleaseIdx === i.U)
+    entries(i).io.mem_release.ready := io.mem_release.ready && chosen_release_valid && (chosen_release_idx === i.U)
   }
-  io.mem_release.valid := chosenReleaseValid
-  io.mem_release.bits := chosenReleaseBits
+  io.mem_release.valid := chosen_release_valid
+  io.mem_release.bits := chosen_release_bits
 
-  when (sendLockValid && !releaseValidVec(sendLockIdx)) {
-    sendLockValid := false.B
+  when (send_lock_valid && !release_valid_vec(send_lock_idx)) {
+    send_lock_valid := false.B
   } .elsewhen (io.mem_release.fire) {
     when (io.mem_release.bits.last) {
-      sendLockValid := false.B
+      send_lock_valid := false.B
     } .otherwise {
-      sendLockValid := true.B
-      sendLockIdx := chosenReleaseIdx
+      send_lock_valid := true.B
+      send_lock_idx := chosen_release_idx
     }
   }
 
-  val ackMatchVec = VecInit(entries.map { entry =>
+  val ack_match_vec = VecInit(entries.map { entry =>
     entry.io.wait_releaseack && entry.io.source_assigned.valid &&
       entry.io.source_assigned.bits === io.mem_grant.bits.source
   })
-  val grantInRange = io.mem_grant.bits.source >= firstWBSource.U &&
+  val grant_in_range = io.mem_grant.bits.source >= firstWBSource.U &&
     io.mem_grant.bits.source < (firstWBSource + nWBQEntries).U
-  io.mem_grant.ready := grantInRange && ackMatchVec.asUInt.orR
-  assert(PopCount(ackMatchVec) <= 1.U, "ReleaseAck matched multiple WBQ entries")
+  io.mem_grant.ready := grant_in_range && ack_match_vec.asUInt.orR
+  assert(PopCount(ack_match_vec) <= 1.U, "ReleaseAck matched multiple WBQ entries")
 
   for (i <- 0 until nWBQEntries) {
-    entries(i).io.mem_grant.valid := io.mem_grant.fire && ackMatchVec(i)
+    entries(i).io.mem_grant.valid := io.mem_grant.fire && ack_match_vec(i)
   }
 
   for (i <- 0 until nWBQEntries) {

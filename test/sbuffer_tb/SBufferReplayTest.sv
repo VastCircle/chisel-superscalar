@@ -18,20 +18,20 @@ module SBufferReplayTest;
   logic [511:0] io_dcache_bits_data;
   logic [63:0] io_dcache_bits_mask;
   logic [1:0] io_dcache_bits_id;
-  logic io_dcacheResp_valid = 0;
-  logic [1:0] io_dcacheResp_bits_id = 0;
-  logic io_dcacheResp_bits_hit = 0;
-  logic io_dcacheResp_bits_refill_success = 0;
-  logic io_dcacheResp_bits_replay = 0;
+  logic io_dcache_resp_valid = 0;
+  logic [1:0] io_dcache_resp_bits_id = 0;
+  logic io_dcache_resp_bits_hit = 0;
+  logic io_dcache_resp_bits_refill_success = 0;
+  logic io_dcache_resp_bits_replay = 0;
   logic io_forward_0_req_ready, io_forward_0_req_valid = 0;
-  logic io_forward_0_lookupStart = 0;
+  logic io_forward_0_lookup_start = 0;
   logic [39:0] io_forward_0_req_bits_vaddr = 0;
   logic [31:0] io_forward_0_req_bits_paddr = 0;
   logic [1:0] io_forward_0_req_bits_size = 3;
   logic io_forward_0_resp_valid, io_forward_0_resp_bits_hit;
   logic [63:0] io_forward_0_resp_bits_data;
   logic [7:0] io_forward_0_resp_bits_mask;
-  logic io_flush = 0, io_empty, io_debugSnapshot = 0;
+  logic io_flush = 0, io_empty, io_debug_snapshot = 0;
 
   SBuffer dut (.*);
 
@@ -93,9 +93,9 @@ module SBufferReplayTest;
   task automatic restart;
     reset = 1;
     io_enq_valid = 0;
-    io_dcacheResp_valid = 0;
+    io_dcache_resp_valid = 0;
     io_forward_0_req_valid = 0;
-    io_forward_0_lookupStart = 0;
+    io_forward_0_lookup_start = 0;
     io_dcache_ready = 1;
     io_enq_bits_mask = 8'hff;
     io_forward_0_req_bits_size = 3;
@@ -134,14 +134,14 @@ module SBufferReplayTest;
   endtask
 
   task automatic receive(input logic [31:0] addr, input logic [63:0] data,
-                         input int byteOffset, output logic [1:0] id);
-    receive_masked(addr, data, 8'hff, byteOffset, id);
+                         input int byte_offset, output logic [1:0] id);
+    receive_masked(addr, data, 8'hff, byte_offset, id);
   endtask
 
   task automatic receive_masked(input logic [31:0] addr,
                                 input logic [63:0] data,
                                 input logic [7:0] byteMask,
-                                input int byteOffset,
+                                input int byte_offset,
                                 output logic [1:0] id);
     request_t req;
     int budget;
@@ -153,23 +153,23 @@ module SBufferReplayTest;
     if (requests.size() == 0)
       $fatal(1, "cycle %0d: timed out waiting for request %h", cycle, addr);
     req = requests.pop_front();
-    if (req.addr !== addr || req.mask !== ({56'b0, byteMask} << byteOffset))
+    if (req.addr !== addr || req.mask !== ({56'b0, byteMask} << byte_offset))
       $fatal(1, "cycle %0d: request mismatch: addr=%h mask=%h", cycle, req.addr, req.mask);
     for (int b = 0; b < 8; b++)
-      if (byteMask[b] && req.data[(byteOffset+b)*8 +: 8] !== data[b*8 +: 8])
-        $fatal(1, "cycle %0d: request byte %0d mismatch", cycle, byteOffset+b);
+      if (byteMask[b] && req.data[(byte_offset+b)*8 +: 8] !== data[b*8 +: 8])
+        $fatal(1, "cycle %0d: request byte %0d mismatch", cycle, byte_offset+b);
     id = req.id;
   endtask
 
   task automatic respond(input logic [1:0] id, input bit replay);
-    io_dcacheResp_valid = 1;
-    io_dcacheResp_bits_id = id;
-    io_dcacheResp_bits_replay = replay;
-    io_dcacheResp_bits_hit = !replay;
+    io_dcache_resp_valid = 1;
+    io_dcache_resp_bits_id = id;
+    io_dcache_resp_bits_replay = replay;
+    io_dcache_resp_bits_hit = !replay;
     tick();
-    io_dcacheResp_valid = 0;
-    io_dcacheResp_bits_replay = 0;
-    io_dcacheResp_bits_hit = 0;
+    io_dcache_resp_valid = 0;
+    io_dcache_resp_bits_replay = 0;
+    io_dcache_resp_bits_hit = 0;
   endtask
 
   task automatic quiet(input int cycles);
@@ -208,9 +208,9 @@ module SBufferReplayTest;
     io_forward_0_req_bits_paddr = paddr;
     io_forward_0_req_bits_vaddr = vaddr;
     io_forward_0_req_bits_size = size;
-    io_forward_0_lookupStart = 1;
+    io_forward_0_lookup_start = 1;
     tick();
-    io_forward_0_lookupStart = 0;
+    io_forward_0_lookup_start = 0;
     io_forward_0_req_valid = 1;
     #1;
     budget = 16;
@@ -408,9 +408,9 @@ module SBufferReplayTest;
     receive(32'ha000, 64'h0123456789abcdef, 0, idA);
     io_forward_0_req_bits_paddr = 32'ha000;
     io_forward_0_req_bits_vaddr = 40'ha000;
-    io_forward_0_lookupStart = 1;
+    io_forward_0_lookup_start = 1;
     tick();
-    io_forward_0_lookupStart = 0;
+    io_forward_0_lookup_start = 0;
     // Let the CAM preselection become ready before pairing the accepted
     // request with completion on the same edge.
     begin
@@ -424,16 +424,16 @@ module SBufferReplayTest;
         $fatal(1, "forward lookup did not become ready without valid");
     end
     io_forward_0_req_valid = 1;
-    io_dcacheResp_valid = 1;
-    io_dcacheResp_bits_id = idA;
-    io_dcacheResp_bits_hit = 1;
+    io_dcache_resp_valid = 1;
+    io_dcache_resp_bits_id = idA;
+    io_dcache_resp_bits_hit = 1;
     #1;
     if (io_forward_0_req_ready !== 1'b1)
       $fatal(1, "forward unexpectedly blocked on completion");
     tick();
     io_forward_0_req_valid = 0;
-    io_dcacheResp_valid = 0;
-    io_dcacheResp_bits_hit = 0;
+    io_dcache_resp_valid = 0;
+    io_dcache_resp_bits_hit = 0;
     if (io_forward_0_resp_valid !== 1'b1 ||
         io_forward_0_resp_bits_hit !== 1'b1 ||
         io_forward_0_resp_bits_mask !== 8'hff ||
@@ -529,12 +529,12 @@ module SBufferReplayTest;
     restart();
     enqueue(32'he000, 64'h1122334455667788);
     receive(32'he000, 64'h1122334455667788, 0, idA);
-    io_dcacheResp_valid = 1;
-    io_dcacheResp_bits_id = idA;
-    io_dcacheResp_bits_hit = 1;
+    io_dcache_resp_valid = 1;
+    io_dcache_resp_bits_id = idA;
+    io_dcache_resp_bits_hit = 1;
     enqueue(32'he008, 64'h99aabbccddeeff00);
-    io_dcacheResp_valid = 0;
-    io_dcacheResp_bits_hit = 0;
+    io_dcache_resp_valid = 0;
+    io_dcache_resp_bits_hit = 0;
     forward(32'he008, 64'h99aabbccddeeff00);
     receive(32'he000, 64'h99aabbccddeeff00, 8, idB);
     if (idB === idA) $fatal(1, "allocation reused a not-yet-completed row");

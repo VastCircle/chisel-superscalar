@@ -32,18 +32,18 @@ class IssueSlot(implicit p: Parameters) extends SSBundle {
 class IssueQueueIO(params: IssueParams)(implicit p: Parameters) extends SSBundle {
   private val backendParams = BackendParams()
 
-  val FromDispatch = Vec(params.dispatchWidth, Flipped(Valid(new MicroOp)))
-  val toDispatch = UInt((log2Ceil(params.numEntries) + 1).W)
+  val dis_uops = Vec(params.dispatchWidth, Flipped(Valid(new MicroOp)))
+  val free_entries = UInt((log2Ceil(params.numEntries) + 1).W)
 
-  val toDataPath = Vec(params.issueWidth, Decoupled(new MicroOp))
-  val FromDataPath = Input(Vec(params.issueWidth, Vec(FC_SZ, Bool()))) // 告知issue 队列Fu的类型
+  val iss_uops = Vec(params.issueWidth, Decoupled(new MicroOp))
+  val fu_types = Input(Vec(params.issueWidth, Vec(FC_SZ, Bool()))) // 告知issue 队列Fu的类型
   // A uop accepted by an elastic IssueQueue->DataPath boundary can still be
   // killed before DataPath consumes it. Feed that resident uop back so a
   // store's partial AGEN/DGEN bookkeeping can be rolled back.
-  val FromDataPathFlush = Flipped(Vec(params.issueWidth, Valid(new MicroOp)))
+  val issue_kill = Flipped(Vec(params.issueWidth, Valid(new MicroOp)))
 
-  val FromWriteBack = Flipped(Vec(ssParams.writebackWidth, Valid(new ExuOutBundle)))
-  val FromFastWakeup = Flipped(Vec(backendParams.numAluExu, Valid(new FastWakeupMeta)))
+  val wb_results = Flipped(Vec(ssParams.writebackWidth, Valid(new ExuOutBundle)))
+  val fast_wakeup = Flipped(Vec(backendParams.numAluExu, Valid(new FastWakeupMeta)))
 
   val redirect = Flipped(Valid(new RedirectBundle))
 
@@ -73,25 +73,25 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
 
 
   // 每一个发射队列的表项
-  val Entries = RegInit(VecInit(Seq.fill(depth)(0.U.asTypeOf(new IssueSlot()))))
+  val entries = RegInit(VecInit(Seq.fill(depth)(0.U.asTypeOf(new IssueSlot()))))
 
-  val entryIssued = Wire(Vec(depth, Bool()))
+  val entry_issued = Wire(Vec(depth, Bool()))
 
-  val EntriesValid = PopCount(Entries.map(_.valid))
+  val num_valid_entries = PopCount(entries.map(_.valid))
 
   // TODO : 这样valid 和 ready 的耦合度其实挺高的,对关键路径也是有影响的
   // io.FromDispatch.zipWithIndex.foreach {
   //   case (d,i) => d.ready :=  PopCount(io.FromDispatch.take(i+1).map(_.valid))  < depth.U - EntriesValid
   // }
 
-  io.empty := EntriesValid === 0.U
-  io.full := EntriesValid === depth.U
+  io.empty := num_valid_entries === 0.U
+  io.full := num_valid_entries === depth.U
 
-  io.toDispatch := depth.U -  EntriesValid
+  io.free_entries := depth.U -  num_valid_entries
 
   // dontTouch(io.toDispatch)
 
-  // 如果直接移到头的话只需要计算当前表项前面有多少个空位, 
+  // 如果直接移到头的话只需要计算当前表项前面有多少个空位,
   // 但是如果最多移动dispatch 的话 ，就要根据前面移动多少来判断，就是一条比较长的串行链
 
   // 计算当前表项需要往前移动多少
@@ -117,8 +117,8 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
   // dontTouch(io.toDataPath) // 总的读取路径
 
   // 聚合 dispatch 入口与队列表项的 valid 位，方便统一处理
-  val valid_maps = VecInit(Entries.map(_.valid) ++ io.FromDispatch.map(_.valid))
-  val uop_maps = VecInit(Entries.map(_.uop) ++ io.FromDispatch.map(_.bits))
+  val valid_maps = VecInit(entries.map(_.valid) ++ io.dis_uops.map(_.valid))
+  val uop_maps = VecInit(entries.map(_.uop) ++ io.dis_uops.map(_.bits))
 
 
   // dontTouch(valid_maps)
@@ -150,12 +150,12 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
   val enq_entrys = WireInit(entry_next_enq)
 
 
-  val fromDispatch = VecInit.fill(ssParams.dispatchWidth)(0.U.asTypeOf(new IssueSlot()))
+  val from_dispatch = VecInit.fill(ssParams.dispatchWidth)(0.U.asTypeOf(new IssueSlot()))
 
 
-  fromDispatch.zipWithIndex.foreach { case (entry, i) =>
-    entry.valid := io.FromDispatch(i).valid
-    entry.uop := io.FromDispatch(i).bits
+  from_dispatch.zipWithIndex.foreach { case (entry, i) =>
+    entry.valid := io.dis_uops(i).valid
+    entry.uop := io.dis_uops(i).bits
     entry.iw_issued_partial_agen :=  false.B
     entry.iw_issued_partial_dgen :=  false.B
   }
@@ -164,7 +164,7 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
   // val next_enq_valids = VecInit(entry_next_enq_valids ++ io.FromDispatch.map(_.valid))
   // val next_enq_uops = VecInit(entry_next_enq_uops ++ io.FromDispatch.map(_.bits))
 
-  val next_enq_entrys = VecInit(entry_next_enq ++ fromDispatch)
+  val next_enq_entrys = VecInit(entry_next_enq ++ from_dispatch)
 
 
   val clears = (0 until depth).map (move_distances(_) =/= 0.U)
@@ -188,8 +188,8 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
 
   dontTouch(enq_entrys)
 
-  val issuedAgen = VecInit(Seq.fill(depth)(false.B))
-  val issuedDgen = VecInit(Seq.fill(depth)(false.B))
+  val issued_agen = VecInit(Seq.fill(depth)(false.B))
+  val issued_dgen = VecInit(Seq.fill(depth)(false.B))
 
   val iss_readys  = Wire(Vec(depth, Bool()))
   val agen_readys = Wire(Vec(depth, Bool()))
@@ -199,27 +199,27 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
 
   // 还少了一个逻辑，就是移位后原本槽位的valid应该是清空的
   // 哪些指令可以发射了
-  Entries.zipWithIndex.foreach { case (entry, idx) => 
+  entries.zipWithIndex.foreach { case (entry, idx) =>
 
 
-    val ps1_hit = io.FromWriteBack.map {i => i.bits.pdest === entry.uop.prs1 && i.valid}.reduce(_ || _).asBool
-    val ps2_hit = io.FromWriteBack.map {i => i.bits.pdest === entry.uop.prs2 && i.valid}.reduce(_ || _).asBool
-    val ps3_hit = io.FromWriteBack.map {i => i.bits.pdest === entry.uop.prs3 && i.valid}.reduce(_ || _).asBool
+    val ps1_hit = io.wb_results.map {i => i.bits.pdest === entry.uop.prs1 && i.valid}.reduce(_ || _).asBool
+    val ps2_hit = io.wb_results.map {i => i.bits.pdest === entry.uop.prs2 && i.valid}.reduce(_ || _).asBool
+    val ps3_hit = io.wb_results.map {i => i.bits.pdest === entry.uop.prs3 && i.valid}.reduce(_ || _).asBool
 
-    val ps1_ready = entry.uop.prs1_ready 
+    val ps1_ready = entry.uop.prs1_ready
     val ps2_ready = entry.uop.prs2_ready
-    val ps3_ready = entry.uop.prs3_ready 
+    val ps3_ready = entry.uop.prs3_ready
     // val iss_ready  = ps1_ready && ps2_ready && (ps3_ready && !params.isFp.B)
 
-    val isStore = entry.uop.uses_stq
-    val needAgen = entry.uop.fu_code(FC_AGEN) && !entry.iw_issued_partial_agen
-    val needDgen = entry.uop.fu_code(FC_DGEN) && !entry.iw_issued_partial_dgen
+    val is_store = entry.uop.uses_stq
+    val need_agen = entry.uop.fu_code(FC_AGEN) && !entry.iw_issued_partial_agen
+    val need_dgen = entry.uop.fu_code(FC_DGEN) && !entry.iw_issued_partial_dgen
 
-    val agen_ready = isStore && needAgen && ps1_ready
-    val dgen_ready = isStore && needDgen && ps2_ready
+    val agen_ready = is_store && need_agen && ps1_ready
+    val dgen_ready = is_store && need_dgen && ps2_ready
     val all_ready = ps1_ready && ps2_ready && (ps3_ready ||  !params.isFp.B)
 
-     
+
     val iss_ready = all_ready || agen_ready || dgen_ready
 
     // when(io.flush) {
@@ -233,14 +233,14 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
     //   entry.valid := false.B
     //   entry.iw_issued_partial_agen := false.B
     //   entry.iw_issued_partial_dgen := false.B
-    // }.elsewhen(clears(idx)) { // 表项要移位了 
+    // }.elsewhen(clears(idx)) { // 表项要移位了
     //   entry.valid := false.B
-    //   entry.iw_issued_partial_agen := false.B 
+    //   entry.iw_issued_partial_agen := false.B
     //   entry.iw_issued_partial_dgen := false.B
 
     // }.otherwise { // 这个表项没有移位的时候
-    //   // entry.valid := next_enq_valids(idx) 
-    //   // entry.uop := next_enq_uops(idx) 
+    //   // entry.valid := next_enq_valids(idx)
+    //   // entry.uop := next_enq_uops(idx)
     //   entry := entry_next_enq(idx)
     // }
     // Flush 逻辑：只清空比分支指令年轻的指令（rob_idx > flush_robIdx）
@@ -255,15 +255,15 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
     // 就是要保证不会被再一次issue 出去
     // 对于拉高，这一周期拉高的是dis过来的，或者本来就是高的，应该是没必要高的
 
-    val entryRobIdx = entry.uop.rob_ptr
-    dontTouch(entryRobIdx)
-    val isYounger = entryRobIdx.needFlush(io.redirect) // rob_idx 更大表示更年轻
-    when(io.redirect.valid && isYounger) {
+    val entry_rob_ptr = entry.uop.rob_ptr
+    dontTouch(entry_rob_ptr)
+    val is_younger = entry_rob_ptr.needFlush(io.redirect) // rob_idx 更大表示更年轻
+    when(io.redirect.valid && is_younger) {
       // 判断当前条目的 rob_idx 是否比分支指令年轻
         entry_next_enq(idx).valid := false.B
         entry_next_enq(idx).iw_issued_partial_agen := false.B
         entry_next_enq(idx).iw_issued_partial_dgen := false.B
-    } .elsewhen(entry.valid && entryIssued(idx)) {
+    } .elsewhen(entry.valid && entry_issued(idx)) {
       // entry_next_enq_valids(idx) := false.B
       entry_next_enq(idx).valid := false.B
       entry_next_enq(idx).iw_issued_partial_agen := false.B
@@ -278,22 +278,22 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
     entry_next_enq(idx).uop.prs2_ready := entry.uop.prs2_ready || ps2_hit
     entry_next_enq(idx).uop.prs3_ready := entry.uop.prs3_ready || ps3_hit
 
-    val cancelAgen = io.FromDataPathFlush.map { f =>
+    val cancel_agen = io.issue_kill.map { f =>
       f.valid && f.bits.rob_ptr === entry.uop.rob_ptr && f.bits.iw_issued_partial_agen
     }.reduce(_ || _)
-    val cancelDgen = io.FromDataPathFlush.map { f =>
+    val cancel_dgen = io.issue_kill.map { f =>
       f.valid && f.bits.rob_ptr === entry.uop.rob_ptr && f.bits.iw_issued_partial_dgen
     }.reduce(_ || _)
 
-    // entry_next_enq(idx).uop.iw_issued_partial_agen := issuedAgen(idx) 
+    // entry_next_enq(idx).uop.iw_issued_partial_agen := issuedAgen(idx)
     // entry_next_enq(idx).uop.iw_issued_partial_dgen := issuedDgen(idx)
 
     entry_next_enq(idx).iw_issued_partial_agen :=
-      (entry.iw_issued_partial_agen || issuedAgen(idx)) && !cancelAgen
+      (entry.iw_issued_partial_agen || issued_agen(idx)) && !cancel_agen
     entry_next_enq(idx).iw_issued_partial_dgen :=
-      (entry.iw_issued_partial_dgen || issuedDgen(idx)) && !cancelDgen
+      (entry.iw_issued_partial_dgen || issued_dgen(idx)) && !cancel_dgen
 
-  //   entry_next_enq_uops(idx) := entry.uop 
+  //   entry_next_enq_uops(idx) := entry.uop
 
   //   // 更新prs_ready位
   //   entry_next_enq_uops(idx).prs1_ready := entry.uop.prs1_ready || ps1_hit
@@ -301,8 +301,8 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
   //   entry_next_enq_uops(idx).prs3_ready := entry.uop.prs3_ready || ps3_hit
   // // Apply the updates into the resident uop (held in the IQ entry)
 
-  //   entry_next_enq_uops(idx).iw_issued_partial_agen := issuedAgen(idx) 
-  //   entry_next_enq_uops(idx).iw_issued_partial_dgen := issuedDgen(idx) 
+  //   entry_next_enq_uops(idx).iw_issued_partial_agen := issuedAgen(idx)
+  //   entry_next_enq_uops(idx).iw_issued_partial_dgen := issuedDgen(idx)
 
 
 
@@ -322,8 +322,8 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
 
 
   // 功能单元匹配函数
-  def fuMatch(entry: IssueSlot, portMask: Vec[Bool]): Bool =
-    (entry.uop.fu_code zip portMask).map { case (a, b) => a && b }.foldLeft(false.B)(_ || _)
+  def fuMatch(entry: IssueSlot, port_mask: Vec[Bool]): Bool =
+    (entry.uop.fu_code zip port_mask).map { case (a, b) => a && b }.foldLeft(false.B)(_ || _)
 
   // Use four-entry local encoders and a group encoder in parallel, then
   // gate each local result with its group grant. Keep low-index priority.
@@ -332,13 +332,13 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
     require(width > 0, "priority mask must have a positive width")
     val groupSize = 4
     val groupCount = (width + groupSize - 1) / groupSize
-    val groupValid = (0 until groupCount).map { group =>
+    val group_valid = (0 until groupCount).map { group =>
       val lo = group * groupSize
       val hi = math.min(lo + groupSize, width) - 1
       mask(hi, lo).orR
     }
-    val groupOH = PriorityEncoderOH(VecInit(groupValid).asUInt)
-    val localOH = (0 until groupCount).map { group =>
+    val group_oh = PriorityEncoderOH(VecInit(group_valid).asUInt)
+    val local_oh = (0 until groupCount).map { group =>
       val lo = group * groupSize
       val hi = math.min(lo + groupSize, width) - 1
       PriorityEncoderOH(mask(hi, lo))
@@ -346,56 +346,56 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
     VecInit((0 until width).map { bit =>
       val group = bit / groupSize
       val local = bit % groupSize
-      groupOH(group) && localOH(group)(local)
+      group_oh(group) && local_oh(group)(local)
     }).asUInt
   }
 
   // Reserve candidates independently of downstream ready. Integer uops
   // name one FU, so disjoint integer ports cannot select the same entry.
   // Other queues retain full exclusion: stores can name both AGEN and DGEN.
-  val portMasks = VecInit((0 until params.issueWidth).map { w =>
+  val port_masks = VecInit((0 until params.issueWidth).map { w =>
     VecInit((0 until depth).map { idx =>
       iss_readys(idx) &&
-        fuMatch(Entries(idx), io.FromDataPath(w)) &&
-        Entries(idx).valid
+        fuMatch(entries(idx), io.fu_types(w)) &&
+        entries(idx).valid
     }).asUInt
   })
-  val grantSeqRev = (0 until params.issueWidth).foldLeft(List.empty[(Int, UInt)]) {
-    case (priorGrants, w) =>
-      val conflictingPriorGrants = priorGrants.map { case (priorPort, priorGrant) =>
+  val grant_seq_rev = (0 until params.issueWidth).foldLeft(List.empty[(Int, UInt)]) {
+    case (prior_grants, w) =>
+      val conflicting_prior_grants = prior_grants.map { case (priorPort, prior_grant) =>
         if (params.iqType == IQ_INT) {
-          val commonFu = (0 until FC_SZ).map { fu =>
-            io.FromDataPath(w)(fu) && io.FromDataPath(priorPort)(fu)
+          val common_fu = (0 until FC_SZ).map { fu =>
+            io.fu_types(w)(fu) && io.fu_types(priorPort)(fu)
           }.reduce(_ || _)
-          priorGrant & Fill(depth, commonFu)
+          prior_grant & Fill(depth, common_fu)
         } else {
-          priorGrant
+          prior_grant
         }
       }
-      val claimed = if (conflictingPriorGrants.isEmpty) 0.U(depth.W)
-        else conflictingPriorGrants.reduce(_ | _)
-      val selOH = balancedPriorityEncoderOH(portMasks(w) & ~claimed)
-      (w, selOH) :: priorGrants
+      val claimed = if (conflicting_prior_grants.isEmpty) 0.U(depth.W)
+        else conflicting_prior_grants.reduce(_ | _)
+      val sel_oh = balancedPriorityEncoderOH(port_masks(w) & ~claimed)
+      (w, sel_oh) :: prior_grants
   }.map(_._2)
 
 
-  dontTouch(io.FromDataPath)
+  dontTouch(io.fu_types)
 
-  val grants_oh = VecInit(grantSeqRev.reverse) // 保存每一个端口选择的表项
+  val grants_oh = VecInit(grant_seq_rev.reverse) // 保存每一个端口选择的表项
 
   // dontTouch(grants_oh)
 
   for (w <- 0 until params.issueWidth) {
     val grant_oh = grants_oh(w) //
     // val payload = Mux(grant_oh.orR, Mux1H(grant_oh,entry_next_enq.map(_.uop)), 0.U.asTypeOf(new MicroOp))
-    val payload = Mux(grant_oh.orR, Mux1H(grant_oh, Entries.map(_.uop)), 0.U.asTypeOf(new MicroOp))
+    val payload = Mux(grant_oh.orR, Mux1H(grant_oh, entries.map(_.uop)), 0.U.asTypeOf(new MicroOp))
 
-    io.toDataPath(w).valid := grant_oh.orR
-    io.toDataPath(w).bits := payload
+    io.iss_uops(w).valid := grant_oh.orR
+    io.iss_uops(w).bits := payload
     // Describe the selected operation even while stalled. Only the resident
     // entry's completion state is qualified by the actual handshake below.
-    io.toDataPath(w).bits.iw_issued_partial_agen := Mux1H(grant_oh, agen_readys)
-    io.toDataPath(w).bits.iw_issued_partial_dgen := Mux1H(grant_oh, dgen_readys)
+    io.iss_uops(w).bits.iw_issued_partial_agen := Mux1H(grant_oh, agen_readys)
+    io.iss_uops(w).bits.iw_issued_partial_dgen := Mux1H(grant_oh, dgen_readys)
 
   }
 
@@ -403,9 +403,9 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
   // boundary, but it is not actually accepted by that boundary.  Exclude it
   // from the partial AGEN/DGEN bookkeeping so a killed store cannot consume
   // one of its issue opportunities without producing an LSU request.
-  val portFires = VecInit((0 until params.issueWidth).map { w =>
-    io.toDataPath(w).valid && io.toDataPath(w).ready &&
-      !io.toDataPath(w).bits.rob_ptr.needFlush(io.redirect)
+  val port_fires = VecInit((0 until params.issueWidth).map { w =>
+    io.iss_uops(w).valid && io.iss_uops(w).ready &&
+      !io.iss_uops(w).bits.rob_ptr.needFlush(io.redirect)
   })
 
   // 这个cycle 会被issue 出去的指令
@@ -419,29 +419,29 @@ class IssueQueue(params: IssueParams)(implicit p: Parameters) extends SSModule {
   // 选择本周期issue出去的指令
   // entryIssued := grants_oh.foldLeft(0.U) ( (a, b) => a | b ).asBools
 
-  entryIssued := VecInit((0 until depth).map { idx =>
-    val u = Entries(idx).uop
-    val isStore = u.uses_stq
-    val anyIssued = (0 until params.issueWidth).map { w =>
-      portFires(w) && grants_oh(w)(idx)
+  entry_issued := VecInit((0 until depth).map { idx =>
+    val u = entries(idx).uop
+    val is_store = u.uses_stq
+    val any_issued = (0 until params.issueWidth).map { w =>
+      port_fires(w) && grants_oh(w)(idx)
     }.reduce(_ || _)
-    val agenDoneNext = Entries(idx).iw_issued_partial_agen || issuedAgen(idx) || !u.fu_code(FC_AGEN)
-    val dgenDoneNext = Entries(idx).iw_issued_partial_dgen || issuedDgen(idx) || !u.fu_code(FC_DGEN)
+    val agen_done_next = entries(idx).iw_issued_partial_agen || issued_agen(idx) || !u.fu_code(FC_AGEN)
+    val dgen_done_next = entries(idx).iw_issued_partial_dgen || issued_dgen(idx) || !u.fu_code(FC_DGEN)
 
     // 目前还是起码打一拍
     // val agenDoneNext = Entries(idx).iw_issued_partial_agen || !u.fu_code(FC_AGEN)
     // val dgenDoneNext = Entries(idx).iw_issued_partial_dgen || !u.fu_code(FC_DGEN)
 
-    Mux(isStore, anyIssued && agenDoneNext && dgenDoneNext, anyIssued)
+    Mux(is_store, any_issued && agen_done_next && dgen_done_next, any_issued)
   })
 
 
   for (w <- 0 until params.issueWidth) {
-    when (portFires(w)) {
+    when (port_fires(w)) {
       for (idx <- 0 until depth) {
         when (grants_oh(w)(idx)) {
-          when (agen_readys(idx)) { issuedAgen(idx) := true.B }
-          when (dgen_readys(idx)) { issuedDgen(idx) := true.B }
+          when (agen_readys(idx)) { issued_agen(idx) := true.B }
+          when (dgen_readys(idx)) { issued_dgen(idx) := true.B }
         }
       }
     }

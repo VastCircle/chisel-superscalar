@@ -13,11 +13,11 @@ class ICacheMshrState(cacheConfig: ICacheConfig)(implicit p: Parameters) extends
   val valid = Bool()
   val issued = Bool()
   val cancelled = Bool()
-  val pblock = UInt((PAddrBits - offsetBits).W)
-  val setIdx = UInt(indexBits.W)
+  val pblock = UInt((pAddrBits - offsetBits).W)
+  val set_idx = UInt(indexBits.W)
   val tag = UInt(tagBits.W)
-  val replWay = UInt(log2Ceil(numWays).W)
-  val beatCount = UInt(math.max(1, log2Ceil(refillBeats)).W)
+  val repl_way = UInt(log2Ceil(numWays).W)
+  val beat_count = UInt(math.max(1, log2Ceil(refillBeats)).W)
   val data = Vec(refillCycles, UInt(wordBits.W))
 }
 

@@ -19,7 +19,7 @@ Behavior changes to account for when comparing traces:
 - An accepted enqueue queues its physical SRAM write for the next cycle;
   consecutive writes are accepted, while reads observe single-port ownership.
 - A new cacheable load waits for forwarding CAM precomputation in its first S1
-  cycle. `lookupStart` is independent of `req.valid`, since LoadUnit generates
+  cycle. `lookup_start` is independent of `req.valid`, since LoadUnit generates
   that valid from joined ready. Once accepted, the response is still next cycle.
 - Successful completion releases younger same-block waiters through a register.
 - Fence completion/invalidations occur one cycle after recording store drain.
@@ -89,7 +89,7 @@ was omitted. Precompile and audit register collections use
 avoiding mapped `/D` names that miss unmapped register inputs before compile.
 The run-local Tcl scripts and frozen input hashes remain with these reports.
 
-The worst SBuffer path is StoreQueue commitPtr to SBuffer ptag/vtag register D.
+The worst SBuffer path is StoreQueue commit_ptr to SBuffer ptag/vtag register D.
 Its +1.02556 ps synthesis margin is small and does not establish post-route
 closure. Global core setup still fails at -228.0 ps WNS; hold closure is not
 claimed. Mapping audit found zero unmapped cells/latches and six SBuffer SRAM

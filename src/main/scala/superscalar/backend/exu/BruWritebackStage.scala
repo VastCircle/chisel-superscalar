@@ -11,31 +11,31 @@ import superscalar.common._
 class BruWritebackStage(implicit p: Parameters) extends SSModule {
   val io = IO(new Bundle {
     val in = Flipped(Valid(new ExuOutBundle))
-    val perfIn = Input(new BranchPredictionPerfEvents)
+    val perf_in = Input(new BranchPredictionPerfEvents)
     val redirect = Flipped(Valid(new RedirectBundle))
-    val redirectCandidate = Valid(new RedirectBundle)
+    val redirect_candidate = Valid(new RedirectBundle)
     val out = Valid(new ExuOutBundle)
-    val perfOut = Output(new BranchPredictionPerfEvents)
+    val perf_out = Output(new BranchPredictionPerfEvents)
   })
 
   // TODO: 如果bru那边有做redirect 的话，这个privious_redirect 就是一个冗余项
   // Also cover results arriving immediately after a one-cycle flush pulse.
-  val previousRedirect = RegNext(io.redirect, 0.U.asTypeOf(io.redirect))
-  val inputKilled = io.in.bits.robPtr.needFlush(io.redirect) ||
-    io.in.bits.robPtr.needFlush(previousRedirect)
-  val capture = io.in.valid && !inputKilled
-  val resultValid = RegNext(capture, false.B)
+  val previous_redirect = RegNext(io.redirect, 0.U.asTypeOf(io.redirect))
+  val input_killed = io.in.bits.rob_ptr.needFlush(io.redirect) ||
+    io.in.bits.rob_ptr.needFlush(previous_redirect)
+  val capture = io.in.valid && !input_killed
+  val result_valid = RegNext(capture, false.B)
   val result = RegEnable(io.in.bits, capture)
-  val perf = RegEnable(io.perfIn, capture)
-  val previouslyKilled = result.robPtr.needFlush(previousRedirect)
+  val perf = RegEnable(io.perf_in, capture)
+  val previously_killed = result.rob_ptr.needFlush(previous_redirect)
 
   // The candidate must not depend on the current arbitration result: it may
   // itself win that arbitration. Current older redirects only suppress WB.
-  io.redirectCandidate.valid := resultValid && !previouslyKilled && result.redirect.valid
-  io.redirectCandidate.bits := result.redirect.bits
+  io.redirect_candidate.valid := result_valid && !previously_killed && result.redirect.valid
+  io.redirect_candidate.bits := result.redirect.bits
 
-  io.out.valid := resultValid && !previouslyKilled && !result.robPtr.needFlush(io.redirect)
+  io.out.valid := result_valid && !previously_killed && !result.rob_ptr.needFlush(io.redirect)
   io.out.bits := result
-  io.out.bits.redirect.valid := io.redirectCandidate.valid && io.out.valid
-  io.perfOut := Mux(io.out.valid, perf, BranchPredictionPerfEvents.zero)
+  io.out.bits.redirect.valid := io.redirect_candidate.valid && io.out.valid
+  io.perf_out := Mux(io.out.valid, perf, BranchPredictionPerfEvents.zero)
 }

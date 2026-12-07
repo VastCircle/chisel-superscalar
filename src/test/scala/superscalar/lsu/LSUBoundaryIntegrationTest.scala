@@ -21,24 +21,24 @@ class LSUBoundaryHarness(implicit p: Parameters) extends SSModule {
   val io = IO(new Bundle {
     val in = Flipped(Decoupled(new regfile.RegisterReadResp))
     val allocate = Flipped(Valid(new MicroOp))
-    val storeCommit = Flipped(Valid(new StoreQueueCommitReq))
-    val loadCommit = Flipped(Valid(new LoadQueueCommitReq))
+    val store_commit = Flipped(Valid(new StoreQueueCommitReq))
+    val load_commit = Flipped(Valid(new LoadQueueCommitReq))
     val redirect = Flipped(Valid(new RedirectBundle))
-    val tagReady = Input(Bool())
-    val dataReady = Input(Bool())
-    val denyRead = Input(Bool())
-    val loadWb = Decoupled(new ExuOutBundle)
-    val storeWb = Decoupled(new ExuOutBundle)
+    val tag_ready = Input(Bool())
+    val data_ready = Input(Bool())
+    val deny_read = Input(Bool())
+    val load_wb = Decoupled(new ExuOutBundle)
+    val store_wb = Decoupled(new ExuOutBundle)
     val drained = Decoupled(new SBufferEnqReq)
-    val sqNext = Output(new stqPtr)
-    val lqNext = Output(new lqPtr)
-    val sqFree = Output(UInt(log2Ceil(ssParams.storeQueueSize + 1).W))
-    val lqFree = Output(UInt(log2Ceil(ssParams.loadQueueSize + 1).W))
-    val sqEmpty = Output(Bool())
+    val sq_next = Output(new StqPtr)
+    val lq_next = Output(new LdqPtr)
+    val sq_free = Output(UInt(log2Ceil(ssParams.storeQueueSize + 1).W))
+    val lq_free = Output(UInt(log2Ceil(ssParams.loadQueueSize + 1).W))
+    val sq_empty = Output(Bool())
     val update = Output(Valid(new LoadQueueUpdateReq))
     val replay = Output(Valid(new LoadReplayReq))
     val transferred = Output(Valid(new exu.MemoryRequest))
-    val storeRecovery = Output(Valid(new RedirectBundle))
+    val store_recovery = Output(Valid(new RedirectBundle))
     val forward = Output(Valid(new Bundle {
       val mask = UInt(8.W)
       val ready = UInt(8.W)
@@ -56,28 +56,28 @@ class LSUBoundaryHarness(implicit p: Parameters) extends SSModule {
   request.paddr := 0.U
   request.paddr_valid := false.B
   request.data := mem.bits.prs2_data
-  val isLoad = mem.bits.uop.uses_ldq
-  val isAgen = mem.bits.uop.uses_stq && mem.bits.uop.iw_issued_partial_agen
-  val isDgen = mem.bits.uop.uses_stq && mem.bits.uop.iw_issued_partial_dgen
-  load.io.memReq.bits := request
-  load.io.memReq.valid := mem.valid && isLoad
-  store.io.memReq.bits := request
-  store.io.memReq.valid := mem.valid && isAgen
-  sq.io.update_data(0).valid := mem.valid && isDgen
-  sq.io.update_data(0).bits.sqIdx := mem.bits.uop.stq_ptr.value
+  val is_load = mem.bits.uop.uses_ldq
+  val is_agen = mem.bits.uop.uses_stq && mem.bits.uop.iw_issued_partial_agen
+  val is_dgen = mem.bits.uop.uses_stq && mem.bits.uop.iw_issued_partial_dgen
+  load.io.mem_req.bits := request
+  load.io.mem_req.valid := mem.valid && is_load
+  store.io.mem_req.bits := request
+  store.io.mem_req.valid := mem.valid && is_agen
+  sq.io.update_data(0).valid := mem.valid && is_dgen
+  sq.io.update_data(0).bits.stq_idx := mem.bits.uop.stq_ptr.value
   sq.io.update_data(0).bits.data := mem.bits.prs2_data
-  mem.ready := Mux(isLoad, load.io.memReq.ready,
-    Mux(isAgen, store.io.memReq.ready, sq.io.update_data(0).ready))
+  mem.ready := Mux(is_load, load.io.mem_req.ready,
+    Mux(is_agen, store.io.mem_req.ready, sq.io.update_data(0).ready))
   io.transferred.valid := mem.fire
   io.transferred.bits := request
-  io.loadWb <> load.io.writeBack
-  io.storeWb <> store.io.writeBack
+  io.load_wb <> load.io.write_back
+  io.store_wb <> store.io.write_back
   io.drained <> sq.io.sbuffer
-  io.sqNext := sq.io.allocateResp.stq_idx
-  io.lqNext := lq.io.allocateResp.ldq_idx
-  io.sqFree := sq.io.allocateResp.stq_num
-  io.lqFree := lq.io.allocateResp.ldq_num
-  io.sqEmpty := sq.io.empty
+  io.sq_next := sq.io.allocate_resp.stq_ptr
+  io.lq_next := lq.io.allocate_resp.ldq_ptr
+  io.sq_free := sq.io.allocate_resp.stq_num
+  io.lq_free := lq.io.allocate_resp.ldq_num
+  io.sq_empty := sq.io.empty
   for (i <- 0 until ssParams.dispatchWidth) {
     sq.io.allocate(i).bits := io.allocate.bits
     lq.io.allocate(i).bits := io.allocate.bits
@@ -85,35 +85,35 @@ class LSUBoundaryHarness(implicit p: Parameters) extends SSModule {
     lq.io.allocate(i).valid := io.allocate.valid && io.allocate.bits.uses_ldq && (i == 0).B
   }
   for (i <- 0 until ssParams.commitWidth) {
-    sq.io.commit(i).bits := io.storeCommit.bits
-    lq.io.commit(i).bits := io.loadCommit.bits
-    sq.io.commit(i).valid := io.storeCommit.valid && (i == 0).B
-    lq.io.commit(i).valid := io.loadCommit.valid && (i == 0).B
+    sq.io.commit(i).bits := io.store_commit.bits
+    lq.io.commit(i).bits := io.load_commit.bits
+    sq.io.commit(i).valid := io.store_commit.valid && (i == 0).B
+    lq.io.commit(i).valid := io.load_commit.valid && (i == 0).B
   }
   sq.io.uncache.ready := false.B
   sq.io.replay <> store.io.replay
   sq.io.update_addr(0) <> store.io.sq.update_addr
-  sq.io.forward(0) <> load.io.storeForward
+  sq.io.forward(0) <> load.io.store_forward
   lq.io.update(0) <> load.io.lq.update
   lq.io.replay <> load.io.replay
-  lq.io.fromStoreQueue := sq.io.toLoadQueue
+  lq.io.from_store_queue := sq.io.to_load_queue
   lq.io.raw_check(0) <> store.io.lq_raw
-  lq.io.rawInFlight(0) := load.io.rawInFlight
-  load.io.storeConflict(0) := store.io.loadConflict
-  io.storeRecovery := store.io.sq.redirect
+  lq.io.raw_in_flight(0) := load.io.raw_in_flight
+  load.io.store_conflict(0) := store.io.load_conflict
+  io.store_recovery := store.io.sq.redirect
   sq.io.redirect := io.redirect
   lq.io.redirect := io.redirect
   load.io.redirect := io.redirect
-  load.io.robHead := 0.U.asTypeOf(load.io.robHead)
+  load.io.rob_head := 0.U.asTypeOf(load.io.rob_head)
   store.io.redirect := io.redirect
-  sq.io.tlbWakeup := 0.U.asTypeOf(sq.io.tlbWakeup)
-  lq.io.tlbWakeup := 0.U.asTypeOf(lq.io.tlbWakeup)
+  sq.io.tlb_wakeup := 0.U.asTypeOf(sq.io.tlb_wakeup)
+  lq.io.tlb_wakeup := 0.U.asTypeOf(lq.io.tlb_wakeup)
   lq.io.mshr_ready := 0.U.asTypeOf(lq.io.mshr_ready)
-  lq.io.robHead := 0.U.asTypeOf(lq.io.robHead)
-  sq.io.debugSnapshot := false.B
-  lq.io.debugSnapshot := false.B
-  lq.io.uncacheReq.foreach { r => r.valid := false.B; r.bits := 0.U.asTypeOf(r.bits) }
-  lq.io.uncacheWriteBack.foreach(_.ready := true.B)
+  lq.io.rob_head := 0.U.asTypeOf(lq.io.rob_head)
+  sq.io.debug_snapshot := false.B
+  lq.io.debug_snapshot := false.B
+  lq.io.uncache_reqs.foreach { r => r.valid := false.B; r.bits := 0.U.asTypeOf(r.bits) }
+  lq.io.uncache_write_back.foreach(_.ready := true.B)
   lq.io.uncache.req.ready := true.B
   lq.io.uncache.resp.valid := false.B
   lq.io.uncache.resp.bits := 0.U.asTypeOf(lq.io.uncache.resp.bits)
@@ -126,20 +126,20 @@ class LSUBoundaryHarness(implicit p: Parameters) extends SSModule {
     tlb.resp.pmp_valid := RegNext(RegNext(tlb.req.fire, false.B), false.B)
     tlb.resp.pmp_cacheable := true.B
   }
-  load.io.dcache.fromDcache := 0.U.asTypeOf(load.io.dcache.fromDcache)
-  load.io.dcache.fromDcache.s0_ready := io.tagReady
-  load.io.dcache.fromDcache.s1_ready := io.dataReady
-  load.io.dcache.fromDcache.s2_hit := true.B
-  load.io.dcache.fromDcache.s2_data := "h8877665544332211".U
-  load.io.dcache.fromDcache.s2_data_array_conflict :=
-    RegNext(load.io.storeForward.req.fire && io.denyRead, false.B)
+  load.io.dcache.from_dcache := 0.U.asTypeOf(load.io.dcache.from_dcache)
+  load.io.dcache.from_dcache.s0_ready := io.tag_ready
+  load.io.dcache.from_dcache.s1_ready := io.data_ready
+  load.io.dcache.from_dcache.s2_hit := true.B
+  load.io.dcache.from_dcache.s2_data := "h8877665544332211".U
+  load.io.dcache.from_dcache.s2_data_array_conflict :=
+    RegNext(load.io.store_forward.req.fire && io.deny_read, false.B)
   io.update.valid := load.io.lq.update.fire
   io.update.bits := load.io.lq.update.bits
   io.replay.valid := lq.io.replay.fire
   io.replay.bits := lq.io.replay.bits
-  io.forward.valid := load.io.storeForward.resp.fire
-  io.forward.bits.mask := load.io.storeForward.resp.bits.mask
-  io.forward.bits.ready := load.io.storeForward.resp.bits.data_ready.asUInt
+  io.forward.valid := load.io.store_forward.resp.fire
+  io.forward.bits.mask := load.io.store_forward.resp.bits.mask
+  io.forward.bits.ready := load.io.store_forward.resp.bits.data_ready.asUInt
 }
 
 class LSUBoundaryIntegrationTest extends AnyFlatSpec with ChiselScalatestTester {
@@ -192,11 +192,11 @@ class LSUBoundaryIntegrationTest extends AnyFlatSpec with ChiselScalatestTester 
     var expectedRecovery = Option.empty[Op]
     def hit(name: String): Unit = coverage(name) += 1
     def bit(b: Bool): Boolean = b.peek().litToBoolean
-    def setPtr(ptr: stqPtr, value: Int): Unit = {
+    def setPtr(ptr: StqPtr, value: Int): Unit = {
       ptr.value.poke((value % sqSize).U)
       ptr.flag.poke(((value / sqSize) % 2 != 0).B)
     }
-    def setLq(ptr: lqPtr, value: Int): Unit = {
+    def setLq(ptr: LdqPtr, value: Int): Unit = {
       ptr.value.poke((value % lqSize).U)
       ptr.flag.poke(((value / lqSize) % 2 != 0).B)
     }
@@ -216,11 +216,11 @@ class LSUBoundaryIntegrationTest extends AnyFlatSpec with ChiselScalatestTester 
     }
     def initialize(): Unit = {
       zero(dut.io.in.bits); zero(dut.io.allocate.bits)
-      zero(dut.io.redirect); zero(dut.io.loadCommit); zero(dut.io.storeCommit)
+      zero(dut.io.redirect); zero(dut.io.load_commit); zero(dut.io.store_commit)
       dut.io.in.valid.poke(false.B); dut.io.allocate.valid.poke(false.B)
-      dut.io.tagReady.poke(true.B); dut.io.dataReady.poke(true.B)
-      dut.io.denyRead.poke(false.B); dut.io.loadWb.ready.poke(true.B)
-      dut.io.storeWb.ready.poke(true.B); dut.io.drained.ready.poke(false.B)
+      dut.io.tag_ready.poke(true.B); dut.io.data_ready.poke(true.B)
+      dut.io.deny_read.poke(false.B); dut.io.load_wb.ready.poke(true.B)
+      dut.io.store_wb.ready.poke(true.B); dut.io.drained.ready.poke(false.B)
       dut.clock.setTimeout(200000)
       dut.reset.poke(true.B); dut.clock.step(3); dut.reset.poke(false.B)
     }
@@ -240,11 +240,11 @@ class LSUBoundaryIntegrationTest extends AnyFlatSpec with ChiselScalatestTester 
     def id(pc: UInt): Int = ((pc.peek().litValue - BigInt("80000000", 16)) / 4).toInt
     def step(): Boolean = {
       val fair = cycles % 5 == 0
-      dut.io.tagReady.poke((!blockTag && (!chaos || fair || timing.nextInt(4) != 0)).B)
-      dut.io.dataReady.poke((!chaos || fair || timing.nextInt(3) != 0).B)
-      dut.io.denyRead.poke((forceDenied || (chaos && !fair && timing.nextInt(5) == 0)).B)
-      dut.io.loadWb.ready.poke((!blockWriteback && (!chaos || fair || timing.nextBoolean())).B)
-      dut.io.storeWb.ready.poke((!chaos || fair || timing.nextInt(4) != 0).B)
+      dut.io.tag_ready.poke((!blockTag && (!chaos || fair || timing.nextInt(4) != 0)).B)
+      dut.io.data_ready.poke((!chaos || fair || timing.nextInt(3) != 0).B)
+      dut.io.deny_read.poke((forceDenied || (chaos && !fair && timing.nextInt(5) == 0)).B)
+      dut.io.load_wb.ready.poke((!blockWriteback && (!chaos || fair || timing.nextBoolean())).B)
+      dut.io.store_wb.ready.poke((!chaos || fair || timing.nextInt(4) != 0).B)
       dut.io.drained.ready.poke(drain.B)
       val inputAccepted = bit(dut.io.in.valid) && bit(dut.io.in.ready)
       val line = s"cycle=$cycles in=${bit(dut.io.in.valid)}/${bit(dut.io.in.ready)} " +
@@ -258,20 +258,20 @@ class LSUBoundaryIntegrationTest extends AnyFlatSpec with ChiselScalatestTester 
           assert(dgenDone.add(uid), s"duplicate DGEN $uid")
           hit("dgen-transfers")
         }
-        if (bit(dut.io.loadWb.valid) && bit(dut.io.loadWb.ready)) {
-          val uid = id(dut.io.loadWb.bits.uop.pc)
+        if (bit(dut.io.load_wb.valid) && bit(dut.io.load_wb.ready)) {
+          val uid = id(dut.io.load_wb.bits.uop.pc)
           assert(!killed(uid), s"flushed load $uid completed")
           val op = loads.find(_.id == uid).getOrElse(fail(s"unknown load completion $uid"))
           assert(completed.add(uid), s"duplicate load completion $uid")
-          dut.io.loadWb.bits.exception.expect(false.B)
-          dut.io.loadWb.bits.data.expect(expected(op).U)
+          dut.io.load_wb.bits.exception.expect(false.B)
+          dut.io.load_wb.bits.data.expect(expected(op).U)
           hit(s"load-size-${op.size}"); hit(if (op.signed) "signed-load" else "unsigned-load")
         }
-        if (bit(dut.io.storeWb.valid) && bit(dut.io.storeWb.ready)) {
-          val uid = id(dut.io.storeWb.bits.uop.pc)
+        if (bit(dut.io.store_wb.valid) && bit(dut.io.store_wb.ready)) {
+          val uid = id(dut.io.store_wb.bits.uop.pc)
           assert(!killed(uid), s"flushed AGEN $uid completed")
           assert(agenDone.add(uid), s"duplicate AGEN completion $uid")
-          dut.io.storeWb.bits.exception.expect(false.B)
+          dut.io.store_wb.bits.exception.expect(false.B)
         }
         if (bit(dut.io.drained.valid) && drain) {
           val op = stores.find(_.sq == sqHead).getOrElse(fail(s"unknown SQ drain $sqHead"))
@@ -283,15 +283,15 @@ class LSUBoundaryIntegrationTest extends AnyFlatSpec with ChiselScalatestTester 
           hit("drained-stores")
         }
         if (bit(dut.io.replay.valid)) hit("accepted-replays")
-        if (bit(dut.io.storeRecovery.valid)) {
+        if (bit(dut.io.store_recovery.valid)) {
           val victim = expectedRecovery.getOrElse(fail("spurious RAW recovery without a late store address"))
-          dut.io.storeRecovery.bits.target.expect((0x80000000L + victim.id * 4).U)
-          dut.io.storeRecovery.bits.ldqPtr.value.expect((victim.lq % lqSize).U)
-          dut.io.storeRecovery.bits.ldqPtr.flag.expect(((victim.lq / lqSize) % 2 != 0).B)
-          dut.io.storeRecovery.bits.robPtr.value.expect((victim.rob % robSize).U)
-          dut.io.storeRecovery.bits.robPtr.flag.expect(((victim.rob / robSize) % 2 != 0).B)
-          dut.io.storeRecovery.bits.stqPtr.value.expect((victim.sq % sqSize).U)
-          dut.io.storeRecovery.bits.flushItself.expect(true.B)
+          dut.io.store_recovery.bits.target.expect((0x80000000L + victim.id * 4).U)
+          dut.io.store_recovery.bits.ldq_ptr.value.expect((victim.lq % lqSize).U)
+          dut.io.store_recovery.bits.ldq_ptr.flag.expect(((victim.lq / lqSize) % 2 != 0).B)
+          dut.io.store_recovery.bits.rob_ptr.value.expect((victim.rob % robSize).U)
+          dut.io.store_recovery.bits.rob_ptr.flag.expect(((victim.rob / robSize) % 2 != 0).B)
+          dut.io.store_recovery.bits.stq_ptr.value.expect((victim.sq % sqSize).U)
+          dut.io.store_recovery.bits.flush_itself.expect(true.B)
           hit("raw-recovery")
         }
         if (bit(dut.io.update.valid) && bit(dut.io.update.bits.need_replay))
@@ -302,7 +302,7 @@ class LSUBoundaryIntegrationTest extends AnyFlatSpec with ChiselScalatestTester 
           if (mask != 0 && mask != 255) hit("partial-forward")
         }
         if (!bit(dut.io.in.ready)) hit("mem-backpressure")
-        if (!bit(dut.io.loadWb.ready)) hit("writeback-backpressure")
+        if (!bit(dut.io.load_wb.ready)) hit("writeback-backpressure")
         dut.clock.step()
       }
       cycles += 1
@@ -319,13 +319,13 @@ class LSUBoundaryIntegrationTest extends AnyFlatSpec with ChiselScalatestTester 
       val op = Op(nextId, nextRob, sqTail, lqTail, address, size, data & mask64, signed, isStore)
       nextId += 1; nextRob += 1
       if (isStore) {
-        assert(dut.io.sqFree.peek().litValue > 0, "SQ allocation must have credit")
-        setPtrCheck(dut.io.sqNext, sqTail)
+        assert(dut.io.sq_free.peek().litValue > 0, "SQ allocation must have credit")
+        setPtrCheck(dut.io.sq_next, sqTail)
         stores += op
         hit(s"sq-start-${sqTail % (2 * sqSize)}")
       } else {
-        assert(dut.io.lqFree.peek().litValue > 0, "LQ allocation must have credit")
-        dut.io.lqNext.value.expect((lqTail % lqSize).U)
+        assert(dut.io.lq_free.peek().litValue > 0, "LQ allocation must have credit")
+        dut.io.lq_next.value.expect((lqTail % lqSize).U)
         loads += op
       }
       uop(dut.io.allocate.bits, op, "")
@@ -333,7 +333,7 @@ class LSUBoundaryIntegrationTest extends AnyFlatSpec with ChiselScalatestTester 
       if (isStore) sqTail += 1 else lqTail += 1
       op
     }
-    def setPtrCheck(ptr: stqPtr, value: Int): Unit = {
+    def setPtrCheck(ptr: StqPtr, value: Int): Unit = {
       ptr.value.expect((value % sqSize).U)
       ptr.flag.expect(((value / sqSize) % 2 != 0).B)
     }
@@ -352,28 +352,28 @@ class LSUBoundaryIntegrationTest extends AnyFlatSpec with ChiselScalatestTester 
     def markCommitted(): Unit = {
       until("store AGEN writebacks")(stores.filter(_.sq >= sqHead).forall(s => agenDone(s.id)))
       for (s <- stores.filter(_.sq >= sqHead)) {
-        dut.io.storeCommit.valid.poke(true.B)
-        dut.io.storeCommit.bits.sqIdx.poke((s.sq % sqSize).U)
+        dut.io.store_commit.valid.poke(true.B)
+        dut.io.store_commit.bits.stq_idx.poke((s.sq % sqSize).U)
         step()
       }
-      dut.io.storeCommit.valid.poke(false.B)
+      dut.io.store_commit.valid.poke(false.B)
     }
     def finish(): Unit = {
       chaos = false
       until("all surviving loads")(loads.forall(l => completed(l.id) || killed(l.id)))
       for (l <- loads.filterNot(l => killed(l.id))) {
-        dut.io.loadCommit.valid.poke(true.B)
-        dut.io.loadCommit.bits.lqIdx.poke((l.lq % lqSize).U)
+        dut.io.load_commit.valid.poke(true.B)
+        dut.io.load_commit.bits.lq_idx.poke((l.lq % lqSize).U)
         step(); lqHead += 1
       }
-      dut.io.loadCommit.valid.poke(false.B)
+      dut.io.load_commit.valid.poke(false.B)
       markCommitted()
       drain = true
       until("SQ drain")(sqHead == sqTail)
       idle(8)
-      dut.io.sqEmpty.expect(true.B)
-      dut.io.sqFree.expect(sqSize.U)
-      dut.io.lqFree.expect(lqSize.U)
+      dut.io.sq_empty.expect(true.B)
+      dut.io.sq_free.expect(sqSize.U)
+      dut.io.lq_free.expect(lqSize.U)
       drain = false
       stores.clear(); loads.clear()
       hit("fully-drained")
@@ -383,11 +383,11 @@ class LSUBoundaryIntegrationTest extends AnyFlatSpec with ChiselScalatestTester 
       val first = victims.head
       assert(allowCompleted || victims.forall(l => !completed(l.id)), "victim already wrote back")
       dut.io.redirect.valid.poke(true.B)
-      dut.io.redirect.bits.robPtr.value.poke((first.rob % robSize).U)
-      dut.io.redirect.bits.robPtr.flag.poke(((first.rob / robSize) % 2 != 0).B)
-      dut.io.redirect.bits.flushItself.poke(true.B)
-      setPtr(dut.io.redirect.bits.stqPtr, sqTail)
-      setLq(dut.io.redirect.bits.ldqPtr, first.lq)
+      dut.io.redirect.bits.rob_ptr.value.poke((first.rob % robSize).U)
+      dut.io.redirect.bits.rob_ptr.flag.poke(((first.rob / robSize) % 2 != 0).B)
+      dut.io.redirect.bits.flush_itself.poke(true.B)
+      setPtr(dut.io.redirect.bits.stq_ptr, sqTail)
+      setLq(dut.io.redirect.bits.ldq_ptr, first.lq)
       victims.foreach(l => killed += l.id)
       step(); dut.io.redirect.valid.poke(false.B)
       lqTail = first.lq
@@ -471,7 +471,7 @@ class LSUBoundaryIntegrationTest extends AnyFlatSpec with ChiselScalatestTester 
   it should "wake an equal-index older store with a full SQ and drain all entries once" in {
     run("integration-full", 0x66756c6cL) { d =>
       val ss = (0 until sqSize).map(i => d.allocate(true, 0x1000 + i * 8, 3, BigInt(i + 1)))
-      d.dut.io.sqFree.expect(0.U)
+      d.dut.io.sq_free.expect(0.U)
       ss.foreach(s => d.send(s, "agen"))
       ss.tail.foreach(s => d.send(s, "dgen"))
       d.markCommitted()
@@ -532,7 +532,7 @@ class LSUBoundaryIntegrationTest extends AnyFlatSpec with ChiselScalatestTester 
       d.send(older, "agen"); d.markCommitted()
       val waiting = (0 until lqSize).map(_ => d.allocate(false, 0x1000, 3))
       waiting.foreach(d.send(_)); d.idle(12)
-      d.dut.io.lqFree.expect(0.U)
+      d.dut.io.lq_free.expect(0.U)
       assert(d.completed.isEmpty)
       assert(d.coverage("replay-cause-3") == lqSize)
       d.send(older, "dgen")

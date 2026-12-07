@@ -9,7 +9,7 @@ import superscalar.frontend.FtqPtr
 
 /**
  * GShare Wrapper
- * 
+ *
  * 将现有的GShare适配到BasePredictor接口
  */
 class GShareWrapper(implicit p: Parameters) extends BasePredictor {
@@ -20,7 +20,7 @@ class GShareWrapper(implicit p: Parameters) extends BasePredictor {
   val mems = Seq(
     ("GShare_PHT", ssParams.bpuGShareSize, ssParams.bankWidth * 2)  // 每个表项存储bankWidth个2位计数器
   )
-  
+
   val io = IO(new BasePredictorIO)
 
   // 实例化原始GShare
@@ -28,7 +28,7 @@ class GShareWrapper(implicit p: Parameters) extends BasePredictor {
 
   io.doing_reset := gshare.io.doing_reset
 
-  
+
   // 适配请求接口
   val gshare_req = Wire(Valid(new GShareReq))
   gshare_req.valid := io.req.valid && !gshare.io.doing_reset
@@ -37,9 +37,9 @@ class GShareWrapper(implicit p: Parameters) extends BasePredictor {
   gshare.io.req := gshare_req
   gshare.io.ghr := io.req.bits.ghr
 
-  gshare.io.stageFire(0) := io.stageFire(0)
-  gshare.io.stageFire(1) := io.stageFire(1)
-  gshare.io.stageFire(2) := io.stageFire(2)
+  gshare.io.stage_fire(0) := io.stage_fire(0)
+  gshare.io.stage_fire(1) := io.stage_fire(1)
+  gshare.io.stage_fire(2) := io.stage_fire(2)
 
   gshare.io.flush        := io.flush
 
@@ -51,8 +51,8 @@ class GShareWrapper(implicit p: Parameters) extends BasePredictor {
     // 这些字段在BPU顶层会被合并
     pred.is_br := false.B
     pred.is_jal := false.B
-    pred.isRVC := false.B
-    pred.rvcKnown := false.B
+    pred.is_rvc := false.B
+    pred.rvc_known := false.B
     pred.predicted_pc := 0.U
     pred.stage := 2.U
     pred.ghr := Mux(gshare.io.resp.valid, gshare.io.resp.ghr, 0.U)
@@ -60,7 +60,7 @@ class GShareWrapper(implicit p: Parameters) extends BasePredictor {
     pred
   })
   io.resp.ghr := Mux(gshare.io.resp.valid, gshare.io.resp.ghr, 0.U)
-  io.resp.ftqPtr := 0.U.asTypeOf(new FtqPtr)
+  io.resp.ftq_ptr := 0.U.asTypeOf(new FtqPtr)
   io.resp.redirect := false.B
 
   // 生成meta：从GShare内部获取meta（需要访问GShare的内部信号）
@@ -76,20 +76,20 @@ class GShareWrapper(implicit p: Parameters) extends BasePredictor {
   // SRAM training writes occupy the Stage-2 read port one cycle after the
   // FTQ update arrives. Tell BPU's normal s0/s1-ready handshake to hold the
   // next request; register storage retains the always-ready behavior.
-  val conditionalTrainingUpdate = io.update.valid && io.update.bits.is_commit_update &&
+  val conditional_training_update = io.update.valid && io.update.bits.is_commit_update &&
     io.update.bits.cfi_is_br
-  val gshareTrainingWriteBusy = if (ssParams.storageType.isSram) {
-    RegNext(conditionalTrainingUpdate, init = false.B)
+  val gshare_training_write_busy = if (ssParams.storageType.isSram) {
+    RegNext(conditional_training_update, init = false.B)
   } else {
     false.B
   }
-  io.stageReady(0) := !gshareTrainingWriteBusy
-  io.stageReady(1) := true.B
-  io.stageReady(2) := true.B
-  
+  io.stage_ready(0) := !gshare_training_write_busy
+  io.stage_ready(1) := true.B
+  io.stage_ready(2) := true.B
+
   // 适配更新接口
   val gshare_update = Wire(Valid(new GShareUpdate))
-  gshare_update.valid := conditionalTrainingUpdate
+  gshare_update.valid := conditional_training_update
   gshare_update.bits.pc := io.update.bits.pc
   gshare_update.bits.ghr := io.update.bits.ghr
   gshare_update.bits.taken := io.update.bits.cfi_taken
@@ -102,12 +102,12 @@ class GShareWrapper(implicit p: Parameters) extends BasePredictor {
   // a lookup accepted in the commit-update cycle completes from its captured
   // read data, and the following cycle is the single shared training-write
   // bubble. Register storage keeps its original same-cycle update behavior.
-  val gshareUpdatePort = if (ssParams.storageType.isSram) {
+  val gshare_update_port = if (ssParams.storageType.isSram) {
     RegNext(gshare_update, 0.U.asTypeOf(gshare_update))
   } else {
     gshare_update
   }
-  gshare.io.update := gshareUpdatePort
+  gshare.io.update := gshare_update_port
 
 
 

@@ -36,8 +36,8 @@ class Memory:
 
 
 MEMORIES = (
-    Memory("tagArray_64x80", 64, 80, 20, (Macro("superscalar_sram_1rw_64x80", 64, 80, 0, 79),)),
-    Memory("dataBanks_64x1024", 64, 1024, 64, tuple(
+    Memory("tag_array_64x80", 64, 80, 20, (Macro("superscalar_sram_1rw_64x80", 64, 80, 0, 79),)),
+    Memory("data_banks_64x1024", 64, 1024, 64, tuple(
         Macro("superscalar_sram_1rw_64x128", 64, 128, low, low + 127)
         for low in range(0, 1024, 128)
     )),
@@ -55,14 +55,14 @@ MEMORIES = (
         Macro("superscalar_sram_1rw_8x256", 8, 256, 0, 255, rtsel=2),
         Macro("superscalar_sram_1rw_8x256", 8, 256, 256, 511, rtsel=2),
     )),
-    Memory("tagArray_64x112", 64, 112, 28, (
+    Memory("tag_array_64x112", 64, 112, 28, (
         Macro("superscalar_sram_1rw_64x112", 64, 112, 0, 111),
     )),
-    Memory("dataArrayBanks_64x256", 64, 256, 64, (
+    Memory("data_array_banks_64x256", 64, 256, 64, (
         Macro("superscalar_sram_1rw_64x128", 64, 128, 0, 127),
         Macro("superscalar_sram_1rw_64x128", 64, 128, 128, 255),
     )),
-    Memory("metaArraySram_64x8", 64, 8, 2, (
+    Memory("meta_array_sram_64x8", 64, 8, 2, (
         Macro("superscalar_sram_1rw_64x8", 64, 8, 0, 7),
     )),
 )
@@ -72,7 +72,7 @@ def memories_for_config(name: str) -> tuple[Memory, ...]:
     if name == "baseline":
         return MEMORIES
     overrides = {
-        "dataBanks_64x1024": replace(MEMORIES[1], mask_granularity=128),
+        "data_banks_64x1024": replace(MEMORIES[1], mask_granularity=128),
         "meta_256x128": Memory("meta_256x248", 256, 248, 31, (
             Macro("superscalar_sram_1rw_256x128", 256, 128, 0, 127),
             Macro("superscalar_sram_1rw_256x128", 256, 128, 128, 247),

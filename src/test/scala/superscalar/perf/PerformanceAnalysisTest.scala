@@ -34,7 +34,7 @@ class PerformanceAnalysisTest extends AnyFlatSpec with ChiselScalatestTester {
     test(new PerformanceCounterBank(3, counterWidth = 8, incrementWidth = 4)) { dut =>
       val random = new scala.util.Random(20261201)
       var expected = Vector.fill(3)(BigInt(0))
-      dut.io.control.windowId.poke(1.U)
+      dut.io.control.window_id.poke(1.U)
       for (cycle <- 0 until 160) {
         val clear = cycle % 23 == 0
         val active = cycle < 35 || random.nextBoolean()
@@ -82,13 +82,13 @@ class PerformanceAnalysisTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.control.clear.expect(true.B)
       dut.clock.step()
       dut.io.control.active.expect(true.B)
-      dut.io.control.windowId.expect(1.U)
+      dut.io.control.window_id.expect(1.U)
       dut.io.control.clear.expect(false.B) // A held/nested start cannot clear counters.
       dut.clock.step()
-      dut.io.control.windowId.expect(1.U)
+      dut.io.control.window_id.expect(1.U)
       dut.io.uart.valid.poke(false.B)
       dut.clock.step(4)
-      dut.io.spanCycles.expect(6.U)
+      dut.io.span_cycles.expect(6.U)
       dut.io.uart.valid.poke(true.B)
       dut.io.uart.bits.poke(3.U)
       dut.io.control.dump.expect(true.B)
@@ -97,7 +97,7 @@ class PerformanceAnalysisTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.control.active.expect(false.B)
       dut.io.uart.bits.poke(2.U)
       dut.clock.step()
-      dut.io.control.windowId.expect(2.U)
+      dut.io.control.window_id.expect(2.U)
       dut.io.uart.valid.poke(false.B)
       dut.io.terminal.poke(true.B)
       dut.io.control.dump.expect(true.B)

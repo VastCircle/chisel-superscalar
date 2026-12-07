@@ -14,6 +14,12 @@ simulation, Difftest, and U280 FPGA flows.
 - `generators/`, `Utility/`, and `difftest/`: checked-out submodules.
 - `build/`: generated build and experiment output; it is local-only.
 
+Before making changes, read [CONTRIBUTING.md](CONTRIBUTING.md), the repository
+[agent instructions](AGENTS.md), and the canonical
+[BOOM-inspired naming conventions](docs/NAMING.md). These rules are shared by
+terminal and editor workflows. The [migration record](docs/NAMING-MIGRATION.md)
+maps old names to new names and documents the affected tests and debug tools.
+
 ## Common Commands
 
 ```bash

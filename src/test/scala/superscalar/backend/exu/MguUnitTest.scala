@@ -30,13 +30,13 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
   }
 
   private def request(dut: MguUnit, idx: Int, rs1: BigInt, rs2: BigInt,
-                      fcnOp: UInt, multiply: Boolean = false, flag: Boolean = false): Unit = {
+                      fcn_op: UInt, multiply: Boolean = false, flag: Boolean = false): Unit = {
     zero(dut.io.req.bits)
     dut.io.req.valid.poke(true.B)
     dut.io.req.bits.uop.fu_code(if (multiply) FC_MUL else FC_DIV).poke(true.B)
     dut.io.req.bits.uop.op1_sel.poke(OP1_RS1)
     dut.io.req.bits.uop.op2_sel.poke(OP2_RS2)
-    dut.io.req.bits.uop.fcn_op.poke(fcnOp)
+    dut.io.req.bits.uop.fcn_op.poke(fcn_op)
     dut.io.req.bits.uop.fcn_dw.poke(DW_64)
     dut.io.req.bits.uop.dst_rtype.poke(RT_FIX)
     dut.io.req.bits.uop.ldst.poke((idx % 31 + 1).U)
@@ -49,30 +49,30 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
   }
 
   private def expectResult(dut: MguUnit, idx: Int, data: BigInt, flag: Boolean = false): Unit = {
-    dut.io.writeBack.valid.expect(true.B)
-    dut.io.writeBack.bits.data.expect(data.U(64.W))
-    dut.io.writeBack.bits.pdest.expect((40 + idx).U)
-    dut.io.writeBack.bits.uop.pdst.expect((40 + idx).U)
-    dut.io.writeBack.bits.robPtr.value.expect(idx.U)
-    dut.io.writeBack.bits.robPtr.flag.expect(flag.B)
-    dut.io.writeBack.bits.uop.rob_ptr.value.expect(idx.U)
-    dut.io.writeBack.bits.uop.rob_ptr.flag.expect(flag.B)
-    dut.io.writeBack.bits.debug_pc.expect((BigInt("80000000", 16) + idx * 4).U)
-    dut.io.writeBack.bits.rfWen.expect(true.B)
-    dut.io.writeBack.bits.exception.expect(false.B)
+    dut.io.write_back.valid.expect(true.B)
+    dut.io.write_back.bits.data.expect(data.U(64.W))
+    dut.io.write_back.bits.pdest.expect((40 + idx).U)
+    dut.io.write_back.bits.uop.pdst.expect((40 + idx).U)
+    dut.io.write_back.bits.rob_ptr.value.expect(idx.U)
+    dut.io.write_back.bits.rob_ptr.flag.expect(flag.B)
+    dut.io.write_back.bits.uop.rob_ptr.value.expect(idx.U)
+    dut.io.write_back.bits.uop.rob_ptr.flag.expect(flag.B)
+    dut.io.write_back.bits.debug_pc.expect((BigInt("80000000", 16) + idx * 4).U)
+    dut.io.write_back.bits.rf_wen.expect(true.B)
+    dut.io.write_back.bits.exception.expect(false.B)
   }
 
   private def redirect(dut: MguUnit, idx: Int, flushItself: Boolean = false,
                        flag: Boolean = false): Unit = {
     dut.io.redirect.valid.poke(true.B)
-    dut.io.redirect.bits.robPtr.value.poke(idx.U)
-    dut.io.redirect.bits.robPtr.flag.poke(flag.B)
-    dut.io.redirect.bits.flushItself.poke(flushItself.B)
+    dut.io.redirect.bits.rob_ptr.value.poke(idx.U)
+    dut.io.redirect.bits.rob_ptr.flag.poke(flag.B)
+    dut.io.redirect.bits.flush_itself.poke(flushItself.B)
   }
 
   private def waitForWriteBack(dut: MguUnit, maxCycles: Int = 64): Unit = {
     var cycles = 0
-    while (!dut.io.writeBack.valid.peek().litToBoolean && cycles < maxCycles) {
+    while (!dut.io.write_back.valid.peek().litToBoolean && cycles < maxCycles) {
       dut.clock.step(1)
       cycles += 1
     }
@@ -83,8 +83,8 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
     dut: MguUnit,
     rs1: BigInt,
     rs2: BigInt,
-    fcnOp: UInt,
-    fcnDw: Bool
+    fcn_op: UInt,
+    fcn_dw: Bool
   ): Unit = {
     initDut(dut)
 
@@ -93,8 +93,8 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
     dut.io.req.bits.uop.fu_code(FC_DIV).poke(true.B)
     dut.io.req.bits.uop.op1_sel.poke(OP1_RS1)
     dut.io.req.bits.uop.op2_sel.poke(OP2_RS2)
-    dut.io.req.bits.uop.fcn_op.poke(fcnOp)
-    dut.io.req.bits.uop.fcn_dw.poke(fcnDw)
+    dut.io.req.bits.uop.fcn_op.poke(fcn_op)
+    dut.io.req.bits.uop.fcn_dw.poke(fcn_dw)
     dut.io.req.bits.uop.dst_rtype.poke(RT_FIX)
     dut.io.req.bits.uop.pdst.poke(14.U)
     dut.io.req.bits.prs1_data.poke(rs1.U(64.W))
@@ -109,8 +109,8 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
     dut: MguUnit,
     rs1: BigInt,
     rs2: BigInt,
-    fcnOp: UInt,
-    fcnDw: Bool
+    fcn_op: UInt,
+    fcn_dw: Bool
   ): Unit = {
     initDut(dut)
 
@@ -119,8 +119,8 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
     dut.io.req.bits.uop.fu_code(FC_MUL).poke(true.B)
     dut.io.req.bits.uop.op1_sel.poke(OP1_RS1)
     dut.io.req.bits.uop.op2_sel.poke(OP2_RS2)
-    dut.io.req.bits.uop.fcn_op.poke(fcnOp)
-    dut.io.req.bits.uop.fcn_dw.poke(fcnDw)
+    dut.io.req.bits.uop.fcn_op.poke(fcn_op)
+    dut.io.req.bits.uop.fcn_dw.poke(fcn_dw)
     dut.io.req.bits.uop.dst_rtype.poke(RT_FIX)
     dut.io.req.bits.uop.pdst.poke(14.U)
     dut.io.req.bits.prs1_data.poke(rs1.U(64.W))
@@ -142,7 +142,7 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
       )
 
       waitForWriteBack(dut)
-      dut.io.writeBack.bits.data.expect(0.U)
+      dut.io.write_back.bits.data.expect(0.U)
     }
   }
 
@@ -157,7 +157,7 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
       )
 
       waitForWriteBack(dut)
-      dut.io.writeBack.bits.data.expect(BigInt("00000000000001d1", 16).U)
+      dut.io.write_back.bits.data.expect(BigInt("00000000000001d1", 16).U)
     }
   }
 
@@ -172,7 +172,7 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
       )
 
       waitForWriteBack(dut)
-      dut.io.writeBack.bits.data.expect(BigInt("000000002aaaaaa7", 16).U)
+      dut.io.write_back.bits.data.expect(BigInt("000000002aaaaaa7", 16).U)
     }
   }
 
@@ -185,7 +185,7 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
       expectResult(dut, 1, BigInt("ffffffff80000000", 16))
       dut.clock.step()
       dut.io.req.valid.poke(false.B)
-      dut.io.writeBack.valid.expect(false.B)
+      dut.io.write_back.valid.expect(false.B)
     }
   }
 
@@ -200,7 +200,7 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
       )
 
       waitForWriteBack(dut)
-      dut.io.writeBack.bits.data.expect(BigInt("ffffffff7fff8000", 16).U)
+      dut.io.write_back.bits.data.expect(BigInt("ffffffff7fff8000", 16).U)
     }
   }
 
@@ -214,7 +214,7 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
         dut.clock.step()
       }
       dut.io.req.valid.poke(false.B)
-      dut.io.writeBack.valid.expect(false.B)
+      dut.io.write_back.valid.expect(false.B)
     }
   }
 
@@ -223,11 +223,11 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
       initDut(dut)
       request(dut, 10, 110, 0, FN_REMU)
       redirect(dut, 5)
-      dut.io.writeBack.valid.expect(false.B)
+      dut.io.write_back.valid.expect(false.B)
       dut.clock.step()
       dut.io.req.valid.poke(false.B)
       dut.io.redirect.valid.poke(false.B)
-      dut.io.writeBack.valid.expect(false.B)
+      dut.io.write_back.valid.expect(false.B)
 
       request(dut, 10, 110, 7, FN_DIVU)
       dut.io.req.ready.expect(true.B)
@@ -235,11 +235,11 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
       dut.io.req.valid.poke(false.B)
       dut.clock.step(3)
       redirect(dut, 5)
-      dut.io.writeBack.valid.expect(false.B)
+      dut.io.write_back.valid.expect(false.B)
       dut.clock.step()
       dut.io.redirect.valid.poke(false.B)
       for (_ <- 0 until 40) {
-        dut.io.writeBack.valid.expect(false.B)
+        dut.io.write_back.valid.expect(false.B)
         dut.clock.step()
       }
 
@@ -251,7 +251,7 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
       dut.clock.step()
       dut.io.redirect.valid.poke(false.B)
       for (_ <- 0 until 5) {
-        dut.io.writeBack.valid.expect(false.B)
+        dut.io.write_back.valid.expect(false.B)
         dut.clock.step()
       }
 
@@ -263,7 +263,7 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
       dut.io.req.valid.poke(false.B)
       dut.io.redirect.valid.poke(false.B)
       dut.clock.step()
-      dut.io.writeBack.valid.expect(false.B)
+      dut.io.write_back.valid.expect(false.B)
     }
   }
 
@@ -273,20 +273,20 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
       request(dut, 5, 105, 0, FN_REMU)
       redirect(dut, 5)
       expectResult(dut, 5, 105)
-      dut.io.redirect.bits.flushItself.poke(true.B)
-      dut.io.writeBack.valid.expect(false.B)
+      dut.io.redirect.bits.flush_itself.poke(true.B)
+      dut.io.write_back.valid.expect(false.B)
       dut.clock.step()
       dut.io.req.valid.poke(false.B)
       dut.io.redirect.valid.poke(false.B)
-      dut.io.writeBack.valid.expect(false.B)
+      dut.io.write_back.valid.expect(false.B)
 
       request(dut, 1, 101, 0, FN_REMU, flag = true)
       redirect(dut, p(SSCoreParamsKey).robSize - 2)
-      dut.io.writeBack.valid.expect(false.B)
+      dut.io.write_back.valid.expect(false.B)
       dut.clock.step()
       dut.io.req.valid.poke(false.B)
       dut.io.redirect.valid.poke(false.B)
-      dut.io.writeBack.valid.expect(false.B)
+      dut.io.write_back.valid.expect(false.B)
 
       val olderIdx = p(SSCoreParamsKey).robSize - 3
       request(dut, olderIdx, 129, 0, FN_REMU)
@@ -295,7 +295,7 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
       dut.clock.step()
       dut.io.req.valid.poke(false.B)
       dut.io.redirect.valid.poke(false.B)
-      dut.io.writeBack.valid.expect(false.B)
+      dut.io.write_back.valid.expect(false.B)
     }
   }
 
@@ -317,7 +317,7 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
       request(dut, 5, 100, 7, FN_DIVU)
       redirect(dut, 10, flushItself = true)
       dut.io.req.ready.expect(true.B)
-      dut.io.writeBack.valid.expect(false.B)
+      dut.io.write_back.valid.expect(false.B)
       dut.clock.step()
       dut.io.req.valid.poke(false.B)
       dut.io.redirect.valid.poke(false.B)
@@ -336,8 +336,8 @@ class MguUnitTest extends AnyFlatSpec with ChiselScalatestTester with ScalarOpCo
       var zeroBlocked = false
 
       def tick(): Unit = {
-        if (dut.io.writeBack.valid.peek().litToBoolean) {
-          val idx = dut.io.writeBack.bits.robPtr.value.peek().litValue.toInt
+        if (dut.io.write_back.valid.peek().litToBoolean) {
+          val idx = dut.io.write_back.bits.rob_ptr.value.peek().litValue.toInt
           assert(expected.contains(idx), s"unexpected or duplicate completion for ROB $idx at cycle $cycle")
           expectResult(dut, idx, expected.remove(idx).get)
           completed += 1

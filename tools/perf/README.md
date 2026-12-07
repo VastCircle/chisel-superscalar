@@ -206,4 +206,4 @@ an old prediction hit is not used to authorize rewriting an entire row.
 Its signed offset remains 13 bits: an out-of-range target is declined rather
 than truncated into an apparently valid prediction. The IFU repair path remains
 available for direct JAL misses. GShare responses remain valid until consumed
-by `stageFire(2)` or flushed; standalone tests must drive that consumption.
+by `stage_fire(2)` or flushed; standalone tests must drive that consumption.

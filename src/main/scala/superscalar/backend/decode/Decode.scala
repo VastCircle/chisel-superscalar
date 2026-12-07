@@ -21,7 +21,7 @@ import superscalar.common._
 import superscalar.frontend._
 import superscalar.backend.BackendBundles._
 
-import superscalar.{FTQtoBackendIO}
+import superscalar.{FtqToBackendIO}
 import superscalar.frontend
 
 trait HasFPUCtrlSigs {
@@ -32,8 +32,8 @@ trait HasFPUCtrlSigs {
   val ren3 = Bool()
   val swap12 = Bool()
   val swap23 = Bool()
-  val typeTagIn = UInt(2.W)
-  val typeTagOut = UInt(2.W)
+  val type_tag_in = UInt(2.W)
+  val type_tag_out = UInt(2.W)
   val fromint = Bool()
   val toint = Bool()
   val fastpipe = Bool()
@@ -56,23 +56,23 @@ class Decode(implicit p: Parameters) extends SSModule {
 
   val io = IO(new Bundle {
     // 前端接口
-    val fromFrontend = Flipped(new FTQtoBackendIO) // 前端输入的指令
+    val from_frontend = Flipped(new FtqToBackendIO) // 前端输入的指令
 
     // 到重命名模块
-    val toRename = Vec(ssParams.decodeWidth, Decoupled(new MicroOp))
+    val to_rename = Vec(ssParams.decodeWidth, Decoupled(new MicroOp))
 
   })
 
-  val (fromIfu, toRename) = (io.fromFrontend.ibuf ,io.toRename)
+  val (from_ifu, to_rename) = (io.from_frontend.ibuf ,io.to_rename)
 
   // 握手信号
-  val harazd = io.toRename.map (i => i.valid && !i.ready)
+  val harazd = io.to_rename.map (i => i.valid && !i.ready)
 
   // 可以把ibuffer 和 decode 当成同一个阶段，
   // valid 信号都是直连的
   // valid 信号已经是打了一拍的valid 信号了
   // ibuffer整体的ready信号
-  fromIfu.zip(toRename).map { case (ifu, rename) => 
+  from_ifu.zip(to_rename).map { case (ifu, rename) =>
     ifu.ready := rename.ready
   }
 
@@ -82,17 +82,17 @@ class Decode(implicit p: Parameters) extends SSModule {
   // decoder 不要什么ready 信号吧，应该是一直ready的
   val decoders = Seq.fill(ssParams.decodeWidth)(Module(new DecodeUnit))
 
-  val ifu_valids = fromIfu.map(_.valid)
-  val ifu_bits = fromIfu.map(_.bits)
-  
+  val ifu_valids = from_ifu.map(_.valid)
+  val ifu_bits = from_ifu.map(_.bits)
+
   // decoder 模块输入
   decoders.zip(ifu_valids).zip(ifu_bits).map { case ((decoder, valid), ifu_bit) =>
-    decoder.io.enq := ifu_bit 
+    decoder.io.enq := ifu_bit
   }
 
-  io.toRename.zip(decoders).zipWithIndex.map { case ((rename, decoder),i) =>
+  io.to_rename.zip(decoders).zipWithIndex.map { case ((rename, decoder),i) =>
 
-    rename.valid := ifu_valids(i) 
+    rename.valid := ifu_valids(i)
     rename.bits := decoder.io.deq
 
   }
@@ -110,8 +110,8 @@ class CtrlSigs(implicit p: Parameters) extends Bundle
   val rs2_type        = UInt(2.W) // 源寄存器2类型
   val frs3_en         = Bool()    // 是否使用第三个源寄存器
   val imm_sel         = UInt(IS_N.getWidth.W) // 立即数选择
-  val uses_ldq        = Bool() // 是否使用load queue 
-  val uses_stq        = Bool() // 是否使用Store Queue 
+  val uses_ldq        = Bool() // 是否使用load queue
+  val uses_stq        = Bool() // 是否使用Store Queue
   val is_amo          = Bool() // 是否是原子操作
   val mem_cmd         = UInt(freechips.rocketchip.rocket.M_SZ.W) // 内存命令
   val inst_unique     = Bool() // 是否为唯一指令
@@ -123,7 +123,7 @@ class CtrlSigs(implicit p: Parameters) extends Bundle
   val fp              = new FPUCtrlSigs()  // 浮点控制信号
 
   def decode(inst: UInt, table: Iterable[(BitPat, List[BitPat])]) = {
-    val decoder = freechips.rocketchip.rocket.DecodeLogic(inst, DecodeTables.decode_default, table)
+    val decoder = freechips.rocketchip.rocket.DecodeLogic(inst, DecodeTables.decodeDefault, table)
     val sigs = Seq(
       legal, fp_val, fu_code, dst_type, rs1_type,
       rs2_type, frs3_en, imm_sel, uses_ldq, uses_stq, is_amo,
@@ -131,7 +131,7 @@ class CtrlSigs(implicit p: Parameters) extends Bundle
       inst_unique, block_younger, flush_on_commit, csr_cmd,
       fcn_dw, fcn_op,
       fp.ldst, fp.wen, fp.ren1, fp.ren2, fp.ren3, fp.swap12,
-      fp.swap23, fp.typeTagIn, fp.typeTagOut, fp.fromint, fp.toint, fp.fastpipe, fp.fma,
+      fp.swap23, fp.type_tag_in, fp.type_tag_out, fp.fromint, fp.toint, fp.fastpipe, fp.fma,
       fp.div, fp.sqrt, fp.wflags
     )
     sigs zip decoder map {case(s,d) => s := d}
@@ -160,12 +160,12 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
   uop.connect(io.enq)  // 使用 MicroOp 的 connect 方法从 IBufEntry 初始化
 
 
-  val decode_table = (
-    DecodeTables.X_table ++
-    DecodeTables.F_table ++
-    DecodeTables.FDivSqrt_table ++
-    DecodeTables.X64_table ++
-    DecodeTables.B_table 
+  val decodeTable = (
+    DecodeTables.xTable ++
+    DecodeTables.fTable ++
+    DecodeTables.fDivSqrtTable ++
+    DecodeTables.x64Table ++
+    DecodeTables.bTable
     // (if (usingRoCC) DecodeTables.RoCC_table else Nil)
   )
 
@@ -173,13 +173,13 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
   // 获取指令uop
   val inst = uop.inst
   // 截取寄存器号
-  val LDST = inst(RD_MSB,RD_LSB) 
+  val LDST = inst(RD_MSB,RD_LSB)
   val LRS1 = inst(RS1_MSB,RS1_LSB)
   val LRS2 = inst(RS2_MSB,RS2_LSB)
   val LRS3 = inst(RS3_MSB,RS3_LSB)
 
 
-  val cs = Wire(new CtrlSigs()).decode(inst, decode_table)
+  val cs = Wire(new CtrlSigs()).decode(inst, decodeTable)
 
   // Exception Handling
   // 先不处理异常
@@ -190,12 +190,12 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
   // val sfence = inst === SFENCE_VMA
 
   val cs_legal = cs.legal // 是否是正常的指令
-  val frontendException = io.enq.exception
-  val idIllegalInsn = !cs_legal
-  val decodeException = frontendException || idIllegalInsn
-  val decodeExceptionCause = Mux(
-    frontendException,
-    io.enq.exceptionCause,
+  val frontend_exception = io.enq.exception
+  val id_illegal_insn = !cs_legal
+  val decode_exception = frontend_exception || id_illegal_insn
+  val decode_exception_cause = Mux(
+    frontend_exception,
+    io.enq.exception_cause,
     Causes.illegal_instruction.U(16.W)
   )
 //   dontTouch(cs_legal)
@@ -267,13 +267,13 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
   uop.mem_signed := !inst(14)
   uop.uses_ldq   := cs.uses_ldq
   uop.uses_stq   := cs.uses_stq
-  uop.isAtomic   := cs.is_amo
+  uop.is_atomic   := cs.is_amo
   uop.block_younger := cs.block_younger
   uop.aq         := inst(26)
   uop.rl         := inst(25)
-  uop.exception  := decodeException
-  when (decodeException) {
-    uop.exceptionVec := decodeExceptionCause
+  uop.exception  := decode_exception
+  when (decode_exception) {
+    uop.exception_vec := decode_exception_cause
   }
 
   // uop.is_fence   := inst === FENCE
@@ -319,13 +319,13 @@ class DecodeUnit(implicit p: Parameters) extends SSModule
     uop.csr_cmd := CSR.R
   }
 
-  val csrWillWrite = uop.csr_cmd.isOneOf(CSR.W, CSR.S, CSR.C)
-  when (csrWillWrite) {
+  val csr_will_write = uop.csr_cmd.isOneOf(CSR.W, CSR.S, CSR.C)
+  when (csr_will_write) {
     uop.flush_on_commit := true.B
   }
 
 
-  when (decodeException) {
+  when (decode_exception) {
     uop.iq_type.foreach(_ := false.B)
     uop.fu_code.foreach(_ := false.B)
     uop.iq_type(IQ_INT) := true.B

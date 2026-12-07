@@ -62,7 +62,7 @@ module btb_0_ext (
   assign RW0_rdata[51:48] = high_rdata[3:0];
 endmodule
 
-module dataEvict_ext (
+module data_evict_ext (
   input  [1:0]   RW0_addr,
   input          RW0_clk,
   input  [511:0] RW0_wdata,

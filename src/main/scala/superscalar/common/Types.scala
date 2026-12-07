@@ -31,7 +31,7 @@ class SSBundle(implicit val p: Parameters) extends Bundle
 class CoreInterruptCause(implicit p: Parameters) extends SSBundle {
   val cause = UInt(ssParams.xlen.W)
 }
-    
+
 
 
 abstract class SSModule(implicit val p: Parameters) extends Module
@@ -39,19 +39,19 @@ abstract class SSModule(implicit val p: Parameters) extends Module
     with utility.HasCircularQueuePtrHelper
   {
 
-  def generatePipeControl(lastFire: Bool, thisFire: Bool, thisFlush: Bool, lastFlush: Bool): Bool = {
+  def generatePipeControl(last_fire: Bool, this_fire: Bool, this_flush: Bool, last_flush: Bool): Bool = {
     val valid = RegInit(false.B)
-    when(thisFlush)(valid := false.B)
-      .elsewhen(lastFire && !lastFlush)(valid := true.B)
-      .elsewhen(thisFire)(valid := false.B)
+    when(this_flush)(valid := false.B)
+      .elsewhen(last_fire && !last_flush)(valid := true.B)
+      .elsewhen(this_fire)(valid := false.B)
     valid
   }
 
-  def generatePipeControl(lastFire: Bool, thisFire: Bool, thisFlush: Bool): Bool = {
+  def generatePipeControl(last_fire: Bool, this_fire: Bool, this_flush: Bool): Bool = {
     val valid = RegInit(false.B)
-    when(lastFire)(valid := true.B)
-      .elsewhen(thisFlush)(valid := false.B)
-      .elsewhen(thisFire)(valid := false.B)
+    when(last_fire)(valid := true.B)
+      .elsewhen(this_flush)(valid := false.B)
+      .elsewhen(this_fire)(valid := false.B)
     valid
   }
 

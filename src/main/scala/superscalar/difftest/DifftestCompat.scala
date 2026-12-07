@@ -149,14 +149,14 @@ object DifftestModule {
   }
 
   private def connectData(sink: Data, source: Data): Unit = (sink, source) match {
-    case (sinkRecord: Record, sourceRecord: Record) =>
-      sinkRecord.elements.foreach { case (name, sinkField) =>
-        connectData(sinkField, sourceRecord.elements(name))
+    case (sink_record: Record, source_record: Record) =>
+      sink_record.elements.foreach { case (name, sink_field) =>
+        connectData(sink_field, source_record.elements(name))
       }
-    case (sinkVec: Vec[_], sourceVec: Vec[_]) =>
-      require(sinkVec.length == sourceVec.length, s"Vec length mismatch: ${sinkVec.length} vs ${sourceVec.length}")
-      sinkVec.zip(sourceVec).foreach { case (sinkField, sourceField) =>
-        connectData(sinkField.asInstanceOf[Data], sourceField.asInstanceOf[Data])
+    case (sink_vec: Vec[_], source_vec: Vec[_]) =>
+      require(sink_vec.length == source_vec.length, s"Vec length mismatch: ${sink_vec.length} vs ${source_vec.length}")
+      sink_vec.zip(source_vec).foreach { case (sink_field, source_field) =>
+        connectData(sink_field.asInstanceOf[Data], source_field.asInstanceOf[Data])
       }
     case (_: Element, _: Element) =>
       sink := source

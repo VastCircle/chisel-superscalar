@@ -11,28 +11,28 @@ import superscalar.common._
  */
 class RVCPreDecodeResp(implicit p: Parameters) extends SSBundle {
   val pc = Vec(ssParams.fetchWidth, UInt(ssParams.vaddrBitsExtended.W))
-  val rawInst = Vec(ssParams.fetchWidth, UInt(32.W))
-  val instMask = Vec(ssParams.fetchWidth, Bool())
-  val isRVC = Vec(ssParams.fetchWidth, Bool())
-  val trailingRVI = Bool()
+  val raw_inst = Vec(ssParams.fetchWidth, UInt(32.W))
+  val inst_mask = Vec(ssParams.fetchWidth, Bool())
+  val is_rvc = Vec(ssParams.fetchWidth, Bool())
+  val trailing_rvi = Bool()
 }
 
 class RVCPreDecode(implicit p: Parameters) extends SSModule {
   val io = IO(new Bundle {
-    val basePC = Input(UInt(ssParams.vaddrBitsExtended.W))
-    val fetchMask = Input(UInt(ssParams.fetchWidth.W))
-    val cfiIdx = Input(Valid(UInt(log2Ceil(ssParams.fetchWidth).W)))
+    val base_pc = Input(UInt(ssParams.vaddrBitsExtended.W))
+    val fetch_mask = Input(UInt(ssParams.fetchWidth.W))
+    val cfi_idx = Input(Valid(UInt(log2Ceil(ssParams.fetchWidth).W)))
     val parcels = Input(Vec(ssParams.fetchWidth, UInt(16.W)))
     // A prior fetch packet ended with the low half of an RVI instruction.
     // Slot zero completes that older instruction; the current packet starts
     // decoding at parcel one.
-    val hasPrevHalf = Input(Bool())
-    val prevHalf = Input(UInt(16.W))
-    val prevPC = Input(UInt(ssParams.vaddrBitsExtended.W))
+    val has_prev_half = Input(Bool())
+    val prev_half = Input(UInt(16.W))
+    val prev_pc = Input(UInt(ssParams.vaddrBitsExtended.W))
     val out = Output(new RVCPreDecodeResp)
   })
 
-  val rawInst = VecInit.tabulate(ssParams.fetchWidth) { i =>
+  val raw_inst = VecInit.tabulate(ssParams.fetchWidth) { i =>
     if (i == ssParams.fetchWidth - 1) {
       Cat(0.U(16.W), io.parcels(i))
     } else {
@@ -42,48 +42,48 @@ class RVCPreDecode(implicit p: Parameters) extends SSModule {
   // `fetchMask` is indexed by physical halfword position in the aligned
   // ICache row. A redirect may enter at any position in that row. When slot
   // zero completes a saved half, its parcel cannot also start the new entry.
-  val currentFetchMask = Mux(
-    io.hasPrevHalf,
-    io.fetchMask & ~1.U(ssParams.fetchWidth.W),
-    io.fetchMask
+  val current_fetch_mask = Mux(
+    io.has_prev_half,
+    io.fetch_mask & ~1.U(ssParams.fetchWidth.W),
+    io.fetch_mask
   )
-  val firstCurrentParcel = PriorityEncoder(currentFetchMask)
+  val first_current_parcel = PriorityEncoder(current_fetch_mask)
 
-  val isRVC = VecInit.tabulate(ssParams.fetchWidth) { i =>
-    if (i == 0) Mux(io.hasPrevHalf, false.B, rawInst(i)(1, 0) =/= 3.U)
-    else rawInst(i)(1, 0) =/= 3.U
+  val is_rvc = VecInit.tabulate(ssParams.fetchWidth) { i =>
+    if (i == 0) Mux(io.has_prev_half, false.B, raw_inst(i)(1, 0) =/= 3.U)
+    else raw_inst(i)(1, 0) =/= 3.U
   }
-  val currentCfiValid = io.cfiIdx.valid && currentFetchMask(io.cfiIdx.bits)
+  val current_cfi_valid = io.cfi_idx.valid && current_fetch_mask(io.cfi_idx.bits)
 
   for (i <- 0 until ssParams.fetchWidth) {
-    val startsCurrentPacket = currentFetchMask(i) && firstCurrentParcel === i.U
-    val followsRVC = if (i == 0) {
+    val starts_current_packet = current_fetch_mask(i) && first_current_parcel === i.U
+    val follows_rvc = if (i == 0) {
       false.B
     } else if (i == 1) {
-      !io.hasPrevHalf && io.out.instMask(i - 1) && isRVC(i - 1)
+      !io.has_prev_half && io.out.inst_mask(i - 1) && is_rvc(i - 1)
     } else {
-      io.out.instMask(i - 1) && isRVC(i - 1)
+      io.out.inst_mask(i - 1) && is_rvc(i - 1)
     }
-    val followsRVI = if (i < 2) {
+    val follows_rvi = if (i < 2) {
       false.B
     } else if (i == 2) {
-      !io.hasPrevHalf && io.out.instMask(i - 2) && !isRVC(i - 2)
+      !io.has_prev_half && io.out.inst_mask(i - 2) && !is_rvc(i - 2)
     } else {
-      io.out.instMask(i - 2) && !isRVC(i - 2)
+      io.out.inst_mask(i - 2) && !is_rvc(i - 2)
     }
-    val afterPredictedCfi = currentCfiValid && io.cfiIdx.bits < i.U
+    val after_predicted_cfi = current_cfi_valid && io.cfi_idx.bits < i.U
 
-    io.out.pc(i) := (if (i == 0) Mux(io.hasPrevHalf, io.prevPC, io.basePC) else io.basePC + (i * 2).U)
-    io.out.rawInst(i) := (if (i == 0) Mux(io.hasPrevHalf, Cat(io.parcels(0), io.prevHalf), rawInst(i)) else rawInst(i))
-    io.out.isRVC(i) := isRVC(i)
-    io.out.instMask(i) := (if (i == 0) {
-      Mux(io.hasPrevHalf, true.B,
-        currentFetchMask(i) && (startsCurrentPacket || followsRVC || followsRVI) && !afterPredictedCfi)
+    io.out.pc(i) := (if (i == 0) Mux(io.has_prev_half, io.prev_pc, io.base_pc) else io.base_pc + (i * 2).U)
+    io.out.raw_inst(i) := (if (i == 0) Mux(io.has_prev_half, Cat(io.parcels(0), io.prev_half), raw_inst(i)) else raw_inst(i))
+    io.out.is_rvc(i) := is_rvc(i)
+    io.out.inst_mask(i) := (if (i == 0) {
+      Mux(io.has_prev_half, true.B,
+        current_fetch_mask(i) && (starts_current_packet || follows_rvc || follows_rvi) && !after_predicted_cfi)
     } else {
-      currentFetchMask(i) && (startsCurrentPacket || followsRVC || followsRVI) && !afterPredictedCfi
+      current_fetch_mask(i) && (starts_current_packet || follows_rvc || follows_rvi) && !after_predicted_cfi
     })
   }
 
   val last = ssParams.fetchWidth - 1
-  io.out.trailingRVI := io.out.instMask(last) && !io.out.isRVC(last)
+  io.out.trailing_rvi := io.out.inst_mask(last) && !io.out.is_rvc(last)
 }

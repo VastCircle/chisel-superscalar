@@ -27,21 +27,21 @@ class MegaICacheRefillTest extends AnyFlatSpec with ChiselScalatestTester {
     test(new ICacheMissUnit(config, config.nMSHRs)).withAnnotations(Seq(
       TargetDirAnnotation("build/tests/mega/icache-refill")
     ) ++ MegaTestBackend.annotations) { dut =>
-      clear(dut.io.allocReq.bits)
-      dut.io.allocReq.valid.poke(false.B)
+      clear(dut.io.alloc_req.bits)
+      dut.io.alloc_req.valid.poke(false.B)
       clear(dut.io.mem.d.bits)
       dut.io.mem.d.valid.poke(false.B)
       dut.io.mem.a.ready.poke(true.B)
       dut.io.fencei.poke(false.B)
-      dut.io.probeValid.poke(false.B)
-      dut.io.probePblock.poke(0.U)
+      dut.io.probe_valid.poke(false.B)
+      dut.io.probe_pblock.poke(0.U)
       dut.clock.step()
       for (cancel <- Seq(false, true, false)) {
-        dut.io.allocReq.valid.poke(true.B)
-        dut.io.allocReq.bits.paddr.poke(0x80000000L.U)
-        dut.io.allocReq.ready.expect(true.B)
+        dut.io.alloc_req.valid.poke(true.B)
+        dut.io.alloc_req.bits.paddr.poke(0x80000000L.U)
+        dut.io.alloc_req.ready.expect(true.B)
         dut.clock.step()
-        dut.io.allocReq.valid.poke(false.B)
+        dut.io.alloc_req.valid.poke(false.B)
         dut.io.mem.a.valid.expect(true.B)
         val source = dut.io.mem.a.bits.source.peek().litValue
         dut.clock.step()
@@ -57,13 +57,13 @@ class MegaICacheRefillTest extends AnyFlatSpec with ChiselScalatestTester {
           dut.io.mem.d.bits.size.poke(6.U)
           dut.io.mem.d.bits.source.poke(source.U)
           dut.io.mem.d.bits.data.poke(beats(beat).U)
-          dut.io.fetchResp.valid.expect((beat == 7 && !cancel).B)
-          dut.io.dataWrite.valid.expect((beat == 7 && !cancel).B)
+          dut.io.fetch_resp.valid.expect((beat == 7 && !cancel).B)
+          dut.io.data_write.valid.expect((beat == 7 && !cancel).B)
           if (beat == 7 && !cancel) {
             for (word <- 0 until 4) {
               val expected = beats(word * 2) | (beats(word * 2 + 1) << 64)
-              dut.io.fetchResp.bits.data(word).expect(expected.U)
-              dut.io.dataWrite.data(word).expect(expected.U)
+              dut.io.fetch_resp.bits.data(word).expect(expected.U)
+              dut.io.data_write.data(word).expect(expected.U)
             }
           }
           dut.clock.step()

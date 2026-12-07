@@ -22,19 +22,19 @@ class LoadQueueRAWTest extends AnyFlatSpec with ChiselScalatestTester {
   private def init(dut: LoadQueue): Unit = {
     zero(dut.io.allocate)
     zero(dut.io.commit)
-    zero(dut.io.rawInFlight)
+    zero(dut.io.raw_in_flight)
     zero(dut.io.redirect)
-    zero(dut.io.fromStoreQueue)
+    zero(dut.io.from_store_queue)
     zero(dut.io.mshr_ready)
-    zero(dut.io.tlbWakeup)
-    zero(dut.io.robHead)
+    zero(dut.io.tlb_wakeup)
+    zero(dut.io.rob_head)
     zero(dut.io.uncache.resp.bits)
     dut.io.uncache.resp.valid.poke(false.B)
     dut.io.update.foreach { update =>
       zero(update.bits)
       update.valid.poke(false.B)
     }
-    dut.io.uncacheReq.foreach { req =>
+    dut.io.uncache_reqs.foreach { req =>
       zero(req.bits)
       req.valid.poke(false.B)
     }
@@ -42,16 +42,16 @@ class LoadQueueRAWTest extends AnyFlatSpec with ChiselScalatestTester {
       zero(check.check.bits)
       check.check.valid.poke(false.B)
     }
-    dut.io.uncacheWriteBack.foreach(_.ready.poke(true.B))
+    dut.io.uncache_write_back.foreach(_.ready.poke(true.B))
     dut.io.uncache.req.ready.poke(true.B)
     dut.io.replay.ready.poke(false.B)
-    dut.io.debugSnapshot.poke(false.B)
+    dut.io.debug_snapshot.poke(false.B)
     dut.clock.step()
   }
 
   private def query(dut: LoadQueue): Unit = {
     dut.io.raw_check(0).check.valid.poke(true.B)
-    dut.io.raw_check(0).check.bits.sqIdx.value.poke(5.U)
+    dut.io.raw_check(0).check.bits.stq_ptr.value.poke(5.U)
     dut.io.raw_check(0).check.bits.paddr.poke(0x1002.U)
     dut.io.raw_check(0).check.bits.mask.poke(1.U)
   }
@@ -73,7 +73,7 @@ class LoadQueueRAWTest extends AnyFlatSpec with ChiselScalatestTester {
   ): Unit = {
     val port = dut.io.update(0)
     port.valid.poke(true.B)
-    port.bits.lqIdx.poke(0.U)
+    port.bits.lq_idx.poke(0.U)
     port.bits.vaddr.poke(0x1002.U)
     port.bits.paddr.valid.poke(true.B)
     port.bits.paddr.bits.poke(0x1002.U)
@@ -139,20 +139,20 @@ class LoadQueueRAWTest extends AnyFlatSpec with ChiselScalatestTester {
     test(new LoadQueue(8)) { dut =>
       init(dut)
       allocate(dut)
-      val load = dut.io.rawInFlight(0)
+      val load = dut.io.raw_in_flight(0)
       load.valid.poke(true.B)
       load.bits.paddr.poke(0x1002.U)
       load.bits.uop.pc.poke(0x3456.U)
       load.bits.uop.mem_size.poke(1.U)
       load.bits.uop.stq_ptr.value.poke(6.U)
       load.bits.uop.rob_ptr.value.poke(9.U)
-      load.bits.uop.ftqPtr.value.poke(3.U)
+      load.bits.uop.ftq_ptr.value.poke(3.U)
       query(dut)
       for (_ <- 0 until 3) {
         dut.io.raw_check(0).check.resp.violation.expect(true.B)
         dut.io.raw_check(0).check.resp.pc.expect(0x3456.U)
-        dut.io.raw_check(0).check.resp.robPtr.value.expect(9.U)
-        dut.io.raw_check(0).check.resp.ftqPtr.value.expect(3.U)
+        dut.io.raw_check(0).check.resp.rob_ptr.value.expect(9.U)
+        dut.io.raw_check(0).check.resp.ftq_ptr.value.expect(3.U)
         dut.clock.step()
       }
       load.valid.poke(false.B)
@@ -168,7 +168,7 @@ class LoadQueueRAWTest extends AnyFlatSpec with ChiselScalatestTester {
       init(dut)
       allocate(dut)
       update(dut, success = true)
-      val load = dut.io.rawInFlight(0)
+      val load = dut.io.raw_in_flight(0)
       load.valid.poke(true.B)
       load.bits.paddr.poke(0x1002.U)
       load.bits.uop.pc.poke(0x3456.U)
@@ -188,7 +188,7 @@ class LoadQueueRAWTest extends AnyFlatSpec with ChiselScalatestTester {
   it should "ignore flushed S3 loads and non-overlapping byte masks" in {
     test(new LoadQueue(8)) { dut =>
       init(dut)
-      val load = dut.io.rawInFlight(0)
+      val load = dut.io.raw_in_flight(0)
       load.valid.poke(true.B)
       load.bits.paddr.poke(0x1002.U)
       load.bits.uop.mem_size.poke(1.U)
@@ -200,8 +200,8 @@ class LoadQueueRAWTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.raw_check(0).check.resp.violation.expect(false.B)
       dut.io.raw_check(0).check.bits.paddr.poke(0x1002.U)
       dut.io.redirect.valid.poke(true.B)
-      dut.io.redirect.bits.robPtr.value.poke(9.U)
-      dut.io.redirect.bits.flushItself.poke(true.B)
+      dut.io.redirect.bits.rob_ptr.value.poke(9.U)
+      dut.io.redirect.bits.flush_itself.poke(true.B)
       dut.io.raw_check(0).check.resp.violation.expect(false.B)
     }
   }

@@ -26,32 +26,32 @@ class PTW(implicit p: Parameters) extends SSModule {
   private val pteSizeLog2 = log2Ceil(pteSizeBytes)
   private val ppnBits = MmuConstants.ppnBits
 
-  private val sIdle :: sSendMem :: sWaitResp :: sReplay :: sResp :: Nil = Enum(5)
-  private val state = RegInit(sIdle)
+  private val s_idle :: s_send_mem :: s_wait_resp :: s_replay :: s_resp :: Nil = Enum(5)
+  private val state = RegInit(s_idle)
 
-  private val reqReg = Reg(new PTWReq)
-  private val satpReg = Reg(UInt(ssParams.xlen.W))
-  private val mstatusReg = Reg(UInt(ssParams.xlen.W))
-  private val privModeReg = Reg(UInt(2.W))
-  private val pmpcfgReg = Reg(Vec(4, UInt(ssParams.xlen.W)))
-  private val pmpaddrReg = Reg(Vec(8, UInt(ssParams.xlen.W)))
-  private val pmpmaskReg = Reg(Vec(8, UInt(PAddrBits.W)))
+  private val req_reg = Reg(new PTWReq)
+  private val satp_reg = Reg(UInt(ssParams.xlen.W))
+  private val mstatus_reg = Reg(UInt(ssParams.xlen.W))
+  private val priv_mode_reg = Reg(UInt(2.W))
+  private val pmpcfg_reg = Reg(Vec(4, UInt(ssParams.xlen.W)))
+  private val pmpaddr_reg = Reg(Vec(8, UInt(ssParams.xlen.W)))
+  private val pmpmask_reg = Reg(Vec(8, UInt(pAddrBits.W)))
 
-  private val levelReg = Reg(UInt(2.W))
-  private val tablePpnReg = Reg(UInt(ppnBits.W))
-  private val pteAddrReg = Reg(UInt(PAddrBits.W))
-  private val dropRespReg = RegInit(false.B)
+  private val level_reg = Reg(UInt(2.W))
+  private val table_ppn_reg = Reg(UInt(ppnBits.W))
+  private val pte_addr_reg = Reg(UInt(pAddrBits.W))
+  private val drop_resp_reg = RegInit(false.B)
 
-  private val respReg = RegInit(0.U.asTypeOf(Valid(new PTWResp)))
+  private val resp_reg = RegInit(0.U.asTypeOf(Valid(new PTWResp)))
 
-  private val walkChecker = Module(new PmaPmpChecker)
-  walkChecker.io.paddr := pteAddrReg
-  walkChecker.io.size := pteSizeLog2.U
-  walkChecker.io.access := MmuAccessType.load
-  walkChecker.io.privMode := PrivMode.S
-  walkChecker.io.pmpcfg := pmpcfgReg
-  walkChecker.io.pmpaddr := pmpaddrReg
-  walkChecker.io.pmpmask := pmpmaskReg
+  private val walk_checker = Module(new PmaPmpChecker)
+  walk_checker.io.paddr := pte_addr_reg
+  walk_checker.io.size := pteSizeLog2.U
+  walk_checker.io.access := MmuAccessType.load
+  walk_checker.io.priv_mode := PrivMode.S
+  walk_checker.io.pmpcfg := pmpcfg_reg
+  walk_checker.io.pmpaddr := pmpaddr_reg
+  walk_checker.io.pmpmask := pmpmask_reg
 
   private def vpn(level: UInt, vaddr: UInt): UInt = {
     val vpn0 = vaddr(20, 12)
@@ -64,154 +64,154 @@ class PTW(implicit p: Parameters) extends SSModule {
     ))
   }
 
-  private val currPteAddr = Cat(tablePpnReg, 0.U(MmuConstants.pageOffsetBits.W)) +
-    (vpn(levelReg, reqReg.vaddr) << pteSizeLog2.U)
+  private val curr_pte_addr = Cat(table_ppn_reg, 0.U(MmuConstants.pageOffsetBits.W)) +
+    (vpn(level_reg, req_reg.vaddr) << pteSizeLog2.U)
 
-  io.req.ready := state === sIdle
+  io.req.ready := state === s_idle
 
-  io.resp := respReg
+  io.resp := resp_reg
 
-  io.mem.req.valid := state === sSendMem && walkChecker.io.allow && !io.flush
-  io.mem.req.bits.paddr := pteAddrReg
+  io.mem.req.valid := state === s_send_mem && walk_checker.io.allow && !io.flush
+  io.mem.req.bits.paddr := pte_addr_reg
 
   private def clearResp(): Unit = {
-    respReg.valid := false.B
-    respReg.bits := 0.U.asTypeOf(new PTWResp)
+    resp_reg.valid := false.B
+    resp_reg.bits := 0.U.asTypeOf(new PTWResp)
   }
 
-  private def satpAsid(): UInt = satpReg(59, 44)
+  private def satpAsid(): UInt = satp_reg(59, 44)
 
   private def finishPageFault(): Unit = {
-    respReg.valid := true.B
-    respReg.bits.targetIsInst := reqReg.targetIsInst
-    respReg.bits.refill.vpn := reqReg.vaddr(38, 12)
-    respReg.bits.refill.ppn := 0.U
-    respReg.bits.refill.asid := satpAsid()
-    respReg.bits.refill.level := 0.U
-    respReg.bits.refill.r := false.B
-    respReg.bits.refill.w := false.B
-    respReg.bits.refill.x := false.B
-    respReg.bits.refill.u := false.B
-    respReg.bits.refill.g := false.B
-    respReg.bits.refill.a := false.B
-    respReg.bits.refill.d := false.B
-    respReg.bits.refill.pageFault := true.B
-    respReg.bits.refill.accessFault := false.B
-    state := sResp
+    resp_reg.valid := true.B
+    resp_reg.bits.target_is_inst := req_reg.target_is_inst
+    resp_reg.bits.refill.vpn := req_reg.vaddr(38, 12)
+    resp_reg.bits.refill.ppn := 0.U
+    resp_reg.bits.refill.asid := satpAsid()
+    resp_reg.bits.refill.level := 0.U
+    resp_reg.bits.refill.r := false.B
+    resp_reg.bits.refill.w := false.B
+    resp_reg.bits.refill.x := false.B
+    resp_reg.bits.refill.u := false.B
+    resp_reg.bits.refill.g := false.B
+    resp_reg.bits.refill.a := false.B
+    resp_reg.bits.refill.d := false.B
+    resp_reg.bits.refill.page_fault := true.B
+    resp_reg.bits.refill.access_fault := false.B
+    state := s_resp
   }
 
   private def finishAccessFault(): Unit = {
-    respReg.valid := true.B
-    respReg.bits.targetIsInst := reqReg.targetIsInst
-    respReg.bits.refill.vpn := reqReg.vaddr(38, 12)
-    respReg.bits.refill.ppn := 0.U
-    respReg.bits.refill.asid := satpAsid()
-    respReg.bits.refill.level := 0.U
-    respReg.bits.refill.r := false.B
-    respReg.bits.refill.w := false.B
-    respReg.bits.refill.x := false.B
-    respReg.bits.refill.u := false.B
-    respReg.bits.refill.g := false.B
-    respReg.bits.refill.a := false.B
-    respReg.bits.refill.d := false.B
-    respReg.bits.refill.pageFault := false.B
-    respReg.bits.refill.accessFault := true.B
-    state := sResp
+    resp_reg.valid := true.B
+    resp_reg.bits.target_is_inst := req_reg.target_is_inst
+    resp_reg.bits.refill.vpn := req_reg.vaddr(38, 12)
+    resp_reg.bits.refill.ppn := 0.U
+    resp_reg.bits.refill.asid := satpAsid()
+    resp_reg.bits.refill.level := 0.U
+    resp_reg.bits.refill.r := false.B
+    resp_reg.bits.refill.w := false.B
+    resp_reg.bits.refill.x := false.B
+    resp_reg.bits.refill.u := false.B
+    resp_reg.bits.refill.g := false.B
+    resp_reg.bits.refill.a := false.B
+    resp_reg.bits.refill.d := false.B
+    resp_reg.bits.refill.page_fault := false.B
+    resp_reg.bits.refill.access_fault := true.B
+    state := s_resp
   }
 
   private def finishLeaf(pte: UInt): Unit = {
-    respReg.valid := true.B
-    respReg.bits.targetIsInst := reqReg.targetIsInst
-    respReg.bits.refill.vpn := reqReg.vaddr(38, 12)
-    respReg.bits.refill.ppn := pte(10 + ppnBits - 1, 10)
-    respReg.bits.refill.asid := satpAsid()
-    respReg.bits.refill.level := levelReg
-    respReg.bits.refill.r := pte(1)
-    respReg.bits.refill.w := pte(2)
-    respReg.bits.refill.x := pte(3)
-    respReg.bits.refill.u := pte(4)
-    respReg.bits.refill.g := pte(5)
-    respReg.bits.refill.a := pte(6)
-    respReg.bits.refill.d := pte(7)
-    respReg.bits.refill.pageFault := false.B
-    respReg.bits.refill.accessFault := false.B
-    state := sResp
+    resp_reg.valid := true.B
+    resp_reg.bits.target_is_inst := req_reg.target_is_inst
+    resp_reg.bits.refill.vpn := req_reg.vaddr(38, 12)
+    resp_reg.bits.refill.ppn := pte(10 + ppnBits - 1, 10)
+    resp_reg.bits.refill.asid := satpAsid()
+    resp_reg.bits.refill.level := level_reg
+    resp_reg.bits.refill.r := pte(1)
+    resp_reg.bits.refill.w := pte(2)
+    resp_reg.bits.refill.x := pte(3)
+    resp_reg.bits.refill.u := pte(4)
+    resp_reg.bits.refill.g := pte(5)
+    resp_reg.bits.refill.a := pte(6)
+    resp_reg.bits.refill.d := pte(7)
+    resp_reg.bits.refill.page_fault := false.B
+    resp_reg.bits.refill.access_fault := false.B
+    state := s_resp
   }
 
   clearResp()
 
   when (io.flush) {
-    when (state === sSendMem) {
-      state := sIdle
-    } .elsewhen (state === sWaitResp || state === sReplay) {
-      dropRespReg := true.B
+    when (state === s_send_mem) {
+      state := s_idle
+    } .elsewhen (state === s_wait_resp || state === s_replay) {
+      drop_resp_reg := true.B
     }
   }
 
-  when (state === sIdle && io.req.fire) {
-    reqReg := io.req.bits
-    satpReg := io.csr.satp
-    mstatusReg := io.csr.mstatus
-    privModeReg := io.csr.privMode
-    pmpcfgReg := io.csr.pmpcfg
-    pmpaddrReg := io.csr.pmpaddr
-    pmpmaskReg := io.csr.pmpmask
-    levelReg := 2.U
-    tablePpnReg := io.csr.satp(ppnBits - 1, 0)
-    pteAddrReg := Cat(io.csr.satp(ppnBits - 1, 0), 0.U(MmuConstants.pageOffsetBits.W)) +
+  when (state === s_idle && io.req.fire) {
+    req_reg := io.req.bits
+    satp_reg := io.csr.satp
+    mstatus_reg := io.csr.mstatus
+    priv_mode_reg := io.csr.priv_mode
+    pmpcfg_reg := io.csr.pmpcfg
+    pmpaddr_reg := io.csr.pmpaddr
+    pmpmask_reg := io.csr.pmpmask
+    level_reg := 2.U
+    table_ppn_reg := io.csr.satp(ppnBits - 1, 0)
+    pte_addr_reg := Cat(io.csr.satp(ppnBits - 1, 0), 0.U(MmuConstants.pageOffsetBits.W)) +
       (vpn(2.U, io.req.bits.vaddr) << pteSizeLog2.U)
-    state := sSendMem
+    state := s_send_mem
   }
 
-  when (state === sSendMem && !walkChecker.io.allow) {
+  when (state === s_send_mem && !walk_checker.io.allow) {
     finishAccessFault()
   }
 
-  when (state === sSendMem && io.mem.req.fire) {
-    state := sWaitResp
+  when (state === s_send_mem && io.mem.req.fire) {
+    state := s_wait_resp
   }
 
-  when (state === sWaitResp && io.mem.resp.valid) {
+  when (state === s_wait_resp && io.mem.resp.valid) {
     val pte = io.mem.resp.bits.data
-    val pteV = pte(0)
-    val pteR = pte(1)
-    val pteW = pte(2)
-    val pteX = pte(3)
-    val isLeaf = pteR || pteX
-    val ptePpn = pte(10 + ppnBits - 1, 10)
-    val misalignedSuperpage = MuxLookup(levelReg, false.B)(Seq(
+    val pte_v = pte(0)
+    val pte_r = pte(1)
+    val pte_w = pte(2)
+    val pte_x = pte(3)
+    val is_leaf = pte_r || pte_x
+    val pte_ppn = pte(10 + ppnBits - 1, 10)
+    val misaligned_superpage = MuxLookup(level_reg, false.B)(Seq(
       0.U -> false.B,
-      1.U -> ptePpn(8, 0).orR,
-      2.U -> ptePpn(17, 0).orR
+      1.U -> pte_ppn(8, 0).orR,
+      2.U -> pte_ppn(17, 0).orR
     ))
 
-    when (dropRespReg) {
-      dropRespReg := false.B
-      state := sIdle
+    when (drop_resp_reg) {
+      drop_resp_reg := false.B
+      state := s_idle
     } .elsewhen (io.mem.resp.bits.replay || io.mem.replay || io.mem.resp.bits.miss) {
-      state := sReplay
-    } .elsewhen (!pteV || (!pteR && pteW)) {
+      state := s_replay
+    } .elsewhen (!pte_v || (!pte_r && pte_w)) {
       finishPageFault()
-    } .elsewhen (isLeaf && misalignedSuperpage) {
+    } .elsewhen (is_leaf && misaligned_superpage) {
       finishPageFault()
-    } .elsewhen (isLeaf) {
+    } .elsewhen (is_leaf) {
       finishLeaf(pte)
-    } .elsewhen (levelReg === 0.U) {
+    } .elsewhen (level_reg === 0.U) {
       finishPageFault()
     } .otherwise {
-      levelReg := levelReg - 1.U
-      tablePpnReg := ptePpn
-      pteAddrReg := Cat(ptePpn, 0.U(MmuConstants.pageOffsetBits.W)) +
-        (vpn(levelReg - 1.U, reqReg.vaddr) << pteSizeLog2.U)
-      state := sSendMem
+      level_reg := level_reg - 1.U
+      table_ppn_reg := pte_ppn
+      pte_addr_reg := Cat(pte_ppn, 0.U(MmuConstants.pageOffsetBits.W)) +
+        (vpn(level_reg - 1.U, req_reg.vaddr) << pteSizeLog2.U)
+      state := s_send_mem
     }
   }
 
-  when (state === sReplay) {
-    state := sSendMem
+  when (state === s_replay) {
+    state := s_send_mem
   }
 
-  when (state === sResp) {
-    state := sIdle
+  when (state === s_resp) {
+    state := s_idle
   }
 }

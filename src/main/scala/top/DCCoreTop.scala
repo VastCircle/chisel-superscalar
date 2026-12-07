@@ -32,11 +32,11 @@ class DCCoreTop(implicit p: Parameters) extends SSModule {
 
   core.io.imem <> io.imem
   core.io.dmem <> io.dmem
-  core.io.uncacheMem <> io.uncacheMem
-  core.io.ptwMem <> io.ptwMem
+  core.io.uncache_mem <> io.uncacheMem
+  core.io.ptw_mem <> io.ptwMem
 
-  core.io.hartId := 0.U
-  core.io.initPC := "h80000000".U(ssParams.vaddrBitsExtended.W)
+  core.io.hart_id := 0.U
+  core.io.init_pc := "h80000000".U(ssParams.vaddrBitsExtended.W)
   core.io.start := true.B
   core.io.interrupts := 0.U.asTypeOf(core.io.interrupts)
   core.io.time.valid := false.B

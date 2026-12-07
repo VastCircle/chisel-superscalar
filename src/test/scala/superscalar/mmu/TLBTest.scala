@@ -16,7 +16,7 @@ class TLBTest extends AnyFlatSpec with ChiselScalatestTester {
   private def initCsr(dut: TLB, satp: BigInt = 0): Unit = {
     dut.io.csr.satp.poke(satp.U)
     dut.io.csr.mstatus.poke(0.U)
-    dut.io.csr.privMode.poke(PrivMode.M)
+    dut.io.csr.priv_mode.poke(PrivMode.M)
     dut.io.csr.pmpcfg.foreach(_.poke(0.U))
     dut.io.csr.pmpaddr.foreach(_.poke(0.U))
     dut.io.flush.poke(false.B)
@@ -25,7 +25,7 @@ class TLBTest extends AnyFlatSpec with ChiselScalatestTester {
     dut.io.lookup(0).bits.vaddr.poke(0.U)
     dut.io.lookup(0).bits.cmd.poke(0.U)
     dut.io.lookup(0).bits.access.poke(MmuAccessType.load)
-    dut.io.lookup(0).bits.isPaddr.poke(false.B)
+    dut.io.lookup(0).bits.is_paddr.poke(false.B)
   }
 
   private def issueReq(dut: TLB, vaddr: BigInt, access: UInt, cmd: UInt = M_XRD, isPaddr: Boolean = false): Unit = {
@@ -33,7 +33,7 @@ class TLBTest extends AnyFlatSpec with ChiselScalatestTester {
     dut.io.lookup(0).bits.vaddr.poke(vaddr.U)
     dut.io.lookup(0).bits.cmd.poke(cmd)
     dut.io.lookup(0).bits.access.poke(access)
-    dut.io.lookup(0).bits.isPaddr.poke(isPaddr.B)
+    dut.io.lookup(0).bits.is_paddr.poke(isPaddr.B)
     dut.clock.step()
     dut.io.lookup(0).valid.poke(false.B)
   }
@@ -63,8 +63,8 @@ class TLBTest extends AnyFlatSpec with ChiselScalatestTester {
     dut.io.refill.bits.g.poke(false.B)
     dut.io.refill.bits.a.poke(a.B)
     dut.io.refill.bits.d.poke(d.B)
-    dut.io.refill.bits.pageFault.poke(pageFault.B)
-    dut.io.refill.bits.accessFault.poke(accessFault.B)
+    dut.io.refill.bits.page_fault.poke(pageFault.B)
+    dut.io.refill.bits.access_fault.poke(accessFault.B)
     dut.clock.step()
     dut.io.refill.valid.poke(false.B)
   }
@@ -87,7 +87,7 @@ class TLBTest extends AnyFlatSpec with ChiselScalatestTester {
   it should "translate a refilled Sv39 leaf entry" in {
     test(new TLB(4, 1)) { dut =>
       initCsr(dut, satp = BigInt("8000000000000001", 16))
-      dut.io.csr.privMode.poke(PrivMode.S)
+      dut.io.csr.priv_mode.poke(PrivMode.S)
 
       val vaddr = BigInt("0000000080001000", 16)
       refillLeaf(dut, vpn = vaddr >> 12, ppn = BigInt("80002", 16))
@@ -103,7 +103,7 @@ class TLBTest extends AnyFlatSpec with ChiselScalatestTester {
   it should "raise page fault when A/D bits deny the access" in {
     test(new TLB(4, 1)) { dut =>
       initCsr(dut, satp = BigInt("8000000000000001", 16))
-      dut.io.csr.privMode.poke(PrivMode.S)
+      dut.io.csr.priv_mode.poke(PrivMode.S)
 
       val vaddr = BigInt("0000000080002000", 16)
       refillLeaf(dut, vpn = vaddr >> 12, ppn = BigInt("80003", 16), d = false)
@@ -111,58 +111,58 @@ class TLBTest extends AnyFlatSpec with ChiselScalatestTester {
       issueReq(dut, vaddr, MmuAccessType.store, cmd = M_XWR)
       dut.io.resp(0).miss.expect(false.B)
       dut.io.resp(0).exception.expect(true.B)
-      dut.io.resp(0).excCause.expect(Causes.store_page_fault.U)
+      dut.io.resp(0).exc_cause.expect(Causes.store_page_fault.U)
     }
   }
 
   it should "derive cached fault causes from the current access type" in {
     test(new TLB(4, 1)) { dut =>
       initCsr(dut, satp = BigInt("8000000000000001", 16))
-      dut.io.csr.privMode.poke(PrivMode.S)
+      dut.io.csr.priv_mode.poke(PrivMode.S)
 
       val vaddr = BigInt("0000000080004000", 16)
       refillLeaf(dut, vpn = vaddr >> 12, ppn = BigInt("80005", 16), pageFault = true)
 
       issueReq(dut, vaddr, MmuAccessType.fetch, cmd = 0.U)
       dut.io.resp(0).exception.expect(true.B)
-      dut.io.resp(0).excCause.expect(Causes.fetch_page_fault.U)
+      dut.io.resp(0).exc_cause.expect(Causes.fetch_page_fault.U)
 
       issueReq(dut, vaddr, MmuAccessType.load)
       dut.io.resp(0).exception.expect(true.B)
-      dut.io.resp(0).excCause.expect(Causes.load_page_fault.U)
+      dut.io.resp(0).exc_cause.expect(Causes.load_page_fault.U)
 
       issueReq(dut, vaddr, MmuAccessType.store, cmd = M_XWR)
       dut.io.resp(0).exception.expect(true.B)
-      dut.io.resp(0).excCause.expect(Causes.store_page_fault.U)
+      dut.io.resp(0).exc_cause.expect(Causes.store_page_fault.U)
     }
   }
 
   it should "derive cached access-fault causes from the current access type" in {
     test(new TLB(4, 1)) { dut =>
       initCsr(dut, satp = BigInt("8000000000000001", 16))
-      dut.io.csr.privMode.poke(PrivMode.S)
+      dut.io.csr.priv_mode.poke(PrivMode.S)
 
       val vaddr = BigInt("0000000080005000", 16)
       refillLeaf(dut, vpn = vaddr >> 12, ppn = BigInt("80006", 16), accessFault = true)
 
       issueReq(dut, vaddr, MmuAccessType.fetch, cmd = 0.U)
       dut.io.resp(0).exception.expect(true.B)
-      dut.io.resp(0).excCause.expect(Causes.fetch_access.U)
+      dut.io.resp(0).exc_cause.expect(Causes.fetch_access.U)
 
       issueReq(dut, vaddr, MmuAccessType.load)
       dut.io.resp(0).exception.expect(true.B)
-      dut.io.resp(0).excCause.expect(Causes.load_access.U)
+      dut.io.resp(0).exc_cause.expect(Causes.load_access.U)
 
       issueReq(dut, vaddr, MmuAccessType.store, cmd = M_XWR)
       dut.io.resp(0).exception.expect(true.B)
-      dut.io.resp(0).excCause.expect(Causes.store_access.U)
+      dut.io.resp(0).exc_cause.expect(Causes.store_access.U)
     }
   }
 
   it should "drop cached entries after sfence" in {
     test(new TLB(4, 1)) { dut =>
       initCsr(dut, satp = BigInt("8000000000000001", 16))
-      dut.io.csr.privMode.poke(PrivMode.S)
+      dut.io.csr.priv_mode.poke(PrivMode.S)
 
       val vaddr = BigInt("0000000080003000", 16)
       refillLeaf(dut, vpn = vaddr >> 12, ppn = BigInt("80004", 16))

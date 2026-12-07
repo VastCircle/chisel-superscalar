@@ -27,15 +27,15 @@ class StoreRAWPipelineTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   private def init(dut: StoreUnit): Unit = {
-    zero(dut.io.memReq.bits)
+    zero(dut.io.mem_req.bits)
     zero(dut.io.replay.bits)
     zero(dut.io.redirect)
     zero(dut.io.tlb.resp)
     zero(dut.io.lq_raw.check.resp)
-    dut.io.memReq.valid.poke(false.B)
+    dut.io.mem_req.valid.poke(false.B)
     dut.io.replay.valid.poke(false.B)
     dut.io.sq.update_addr.ready.poke(true.B)
-    dut.io.writeBack.ready.poke(true.B)
+    dut.io.write_back.ready.poke(true.B)
     dut.io.tlb.resp.paddr.poke(0x1000.U)
     dut.io.tlb.resp.cacheable.poke(true.B)
     dut.io.tlb.resp.pmp_valid.poke(true.B)
@@ -46,15 +46,15 @@ class StoreRAWPipelineTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   private def request(dut: StoreUnit, pc: Int = 0x2000, rob: Int = 3): Unit = {
-    dut.io.memReq.bits.vaddr.poke(0x1000.U)
-    dut.io.memReq.bits.uop.pc.poke(pc.U)
-    dut.io.memReq.bits.uop.rob_ptr.value.poke(rob.U)
-    dut.io.memReq.bits.uop.stq_ptr.value.poke(5.U)
-    dut.io.memReq.bits.uop.mem_size.poke(3.U)
-    dut.io.memReq.valid.poke(true.B)
-    dut.io.memReq.ready.expect(true.B)
+    dut.io.mem_req.bits.vaddr.poke(0x1000.U)
+    dut.io.mem_req.bits.uop.pc.poke(pc.U)
+    dut.io.mem_req.bits.uop.rob_ptr.value.poke(rob.U)
+    dut.io.mem_req.bits.uop.stq_ptr.value.poke(5.U)
+    dut.io.mem_req.bits.uop.mem_size.poke(3.U)
+    dut.io.mem_req.valid.poke(true.B)
+    dut.io.mem_req.ready.expect(true.B)
     dut.clock.step()
-    dut.io.memReq.valid.poke(false.B)
+    dut.io.mem_req.valid.poke(false.B)
   }
 
   private def enterS2(dut: StoreUnit, pc: Int = 0x2000, rob: Int = 3): Unit = {
@@ -62,7 +62,7 @@ class StoreRAWPipelineTest extends AnyFlatSpec with ChiselScalatestTester {
     dut.clock.step()
     dut.io.lq_raw.check.valid.expect(true.B)
     dut.io.lq_raw.check.bits.paddr.expect(0x1000.U)
-    dut.io.writeBack.valid.expect(false.B)
+    dut.io.write_back.valid.expect(false.B)
   }
 
   private def candidate(
@@ -75,11 +75,11 @@ class StoreRAWPipelineTest extends AnyFlatSpec with ChiselScalatestTester {
   ): Unit = {
     val response = dut.io.lq_raw.check.resp(group)
     response.violation.poke(true.B)
-    response.ldIdx.value.poke(lq.U)
-    response.ldIdx.flag.poke(flag.B)
-    response.robPtr.value.poke(rob.U)
-    response.ftqPtr.value.poke((group + 1).U)
-    response.stIdx.value.poke((group + 6).U)
+    response.ldq_ptr.value.poke(lq.U)
+    response.ldq_ptr.flag.poke(flag.B)
+    response.rob_ptr.value.poke(rob.U)
+    response.ftq_ptr.value.poke((group + 1).U)
+    response.stq_ptr.value.poke((group + 6).U)
     response.pc.poke(pc.U)
   }
 
@@ -95,24 +95,24 @@ class StoreRAWPipelineTest extends AnyFlatSpec with ChiselScalatestTester {
       candidate(dut, 3, 26, 0x3026)
       candidate(dut, 4, 14, 0x3014)
       dut.clock.step()
-      dut.io.writeBack.ready.poke(false.B)
+      dut.io.write_back.ready.poke(false.B)
       // The live LQ/bypass responses now describe other instructions.
       zero(dut.io.lq_raw.check.resp)
       candidate(dut, 4, 0, 0xdead)
       for (_ <- 0 until 4) {
-        dut.io.writeBack.valid.expect(true.B)
-        dut.io.writeBack.bits.uop.pc.expect(0x2000.U)
+        dut.io.write_back.valid.expect(true.B)
+        dut.io.write_back.bits.uop.pc.expect(0x2000.U)
         dut.io.sq.redirect.valid.expect(true.B)
         dut.io.sq.redirect.bits.target.expect(0x3009.U)
-        dut.io.sq.redirect.bits.ldqPtr.value.expect(9.U)
-        dut.io.sq.redirect.bits.robPtr.value.expect(19.U)
-        dut.io.sq.redirect.bits.ftqPtr.value.expect(2.U)
-        dut.io.sq.redirect.bits.stqPtr.value.expect(7.U)
+        dut.io.sq.redirect.bits.ldq_ptr.value.expect(9.U)
+        dut.io.sq.redirect.bits.rob_ptr.value.expect(19.U)
+        dut.io.sq.redirect.bits.ftq_ptr.value.expect(2.U)
+        dut.io.sq.redirect.bits.stq_ptr.value.expect(7.U)
         dut.clock.step()
       }
-      dut.io.writeBack.ready.poke(true.B)
+      dut.io.write_back.ready.poke(true.B)
       dut.clock.step()
-      dut.io.writeBack.valid.expect(false.B)
+      dut.io.write_back.valid.expect(false.B)
       dut.io.sq.redirect.valid.expect(false.B)
     }
   }
@@ -125,7 +125,7 @@ class StoreRAWPipelineTest extends AnyFlatSpec with ChiselScalatestTester {
       candidate(dut, 0, 2, 0x4002, flag = true)
       candidate(dut, 4, 31, 0x4031)
       dut.clock.step(3)
-      dut.io.writeBack.valid.expect(false.B)
+      dut.io.write_back.valid.expect(false.B)
       dut.io.sq.redirect.valid.expect(false.B)
       candidate(dut, 4, 30, 0x4030)
       dut.io.sq.update_addr.ready.poke(true.B)
@@ -133,8 +133,8 @@ class StoreRAWPipelineTest extends AnyFlatSpec with ChiselScalatestTester {
       zero(dut.io.lq_raw.check.resp)
       dut.io.sq.redirect.valid.expect(true.B)
       dut.io.sq.redirect.bits.target.expect(0x4030.U)
-      dut.io.sq.redirect.bits.ldqPtr.value.expect(30.U)
-      dut.io.sq.redirect.bits.ldqPtr.flag.expect(false.B)
+      dut.io.sq.redirect.bits.ldq_ptr.value.expect(30.U)
+      dut.io.sq.redirect.bits.ldq_ptr.flag.expect(false.B)
     }
   }
 
@@ -146,20 +146,20 @@ class StoreRAWPipelineTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.lq_raw.check.valid.expect(true.B)
       candidate(dut, 2, 17, 0x5017)
       dut.clock.step()
-      dut.io.writeBack.valid.expect(true.B)
-      dut.io.writeBack.bits.uop.pc.expect(0x2100.U)
+      dut.io.write_back.valid.expect(true.B)
+      dut.io.write_back.bits.uop.pc.expect(0x2100.U)
       dut.io.sq.redirect.bits.target.expect(0x5017.U)
       zero(dut.io.lq_raw.check.resp)
       candidate(dut, 4, 18, 0x5018)
       // Updating the second response must not disturb the first store's S3.
       dut.io.sq.redirect.bits.target.expect(0x5017.U)
       dut.clock.step()
-      dut.io.writeBack.valid.expect(true.B)
-      dut.io.writeBack.bits.uop.pc.expect(0x2200.U)
+      dut.io.write_back.valid.expect(true.B)
+      dut.io.write_back.bits.uop.pc.expect(0x2200.U)
       dut.io.sq.redirect.valid.expect(true.B)
       dut.io.sq.redirect.bits.target.expect(0x5018.U)
       dut.clock.step()
-      dut.io.writeBack.valid.expect(false.B)
+      dut.io.write_back.valid.expect(false.B)
       dut.io.sq.redirect.valid.expect(false.B)
     }
   }
@@ -171,10 +171,10 @@ class StoreRAWPipelineTest extends AnyFlatSpec with ChiselScalatestTester {
       candidate(dut, 1, 9, 0x6009, rob = 19)
       dut.clock.step()
       dut.io.redirect.valid.poke(true.B)
-      dut.io.redirect.bits.robPtr.value.poke(19.U)
-      dut.io.redirect.bits.flushItself.poke(true.B)
+      dut.io.redirect.bits.rob_ptr.value.poke(19.U)
+      dut.io.redirect.bits.flush_itself.poke(true.B)
       dut.io.sq.redirect.valid.expect(false.B)
-      dut.io.writeBack.valid.expect(true.B)
+      dut.io.write_back.valid.expect(true.B)
       dut.clock.step()
       dut.io.redirect.valid.poke(false.B)
       zero(dut.io.lq_raw.check.resp)
@@ -184,9 +184,9 @@ class StoreRAWPipelineTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.lq_raw.check.valid.expect(false.B)
       dut.io.sq.update_addr.valid.expect(false.B)
       dut.clock.step()
-      dut.io.writeBack.valid.expect(true.B)
-      dut.io.writeBack.bits.exception.expect(true.B)
-      dut.io.writeBack.bits.uop.pc.expect(0x2300.U)
+      dut.io.write_back.valid.expect(true.B)
+      dut.io.write_back.bits.exception.expect(true.B)
+      dut.io.write_back.bits.uop.pc.expect(0x2300.U)
       dut.io.sq.redirect.valid.expect(false.B)
     }
   }

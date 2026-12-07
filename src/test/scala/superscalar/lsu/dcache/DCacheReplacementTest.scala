@@ -7,8 +7,8 @@ import org.scalatest.flatspec.AnyFlatSpec
 import superscalar.common.{SSCoreParams, SSCoreParamsKey, StorageType}
 
 private class ObservableDCache(implicit p: Parameters) extends NonBlockingDCache() {
-  val replacementUpdate = IO(Output(chiselTypeOf(replacer.io.access)))
-  replacementUpdate := replacer.io.access
+  val replacement_update = IO(Output(chiselTypeOf(replacer.io.access)))
+  replacement_update := replacer.io.access
 }
 
 class DCacheReplacementTest extends AnyFlatSpec with ChiselScalatestTester {
@@ -33,21 +33,21 @@ class DCacheReplacementTest extends AnyFlatSpec with ChiselScalatestTester {
       }
       test(new ObservableDCache()(storageParams)).withAnnotations(Seq(VerilatorBackendAnnotation)) { dut =>
         zero(dut.io.store.bits)
-        zero(dut.io.atomicReq.bits)
+        zero(dut.io.atomic_req.bits)
         zero(dut.io.redirect)
         zero(dut.io.mem.b.bits)
         zero(dut.io.mem.d.bits)
         dut.io.store.valid.poke(false.B)
-        dut.io.atomicReq.valid.poke(false.B)
-        dut.io.lrscHold.poke(false.B)
+        dut.io.atomic_req.valid.poke(false.B)
+        dut.io.lrsc_hold.poke(false.B)
         dut.io.flush.poke(false.B)
-        dut.io.debugSnapshot.poke(false.B)
+        dut.io.debug_snapshot.poke(false.B)
         dut.io.mem.a.ready.poke(true.B)
         dut.io.mem.c.ready.poke(true.B)
         dut.io.mem.e.ready.poke(true.B)
         dut.io.mem.b.valid.poke(false.B)
         dut.io.mem.d.valid.poke(false.B)
-        val request = dut.io.load(0).toDcache
+        val request = dut.io.load(0).to_dcache
         request.s0_valid.poke(false.B)
         request.s0_vaddr.poke(0.U)
         request.s1_paddr.poke(0.U)
@@ -55,7 +55,7 @@ class DCacheReplacementTest extends AnyFlatSpec with ChiselScalatestTester {
         request.s1_kill.poke(false.B)
         request.s2_kill.poke(false.B)
         dut.clock.step(70)
-        dut.replacementUpdate.valid.expect(false.B)
+        dut.replacement_update.valid.expect(false.B)
 
         // Fill each invalid way through the real MissQueue/TileLink refill path.
         // A line's response bytes encode its address so hits verify tag/data too.
@@ -65,7 +65,7 @@ class DCacheReplacementTest extends AnyFlatSpec with ChiselScalatestTester {
           request.s1_paddr.poke(address.U)
           request.s0_valid.poke(true.B)
           var cycles = 0
-          while (!dut.io.load(0).fromDcache.s0_ready.peek().litToBoolean && cycles < 100) {
+          while (!dut.io.load(0).from_dcache.s0_ready.peek().litToBoolean && cycles < 100) {
             dut.clock.step()
             cycles += 1
           }
@@ -101,17 +101,17 @@ class DCacheReplacementTest extends AnyFlatSpec with ChiselScalatestTester {
           dut.clock.step(25)
 
           request.s0_valid.poke(true.B)
-          dut.io.load(0).fromDcache.s0_ready.expect(true.B)
+          dut.io.load(0).from_dcache.s0_ready.expect(true.B)
           dut.clock.step()
           request.s0_valid.poke(false.B)
           dut.clock.step()
-          dut.io.load(0).fromDcache.s2_hit.expect(true.B)
-          dut.io.load(0).fromDcache.s2_data.expect(address.U)
-          dut.replacementUpdate.valid.expect(true.B)
-          dut.replacementUpdate.set.expect(0.U)
-          dut.replacementUpdate.way.expect(way.U)
+          dut.io.load(0).from_dcache.s2_hit.expect(true.B)
+          dut.io.load(0).from_dcache.s2_data.expect(address.U)
+          dut.replacement_update.valid.expect(true.B)
+          dut.replacement_update.set.expect(0.U)
+          dut.replacement_update.way.expect(way.U)
           dut.clock.step(3)
-          dut.replacementUpdate.valid.expect(false.B)
+          dut.replacement_update.valid.expect(false.B)
         }
       }
     }

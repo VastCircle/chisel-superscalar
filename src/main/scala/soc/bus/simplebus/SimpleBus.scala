@@ -52,8 +52,8 @@ class SimpleBusReqBundle(val userBits: Int = 0, val addrBits: Int = 32, val idBi
   val addr = Output(UInt(addrBits.W))
   val size = Output(UInt(3.W))
   val cmd = Output(SimpleBusCmd())
-  val wmask = Output(UInt((DataBits / 8).W))
-  val wdata = Output(UInt(DataBits.W))
+  val wmask = Output(UInt((coreDataBits / 8).W))
+  val wdata = Output(UInt(coreDataBits.W))
   val user = if (userBits > 0) Some(Output(UInt(userBits.W))) else None
   val id = if (idBits > 0) Some(Output(UInt(idBits.W))) else None
 

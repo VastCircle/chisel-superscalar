@@ -25,16 +25,16 @@ class StaticIssueQueueTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   private def init(dut: StaticIssueQueue, mem: Boolean = false): Unit = {
-    zero(dut.io.FromDispatch)
-    zero(dut.io.FromWriteBack)
-    zero(dut.io.FromFastWakeup)
+    zero(dut.io.dis_uops)
+    zero(dut.io.wb_results)
+    zero(dut.io.fast_wakeup)
     zero(dut.io.redirect)
-    zero(dut.io.FromDataPathFlush)
-    zero(dut.io.FromDataPath)
-    for (port <- dut.io.toDataPath.indices) {
-      dut.io.toDataPath(port).ready.poke(false.B)
-      dut.io.FromDataPath(port)(if (mem) FC_AGEN else FC_ALU).poke(true.B)
-      if (mem) dut.io.FromDataPath(port)(FC_DGEN).poke(true.B)
+    zero(dut.io.issue_kill)
+    zero(dut.io.fu_types)
+    for (port <- dut.io.iss_uops.indices) {
+      dut.io.iss_uops(port).ready.poke(false.B)
+      dut.io.fu_types(port)(if (mem) FC_AGEN else FC_ALU).poke(true.B)
+      if (mem) dut.io.fu_types(port)(FC_DGEN).poke(true.B)
     }
     dut.reset.poke(true.B)
     dut.clock.step(2)
@@ -43,7 +43,7 @@ class StaticIssueQueueTest extends AnyFlatSpec with ChiselScalatestTester {
 
   private def input(dut: StaticIssueQueue, lane: Int, id: Int,
                     fu: Int = FC_ALU, ready: Boolean = true, store: Boolean = false): Unit = {
-    val in = dut.io.FromDispatch(lane)
+    val in = dut.io.dis_uops(lane)
     zero(in)
     in.valid.poke(true.B)
     in.bits.pc.poke((0x80000000L + id * 4L).U)
@@ -60,7 +60,7 @@ class StaticIssueQueueTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   private def id(dut: StaticIssueQueue, port: Int): Int =
-    ((dut.io.toDataPath(port).bits.pc.peek().litValue - 0x80000000L) / 4).toInt
+    ((dut.io.iss_uops(port).bits.pc.peek().litValue - 0x80000000L) / 4).toInt
 
   behavior of "StaticIssueQueue slot allocation and age tracking"
 
@@ -71,26 +71,26 @@ class StaticIssueQueueTest extends AnyFlatSpec with ChiselScalatestTester {
         for (lane <- 0 until 4) input(dut, lane, batch * 4 + lane + 1)
         dut.clock.step()
       }
-      zero(dut.io.FromDispatch)
+      zero(dut.io.dis_uops)
       dut.io.full.expect(true.B)
-      dut.io.toDispatch.expect(0.U)
+      dut.io.free_entries.expect(0.U)
       // Reserve the oldest on blocked port 0 and issue only the second oldest.
-      dut.io.toDataPath(1).ready.poke(true.B)
+      dut.io.iss_uops(1).ready.poke(true.B)
       assert(id(dut, 0) == 1 && id(dut, 1) == 2)
-      dut.io.toDispatch.expect(0.U)
+      dut.io.free_entries.expect(0.U)
       dut.clock.step()
-      dut.io.toDataPath(1).ready.poke(false.B)
-      dut.io.toDispatch.expect(1.U)
+      dut.io.iss_uops(1).ready.poke(false.B)
+      dut.io.free_entries.expect(1.U)
       input(dut, 3, 9) // Sparse dispatch lane reuses physical slot 1.
       dut.clock.step()
-      zero(dut.io.FromDispatch)
+      zero(dut.io.dis_uops)
       dut.io.full.expect(true.B)
       assert(id(dut, 0) == 1 && id(dut, 1) == 3)
-      dut.io.toDataPath.foreach(_.ready.poke(true.B))
+      dut.io.iss_uops.foreach(_.ready.poke(true.B))
       val observed = scala.collection.mutable.ArrayBuffer.empty[Int]
       for (_ <- 0 until 4) {
         for (port <- 0 until 2) {
-          dut.io.toDataPath(port).valid.expect(true.B)
+          dut.io.iss_uops(port).valid.expect(true.B)
           observed += id(dut, port)
         }
         dut.clock.step()
@@ -104,17 +104,17 @@ class StaticIssueQueueTest extends AnyFlatSpec with ChiselScalatestTester {
     test(new StaticIssueQueue(IssueParams(4, 1, 1, IQ_INT))).withAnnotations(annotations("single-entry")) { dut =>
       init(dut)
       input(dut, 3, 129, ready = false)
-      dut.io.FromDispatch(3).bits.prs2_ready.poke(true.B)
-      dut.io.FromWriteBack(0).valid.poke(true.B)
-      dut.io.FromWriteBack(0).bits.pdest.poke(17.U)
+      dut.io.dis_uops(3).bits.prs2_ready.poke(true.B)
+      dut.io.wb_results(0).valid.poke(true.B)
+      dut.io.wb_results(0).bits.pdest.poke(17.U)
       dut.clock.step()
-      zero(dut.io.FromDispatch)
-      zero(dut.io.FromWriteBack)
+      zero(dut.io.dis_uops)
+      zero(dut.io.wb_results)
       dut.io.full.expect(true.B)
-      dut.io.toDataPath(0).valid.expect(true.B)
+      dut.io.iss_uops(0).valid.expect(true.B)
       assert(id(dut, 0) == 129)
-      dut.io.toDataPath(0).bits.rob_ptr.flag.expect(true.B)
-      dut.io.toDataPath(0).ready.poke(true.B)
+      dut.io.iss_uops(0).bits.rob_ptr.flag.expect(true.B)
+      dut.io.iss_uops(0).ready.poke(true.B)
       dut.clock.step()
       dut.io.empty.expect(true.B)
     }
@@ -124,22 +124,22 @@ class StaticIssueQueueTest extends AnyFlatSpec with ChiselScalatestTester {
     test(new StaticIssueQueue(IssueParams(1, 1, 4, IQ_INT))).withAnnotations(annotations("fast-wakeup-same-cycle")) { dut =>
       init(dut)
       input(dut, 0, 20, ready = false)
-      dut.io.FromDispatch(0).bits.prs2_ready.poke(true.B)
+      dut.io.dis_uops(0).bits.prs2_ready.poke(true.B)
       dut.clock.step()
-      zero(dut.io.FromDispatch)
+      zero(dut.io.dis_uops)
 
-      dut.io.FromFastWakeup(0).valid.poke(true.B)
-      dut.io.FromFastWakeup(0).bits.pdest.poke(17.U)
-      dut.io.FromFastWakeup(0).bits.producerId.poke(2.U)
-      dut.io.FromFastWakeup(0).bits.robPtr.value.poke(19.U)
-      dut.io.FromFastWakeup(0).bits.robPtr.flag.poke(false.B)
+      dut.io.fast_wakeup(0).valid.poke(true.B)
+      dut.io.fast_wakeup(0).bits.pdest.poke(17.U)
+      dut.io.fast_wakeup(0).bits.producer_id.poke(2.U)
+      dut.io.fast_wakeup(0).bits.rob_ptr.value.poke(19.U)
+      dut.io.fast_wakeup(0).bits.rob_ptr.flag.poke(false.B)
 
-      dut.io.toDataPath(0).valid.expect(true.B)
-      dut.io.toDataPath(0).bits.prs1_ready.expect(true.B)
-      dut.io.toDataPath(0).bits.prs1_bypass_level.expect(1.U)
-      dut.io.toDataPath(0).bits.prs1_producer_id.expect(2.U)
-      dut.io.toDataPath(0).bits.prs1_producer_rob_ptr.value.expect(19.U)
-      dut.io.toDataPath(0).ready.poke(true.B)
+      dut.io.iss_uops(0).valid.expect(true.B)
+      dut.io.iss_uops(0).bits.prs1_ready.expect(true.B)
+      dut.io.iss_uops(0).bits.prs1_bypass_level.expect(1.U)
+      dut.io.iss_uops(0).bits.prs1_producer_id.expect(2.U)
+      dut.io.iss_uops(0).bits.prs1_producer_rob_ptr.value.expect(19.U)
+      dut.io.iss_uops(0).ready.poke(true.B)
       dut.clock.step()
       dut.io.empty.expect(true.B)
     }
@@ -149,27 +149,27 @@ class StaticIssueQueueTest extends AnyFlatSpec with ChiselScalatestTester {
     test(new StaticIssueQueue(IssueParams(1, 1, 4, IQ_INT))).withAnnotations(annotations("fast-wakeup-deferred")) { dut =>
       init(dut)
       input(dut, 0, 21, ready = false)
-      dut.io.FromDispatch(0).bits.prs2_ready.poke(true.B)
+      dut.io.dis_uops(0).bits.prs2_ready.poke(true.B)
       dut.clock.step()
-      zero(dut.io.FromDispatch)
+      zero(dut.io.dis_uops)
 
-      dut.io.FromFastWakeup(0).valid.poke(true.B)
-      dut.io.FromFastWakeup(0).bits.pdest.poke(17.U)
-      dut.io.FromFastWakeup(0).bits.producerId.poke(1.U)
-      dut.io.FromFastWakeup(0).bits.robPtr.value.poke(20.U)
-      dut.io.FromFastWakeup(0).bits.robPtr.flag.poke(false.B)
-      dut.io.toDataPath(0).valid.expect(true.B)
-      dut.io.toDataPath(0).bits.prs1_bypass_level.expect(1.U)
+      dut.io.fast_wakeup(0).valid.poke(true.B)
+      dut.io.fast_wakeup(0).bits.pdest.poke(17.U)
+      dut.io.fast_wakeup(0).bits.producer_id.poke(1.U)
+      dut.io.fast_wakeup(0).bits.rob_ptr.value.poke(20.U)
+      dut.io.fast_wakeup(0).bits.rob_ptr.flag.poke(false.B)
+      dut.io.iss_uops(0).valid.expect(true.B)
+      dut.io.iss_uops(0).bits.prs1_bypass_level.expect(1.U)
       // Do not accept the issue in the fast-wakeup cycle.
       dut.clock.step()
 
-      zero(dut.io.FromFastWakeup)
-      dut.io.toDataPath(0).valid.expect(true.B)
-      dut.io.toDataPath(0).bits.prs1_ready.expect(true.B)
-      dut.io.toDataPath(0).bits.prs1_bypass_level.expect(2.U)
-      dut.io.toDataPath(0).bits.prs1_producer_id.expect(1.U)
-      dut.io.toDataPath(0).bits.prs1_producer_rob_ptr.value.expect(20.U)
-      dut.io.toDataPath(0).ready.poke(true.B)
+      zero(dut.io.fast_wakeup)
+      dut.io.iss_uops(0).valid.expect(true.B)
+      dut.io.iss_uops(0).bits.prs1_ready.expect(true.B)
+      dut.io.iss_uops(0).bits.prs1_bypass_level.expect(2.U)
+      dut.io.iss_uops(0).bits.prs1_producer_id.expect(1.U)
+      dut.io.iss_uops(0).bits.prs1_producer_rob_ptr.value.expect(20.U)
+      dut.io.iss_uops(0).ready.poke(true.B)
       dut.clock.step()
       dut.io.empty.expect(true.B)
     }
@@ -181,16 +181,16 @@ class StaticIssueQueueTest extends AnyFlatSpec with ChiselScalatestTester {
       input(dut, 0, 10, fu = FC_AGEN, store = true)
       input(dut, 2, 11, fu = FC_AGEN)
       dut.clock.step()
-      zero(dut.io.FromDispatch)
-      dut.io.toDataPath(0).ready.poke(true.B)
+      zero(dut.io.dis_uops)
+      dut.io.iss_uops(0).ready.poke(true.B)
       assert(id(dut, 0) == 10)
-      dut.io.toDataPath(0).bits.iw_issued_partial_agen.expect(true.B)
-      dut.io.toDataPath(0).bits.iw_issued_partial_dgen.expect(false.B)
+      dut.io.iss_uops(0).bits.iw_issued_partial_agen.expect(true.B)
+      dut.io.iss_uops(0).bits.iw_issued_partial_dgen.expect(false.B)
       dut.clock.step()
-      dut.io.toDataPath(0).ready.poke(false.B)
+      dut.io.iss_uops(0).ready.poke(false.B)
       assert(id(dut, 0) == 11)
 
-      val feedback = dut.io.FromDataPathFlush(0)
+      val feedback = dut.io.issue_kill(0)
       feedback.valid.poke(true.B)
       feedback.bits.rob_ptr.value.poke(10.U)
       feedback.bits.rob_ptr.flag.poke(true.B) // Same index, different generation.
@@ -199,29 +199,29 @@ class StaticIssueQueueTest extends AnyFlatSpec with ChiselScalatestTester {
       assert(id(dut, 0) == 11)
       feedback.bits.rob_ptr.flag.poke(false.B)
       dut.clock.step()
-      zero(dut.io.FromDataPathFlush)
+      zero(dut.io.issue_kill)
       assert(id(dut, 0) == 10)
 
       // Keep store 10, kill load 11 and a simultaneous younger dispatch.
       dut.io.redirect.valid.poke(true.B)
-      dut.io.redirect.bits.robPtr.value.poke(10.U)
+      dut.io.redirect.bits.rob_ptr.value.poke(10.U)
       input(dut, 3, 12, fu = FC_AGEN)
       dut.clock.step()
       zero(dut.io.redirect)
-      zero(dut.io.FromDispatch)
-      dut.io.toDispatch.expect(7.U)
+      zero(dut.io.dis_uops)
+      dut.io.free_entries.expect(7.U)
       assert(id(dut, 0) == 10)
-      dut.io.toDataPath(0).ready.poke(true.B)
+      dut.io.iss_uops(0).ready.poke(true.B)
       dut.clock.step() // Re-issue AGEN after cancellation.
-      dut.io.toDataPath(0).valid.expect(false.B)
+      dut.io.iss_uops(0).valid.expect(false.B)
       dut.io.empty.expect(false.B)
-      dut.io.FromWriteBack(0).valid.poke(true.B)
-      dut.io.FromWriteBack(0).bits.pdest.poke(23.U)
+      dut.io.wb_results(0).valid.poke(true.B)
+      dut.io.wb_results(0).bits.pdest.poke(23.U)
       dut.clock.step()
-      zero(dut.io.FromWriteBack)
-      dut.io.toDataPath(0).valid.expect(true.B)
-      dut.io.toDataPath(0).bits.iw_issued_partial_agen.expect(false.B)
-      dut.io.toDataPath(0).bits.iw_issued_partial_dgen.expect(true.B)
+      zero(dut.io.wb_results)
+      dut.io.iss_uops(0).valid.expect(true.B)
+      dut.io.iss_uops(0).bits.iw_issued_partial_agen.expect(false.B)
+      dut.io.iss_uops(0).bits.iw_issued_partial_dgen.expect(true.B)
       dut.clock.step()
       dut.io.empty.expect(true.B)
     }
@@ -233,25 +233,25 @@ class StaticIssueQueueTest extends AnyFlatSpec with ChiselScalatestTester {
       init(dut)
       val capabilities = Seq.fill(4)(Set(FC_ALU)) ++
         Seq(Set(FC_BRU), Set(FC_CSR), Set(FC_MUL, FC_DIV))
-      zero(dut.io.FromDataPath)
+      zero(dut.io.fu_types)
       for ((fus, port) <- capabilities.zipWithIndex; fu <- fus) {
-        dut.io.FromDataPath(port)(fu).poke(true.B)
+        dut.io.fu_types(port)(fu).poke(true.B)
       }
       val random = new scala.util.Random(0x53544154)
       val pending = scala.collection.mutable.Map.empty[Int, (Int, Boolean)]
       val fuTypes = Seq(FC_ALU, FC_ALU, FC_ALU, FC_BRU, FC_CSR, FC_MUL, FC_DIV)
       var nextId = 120
       for (cycle <- 0 until 450) {
-        zero(dut.io.FromDispatch)
-        zero(dut.io.FromWriteBack)
+        zero(dut.io.dis_uops)
+        zero(dut.io.wb_results)
         val wake = cycle % 7 == 3
         if (wake) {
-          dut.io.FromWriteBack(0).valid.poke(true.B)
-          dut.io.FromWriteBack(0).bits.pdest.poke(17.U)
+          dut.io.wb_results(0).valid.poke(true.B)
+          dut.io.wb_results(0).bits.pdest.poke(17.U)
         }
         val laneOrder = random.shuffle((0 until 4).toList)
         val count = if (cycle >= 360) 0
-          else math.min(dut.io.toDispatch.peek().litValue.toInt, random.nextInt(5))
+          else math.min(dut.io.free_entries.peek().litValue.toInt, random.nextInt(5))
         val lanes = laneOrder.take(count).sorted
         val incoming = lanes.map { lane =>
           val uid = nextId
@@ -259,7 +259,7 @@ class StaticIssueQueueTest extends AnyFlatSpec with ChiselScalatestTester {
           val fu = fuTypes(random.nextInt(fuTypes.size))
           val ready = random.nextInt(3) != 0
           input(dut, lane, uid, fu, ready = ready)
-          dut.io.FromDispatch(lane).bits.prs2_ready.poke(true.B)
+          dut.io.dis_uops(lane).bits.prs2_ready.poke(true.B)
           uid -> (fu, ready || wake)
         }
         val claimed = scala.collection.mutable.Set.empty[Int]
@@ -271,15 +271,15 @@ class StaticIssueQueueTest extends AnyFlatSpec with ChiselScalatestTester {
           candidate.foreach(claimed += _)
           candidate
         }
-        dut.io.toDataPath.foreach(_.ready.poke(false.B))
+        dut.io.iss_uops.foreach(_.ready.poke(false.B))
         for ((candidate, port) <- expected.zipWithIndex) {
-          dut.io.toDataPath(port).valid.expect(candidate.nonEmpty.B)
+          dut.io.iss_uops(port).valid.expect(candidate.nonEmpty.B)
           candidate.foreach(uid => assert(id(dut, port) == uid, s"cycle $cycle port $port"))
         }
         for (port <- capabilities.indices) {
           val ready = cycle >= 360 || (cycle >= 12 && random.nextBoolean())
-          dut.io.toDataPath(port).ready.poke(ready.B)
-          dut.io.toDataPath(port).valid.expect(expected(port).nonEmpty.B)
+          dut.io.iss_uops(port).ready.poke(ready.B)
+          dut.io.iss_uops(port).valid.expect(expected(port).nonEmpty.B)
           expected(port).foreach { uid =>
             assert(id(dut, port) == uid, "selection changed with downstream ready")
             if (ready) pending.remove(uid)
@@ -288,7 +288,7 @@ class StaticIssueQueueTest extends AnyFlatSpec with ChiselScalatestTester {
         if (wake) pending.keys.toSeq.foreach { uid => pending(uid) = (pending(uid)._1, true) }
         dut.clock.step()
         pending ++= incoming
-        dut.io.toDispatch.expect((40 - pending.size).U)
+        dut.io.free_entries.expect((40 - pending.size).U)
       }
       assert(pending.isEmpty, s"undrained uops: ${pending.keys.mkString(",")}")
       assert(nextId > 2 * coreParams.robSize, "test did not exercise ROB pointer wrap")

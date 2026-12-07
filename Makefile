@@ -347,7 +347,7 @@ soc-sim-collateral-macros: soc-sim-collateral-rtl $(if $(filter tsmc28,$(SOC_COL
 			[ -f "$(SOC_COLLATERAL_TSMC28_MDF)" ] || { echo "缺少 TSMC28 SRAM MDF: $(SOC_COLLATERAL_TSMC28_MDF)"; exit 2; }; \
 			[ -f "$(SOC_COLLATERAL_TSMC28_CUSTOM_WRAPPER_V)" ] || { echo "缺少 superscalar 不规则 SRAM wrapper: $(SOC_COLLATERAL_TSMC28_CUSTOM_WRAPPER_V)"; exit 2; }; \
 			tmp_tsmc_conf="$$(mktemp "$(SOC_COLLATERAL_DIR)/.seq_mems.tsmc28.conf.XXXXXX")"; \
-			awk '$$2 != "meta_ext" && $$2 != "meta_0_ext" && $$2 != "btb_ext" && $$2 != "btb_0_ext" && $$2 != "pht_ext" && $$2 != "dataEvict_ext" { print }' "$$tmp_conf" > "$$tmp_tsmc_conf"; \
+			awk '$$2 != "meta_ext" && $$2 != "meta_0_ext" && $$2 != "btb_ext" && $$2 != "btb_0_ext" && $$2 != "pht_ext" && $$2 != "data_evict_ext" { print }' "$$tmp_conf" > "$$tmp_tsmc_conf"; \
 			java -cp "$(TAPEOUT_CLASSPATH)" tapeout.macros.MacroCompiler \
 				-n "$$tmp_tsmc_conf" \
 				-v "$(SOC_COLLATERAL_TSMC28_MACRO_V)" \

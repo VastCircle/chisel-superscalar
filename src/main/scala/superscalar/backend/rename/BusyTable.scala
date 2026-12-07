@@ -42,13 +42,13 @@ class BusyTableWbReq (implicit p:Parameters) extends SSBundle {
 // - wbPregs: 写回阶段设置为ready
 // busy table 就没有什么重定向的逻辑
 class BusyTable()(implicit p: Parameters) extends SSModule {
-  
+
   val io = IO(new Bundle() {
     // 设置物理寄存器为busy状态（rename阶段分配）
-    val allocReqs = Vec(ssParams.renameWidth, Flipped(ValidIO(new BusyTableRenameReq)))
-    
+    val alloc_reqs = Vec(ssParams.renameWidth, Flipped(ValidIO(new BusyTableRenameReq)))
+
     // 设置物理寄存器为ready状态（写回阶段）
-    val wbReqs = Vec(ssParams.writebackWidth, Flipped(ValidIO(new BusyTableWbReq)))
+    val wb_reqs = Vec(ssParams.writebackWidth, Flipped(ValidIO(new BusyTableWbReq)))
 
     // 返回寄存器的状态
     val ready_resps = Vec(ssParams.renameWidth, new ReadyResp())
@@ -59,45 +59,45 @@ class BusyTable()(implicit p: Parameters) extends SSModule {
     val table = RegInit(0.U(ssParams.numPregs.W))
 
     // allocMask 负责置位
-    val allocMask = io.allocReqs.map { req => Mux(req.valid && req.bits.pdest_valid, UIntToOH(req.bits.pdest), 0.U(log2Ceil(ssParams.numPregs).W)) }.reduce(_ | _)
+    val alloc_mask = io.alloc_reqs.map { req => Mux(req.valid && req.bits.pdest_valid, UIntToOH(req.bits.pdest), 0.U(log2Ceil(ssParams.numPregs).W)) }.reduce(_ | _)
 
     // wbMask 负责清零
-    val wbMask = ~(io.wbReqs.map {req => Mux(req.valid, UIntToOH(req.bits.pdest), 0.U(log2Ceil(ssParams.numPregs).W))}.reduce(_ | _))
+    val wb_mask = ~(io.wb_reqs.map {req => Mux(req.valid, UIntToOH(req.bits.pdest), 0.U(log2Ceil(ssParams.numPregs).W))}.reduce(_ | _))
 
-    dontTouch(allocMask)
-    dontTouch(wbMask)
+    dontTouch(alloc_mask)
+    dontTouch(wb_mask)
 
-    table := (table | allocMask) & wbMask
+    table := (table | alloc_mask) & wb_mask
 
   // BusyTable寄存器
   // 每个物理寄存器一个bit：0表示ready，1表示busy
 
   // 读端口逻辑
-  io.ready_resps.zip(io.allocReqs).foreach { case (res, req) =>
+  io.ready_resps.zip(io.alloc_reqs).foreach { case (res, req) =>
     // 检查是否有同周期的写回请求（需要bypass）
     // wb只要有目标寄存器和源头寄存器相同的话，就直接是1了
-    val readBypass1 = VecInit(io.wbReqs.map(x => x.valid && x.bits.pdest === req.bits.prs1))  
-    val readBypass2 = VecInit(io.wbReqs.map(x => x.valid && x.bits.pdest === req.bits.prs2))  
-    val readBypass3 = VecInit(io.wbReqs.map(x => x.valid && x.bits.pdest === req.bits.prs3))  
+    val read_bypass1 = VecInit(io.wb_reqs.map(x => x.valid && x.bits.pdest === req.bits.prs1))
+    val read_bypass2 = VecInit(io.wb_reqs.map(x => x.valid && x.bits.pdest === req.bits.prs2))
+    val read_bypass3 = VecInit(io.wb_reqs.map(x => x.valid && x.bits.pdest === req.bits.prs3))
 
-    dontTouch(readBypass3)
-    dontTouch(readBypass2)
-    dontTouch(readBypass3)
+    dontTouch(read_bypass3)
+    dontTouch(read_bypass2)
+    dontTouch(read_bypass3)
 
     // TODO : 在重命名的情况这种应该不可能
-    val allocBypass1 = VecInit(io.allocReqs.map(x => x.valid && x.bits.pdest_valid && x.bits.pdest === req.bits.prs1))
-    val allocBypass2 = VecInit(io.allocReqs.map(x => x.valid && x.bits.pdest_valid && x.bits.pdest === req.bits.prs2))
-    val allocBypass3 = VecInit(io.allocReqs.map(x => x.valid && x.bits.pdest_valid && x.bits.pdest === req.bits.prs3))
+    val alloc_bypass1 = VecInit(io.alloc_reqs.map(x => x.valid && x.bits.pdest_valid && x.bits.pdest === req.bits.prs1))
+    val alloc_bypass2 = VecInit(io.alloc_reqs.map(x => x.valid && x.bits.pdest_valid && x.bits.pdest === req.bits.prs2))
+    val alloc_bypass3 = VecInit(io.alloc_reqs.map(x => x.valid && x.bits.pdest_valid && x.bits.pdest === req.bits.prs3))
 
-    dontTouch(allocBypass1)
-    dontTouch(allocBypass2)
-    dontTouch(allocBypass3)
+    dontTouch(alloc_bypass1)
+    dontTouch(alloc_bypass2)
+    dontTouch(alloc_bypass3)
 
     // 返回ready状态：table中为0且没有同周期分配
     // 为1的话代表是忙碌的
-    res.prs1_ready := !(table(req.bits.prs1) || allocBypass1.asUInt.orR) || readBypass1.asUInt.orR
-    res.prs2_ready := !(table(req.bits.prs2) || allocBypass2.asUInt.orR) || readBypass2.asUInt.orR
-    res.prs3_ready := !(table(req.bits.prs3) || allocBypass3.asUInt.orR) || readBypass3.asUInt.orR
+    res.prs1_ready := !(table(req.bits.prs1) || alloc_bypass1.asUInt.orR) || read_bypass1.asUInt.orR
+    res.prs2_ready := !(table(req.bits.prs2) || alloc_bypass2.asUInt.orR) || read_bypass2.asUInt.orR
+    res.prs3_ready := !(table(req.bits.prs3) || alloc_bypass3.asUInt.orR) || read_bypass3.asUInt.orR
 
   }
 

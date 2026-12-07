@@ -22,20 +22,20 @@ import java.nio.file.{Files, Paths}
 
 private class ObservedSystemLSU(implicit p: Parameters) extends LSU {
   val observed = IO(Output(new Bundle {
-    val sqToSb = Bool()
-    val sbToCache = Bool()
-    val sbForward = Bool()
-    val sqForward = Bool()
+    val sq_to_sb = Bool()
+    val sb_to_cache = Bool()
+    val sb_forward = Bool()
+    val sq_forward = Bool()
     val replay = Valid(new LoadQueueUpdateReq)
-    val sqDrain = new stqPtr
+    val sq_drain = new StqPtr
   }))
-  observed.sqToSb := storeQueue.io.sbuffer.fire
-  observed.sbToCache := sbuffer.io.dcache.fire
-  observed.sbForward := sbuffer.io.forward(0).resp.fire && sbuffer.io.forward(0).resp.bits.hit
-  observed.sqForward := storeQueue.io.forward(0).resp.fire && storeQueue.io.forward(0).resp.bits.hit
-  observed.replay.valid := loadUnits(0).io.lq.update.fire && loadUnits(0).io.lq.update.bits.need_replay
-  observed.replay.bits := loadUnits(0).io.lq.update.bits
-  observed.sqDrain := storeQueue.io.toLoadQueue.drain_ptr
+  observed.sq_to_sb := store_queue.io.sbuffer.fire
+  observed.sb_to_cache := sbuffer.io.dcache.fire
+  observed.sb_forward := sbuffer.io.forward(0).resp.fire && sbuffer.io.forward(0).resp.bits.hit
+  observed.sq_forward := store_queue.io.forward(0).resp.fire && store_queue.io.forward(0).resp.bits.hit
+  observed.replay.valid := load_units(0).io.lq.update.fire && load_units(0).io.lq.update.bits.need_replay
+  observed.replay.bits := load_units(0).io.lq.update.bits
+  observed.sq_drain := store_queue.io.to_load_queue.drain_ptr
 }
 
 /** Production LSU and MMU; only the external TileLink RAM/device is modeled. */
@@ -44,22 +44,22 @@ class LSUSystemHarness(implicit p: Parameters) extends SSModule {
     val allocate = Flipped(Valid(new MicroOp))
     val request = Flipped(Decoupled(new MemoryRequest))
     val commit = Input(new CommitSignal)
-    val robHead = Input(new RobPtr)
+    val rob_head = Input(new RobPtr)
     val redirect = Flipped(Valid(new RedirectBundle))
     val csr = Input(new MmuCsrContext)
     val sfence = Flipped(Valid(new SfenceReq))
-    val flushSb = Input(Bool())
+    val flush_sb = Input(Bool())
     val wb = Output(Valid(new ExuOutBundle))
-    val sqNext = Output(new stqPtr)
-    val lqNext = Output(new lqPtr)
-    val sqFree = Output(UInt(log2Ceil(ssParams.storeQueueSize + 1).W))
-    val lqFree = Output(UInt(log2Ceil(ssParams.loadQueueSize + 1).W))
-    val sbEmpty = Output(Bool())
-    val drainEmpty = Output(Bool())
-    val sqToSb = Output(Bool())
-    val sbToCache = Output(Bool())
-    val sbForward = Output(Bool())
-    val sqForward = Output(Bool())
+    val sq_next = Output(new StqPtr)
+    val lq_next = Output(new LdqPtr)
+    val sq_free = Output(UInt(log2Ceil(ssParams.storeQueueSize + 1).W))
+    val lq_free = Output(UInt(log2Ceil(ssParams.loadQueueSize + 1).W))
+    val sb_empty = Output(Bool())
+    val drain_empty = Output(Bool())
+    val sq_to_sb = Output(Bool())
+    val sb_to_cache = Output(Bool())
+    val sb_forward = Output(Bool())
+    val sq_forward = Output(Bool())
     val replay = Output(Valid(new LoadQueueUpdateReq))
     val wakeup = Output(Bool())
     val dmem = new TLBundle(SSTileLink.dmemBundleParams(ssParams.idBits))
@@ -68,7 +68,7 @@ class LSUSystemHarness(implicit p: Parameters) extends SSModule {
   })
   private val lsu = Module(new ObservedSystemLSU)
   val mmu = Module(new MMU(3))
-  lsu.io.memReq(0) <> io.request
+  lsu.io.mem_req(0) <> io.request
   for (i <- 0 until ssParams.dispatchWidth) {
     lsu.io.allocate(i).bits := io.allocate.bits
     lsu.io.allocate(i).valid := io.allocate.valid && (i == 0).B
@@ -77,9 +77,9 @@ class LSUSystemHarness(implicit p: Parameters) extends SSModule {
     lsu.io.commit(i) := io.commit
     lsu.io.commit(i).valid := io.commit.valid && (i == 0).B
   }
-  lsu.io.robHead := io.robHead
+  lsu.io.rob_head := io.rob_head
   lsu.io.redirect := io.redirect
-  lsu.io.flushSb := io.flushSb
+  lsu.io.flush_sb := io.flush_sb
   lsu.io.maintenance.req.valid := false.B
   lsu.io.maintenance.req.bits := 0.U.asTypeOf(lsu.io.maintenance.req.bits)
   mmu.io.csr := io.csr
@@ -87,23 +87,23 @@ class LSUSystemHarness(implicit p: Parameters) extends SSModule {
   mmu.io.itlb.req.valid := false.B
   mmu.io.itlb.req.bits := 0.U.asTypeOf(mmu.io.itlb.req.bits)
   mmu.io.dtlb <> lsu.io.tlb
-  lsu.io.tlbWakeup := mmu.io.wakeup
+  lsu.io.tlb_wakeup := mmu.io.wakeup
   io.wakeup := mmu.io.wakeup.valid
-  io.wb := lsu.io.writeBack(0)
-  io.sqNext := lsu.io.todispatch.stq_idx
-  io.lqNext := lsu.io.todispatch.ldq_idx
-  io.sqFree := lsu.io.todispatch.stq_num
-  io.lqFree := lsu.io.todispatch.ldq_num
-  io.sbEmpty := lsu.io.sbEmpty
-  io.drainEmpty := lsu.io.storeDrainEmpty
-  io.sqToSb := lsu.observed.sqToSb
-  io.sbToCache := lsu.observed.sbToCache
-  io.sbForward := lsu.observed.sbForward
-  io.sqForward := lsu.observed.sqForward
+  io.wb := lsu.io.write_back(0)
+  io.sq_next := lsu.io.todispatch.stq_ptr
+  io.lq_next := lsu.io.todispatch.ldq_ptr
+  io.sq_free := lsu.io.todispatch.stq_num
+  io.lq_free := lsu.io.todispatch.ldq_num
+  io.sb_empty := lsu.io.sb_empty
+  io.drain_empty := lsu.io.store_drain_empty
+  io.sq_to_sb := lsu.observed.sq_to_sb
+  io.sb_to_cache := lsu.observed.sb_to_cache
+  io.sb_forward := lsu.observed.sb_forward
+  io.sq_forward := lsu.observed.sq_forward
   io.replay := lsu.observed.replay
   io.dmem <> lsu.io.dmem
-  io.uncache <> lsu.io.uncacheMem
-  io.ptw <> mmu.io.ptwMem
+  io.uncache <> lsu.io.uncache_mem
+  io.ptw <> mmu.io.ptw_mem
 }
 
 class LSUSystemIntegrationTest extends AnyFlatSpec with ChiselScalatestTester {
@@ -279,10 +279,10 @@ class LSUSystemIntegrationTest extends AnyFlatSpec with ChiselScalatestTester {
     val pageTables = new Port(dut.io.ptw, "ptw", coherent = false)
     val ports = Seq(memory, device, pageTables)
 
-    def ptr(out: stqPtr, seq: Int): Unit = {
+    def ptr(out: StqPtr, seq: Int): Unit = {
       out.value.poke((seq % sqSize).U); out.flag.poke(((seq / sqSize) % 2 != 0).B)
     }
-    def lptr(out: lqPtr, seq: Int): Unit = {
+    def lptr(out: LdqPtr, seq: Int): Unit = {
       out.value.poke((seq % lqSize).U); out.flag.poke(((seq / lqSize) % 2 != 0).B)
     }
     def rob(out: RobPtr, seq: Int): Unit = {
@@ -290,9 +290,9 @@ class LSUSystemIntegrationTest extends AnyFlatSpec with ChiselScalatestTester {
     }
     def init(): Unit = {
       zero(dut.io.allocate); zero(dut.io.request.bits); dut.io.request.valid.poke(false.B)
-      zero(dut.io.commit); zero(dut.io.robHead); zero(dut.io.redirect)
-      zero(dut.io.csr); dut.io.csr.privMode.poke(3.U)
-      zero(dut.io.sfence); dut.io.flushSb.poke(false.B)
+      zero(dut.io.commit); zero(dut.io.rob_head); zero(dut.io.redirect)
+      zero(dut.io.csr); dut.io.csr.priv_mode.poke(3.U)
+      zero(dut.io.sfence); dut.io.flush_sb.poke(false.B)
       ports.foreach(_.initialize())
       dut.clock.setTimeout(500000)
       dut.reset.poke(true.B); dut.clock.step(3); dut.reset.poke(false.B)
@@ -308,20 +308,20 @@ class LSUSystemIntegrationTest extends AnyFlatSpec with ChiselScalatestTester {
         assert(done.add(id), s"duplicate writeback$id")
         dut.io.wb.bits.exception.expect(op.fault.nonEmpty.B)
         op.fault match {
-          case Some(cause) => dut.io.wb.bits.exceptionVec.expect(cause.U); hit(s"fault-$cause")
+          case Some(cause) => dut.io.wb.bits.exception_vec.expect(cause.U); hit(s"fault-$cause")
           case None if !op.store =>
             dut.io.wb.bits.data.expect(op.expected.U)
-            dut.io.wb.bits.isMMIO.expect(op.mmio.B)
+            dut.io.wb.bits.is_mmio.expect(op.mmio.B)
           case _ =>
         }
         hit(if (op.store) "store-writebacks" else "load-writebacks")
         history.enqueue(s"$cycle WB$id fault=${op.fault} data=${dut.io.wb.bits.data.peek().litValue.toString(16)}")
       }
-      if (bit(dut.io.sqToSb)) hit("sq-to-sbuffer")
-      if (bit(dut.io.sbToCache)) hit("sbuffer-to-cache")
-      if (bit(dut.io.sbForward)) hit("sbuffer-forward")
-      if (bit(dut.io.sqForward)) hit("sq-forward")
-      if (bit(dut.io.sbForward) && bit(dut.io.sqForward)) hit("sq-and-sbuffer-forward")
+      if (bit(dut.io.sq_to_sb)) hit("sq-to-sbuffer")
+      if (bit(dut.io.sb_to_cache)) hit("sbuffer-to-cache")
+      if (bit(dut.io.sb_forward)) hit("sbuffer-forward")
+      if (bit(dut.io.sq_forward)) hit("sq-forward")
+      if (bit(dut.io.sb_forward) && bit(dut.io.sq_forward)) hit("sq-and-sbuffer-forward")
       if (bit(dut.io.replay.valid)) hit(s"load-replay-${dut.io.replay.bits.replay_case.peek().litValue}")
       if (bit(dut.io.wakeup)) hit("ptw-wakeup")
       ports.foreach(_.capture())
@@ -352,11 +352,11 @@ class LSUSystemIntegrationTest extends AnyFlatSpec with ChiselScalatestTester {
       val op = Op(nextId, nextRob, sqTail, lqTail, va, physical, size, data & mask64,
         signed, store, value, fault, mmio)
       if (store) {
-        assert(dut.io.sqFree.peek().litValue > 0)
-        dut.io.sqNext.value.expect((sqTail % sqSize).U)
+        assert(dut.io.sq_free.peek().litValue > 0)
+        dut.io.sq_next.value.expect((sqTail % sqSize).U)
       } else {
-        assert(dut.io.lqFree.peek().litValue > 0)
-        dut.io.lqNext.value.expect((lqTail % lqSize).U)
+        assert(dut.io.lq_free.peek().litValue > 0)
+        dut.io.lq_next.value.expect((lqTail % lqSize).U)
       }
       ops += op; nextId += 1; nextRob += 1
       uop(dut.io.allocate.bits, op, "")
@@ -378,9 +378,9 @@ class LSUSystemIntegrationTest extends AnyFlatSpec with ChiselScalatestTester {
       zero(dut.io.commit)
       dut.io.commit.valid.poke(true.B); dut.io.commit.uses_stq.poke(op.store.B)
       dut.io.commit.uses_ldq.poke((!op.store).B)
-      dut.io.commit.sqIdx.poke((op.sq % sqSize).U)
-      dut.io.commit.lqIdx.poke((op.lq % lqSize).U)
-      rob(dut.io.commit.robPtr, op.rob)
+      dut.io.commit.stq_idx.poke((op.sq % sqSize).U)
+      dut.io.commit.lq_idx.poke((op.lq % lqSize).U)
+      rob(dut.io.commit.rob_ptr, op.rob)
       tick(); dut.io.commit.valid.poke(false.B); committed += op.id
       if (op.store) writeBytes(architectural, op.pa, op.data, 1 << op.size)
       else lqHead += 1
@@ -399,28 +399,28 @@ class LSUSystemIntegrationTest extends AnyFlatSpec with ChiselScalatestTester {
       send(op); until("load result")(done(op.id)); commit(op); op
     }
     def drain(): Unit = {
-      dut.io.flushSb.poke(true.B)
-      until("store path drain")(bit(dut.io.drainEmpty))
-      dut.io.flushSb.poke(false.B)
+      dut.io.flush_sb.poke(true.B)
+      until("store path drain")(bit(dut.io.drain_empty))
+      dut.io.flush_sb.poke(false.B)
       until("external replies/GrantAcks")(ports.forall(_.quiet))
       idle(8)
-      dut.io.sqFree.expect(sqSize.U); dut.io.lqFree.expect(lqSize.U)
+      dut.io.sq_free.expect(sqSize.U); dut.io.lq_free.expect(lqSize.U)
     }
-    def head(op: Op): Unit = rob(dut.io.robHead, op.rob)
+    def head(op: Op): Unit = rob(dut.io.rob_head, op.rob)
     def rollback(op: Op): Unit = {
       val victims = ops.filter(o => o.rob >= op.rob && !committed(o.id))
       victims.foreach(o => killed += o.id)
       zero(dut.io.redirect)
-      dut.io.redirect.valid.poke(true.B); dut.io.redirect.bits.flushItself.poke(true.B)
-      rob(dut.io.redirect.bits.robPtr, op.rob)
-      ptr(dut.io.redirect.bits.stqPtr, op.sq); lptr(dut.io.redirect.bits.ldqPtr, op.lq)
+      dut.io.redirect.valid.poke(true.B); dut.io.redirect.bits.flush_itself.poke(true.B)
+      rob(dut.io.redirect.bits.rob_ptr, op.rob)
+      ptr(dut.io.redirect.bits.stq_ptr, op.sq); lptr(dut.io.redirect.bits.ldq_ptr, op.lq)
       tick(); dut.io.redirect.valid.poke(false.B)
       sqTail = op.sq; lqTail = op.lq
       idle(8)
     }
     def sfence(): Unit = {
       dut.io.sfence.valid.poke(true.B)
-      dut.io.sfence.bits.rs1Zero.poke(true.B); dut.io.sfence.bits.rs2Zero.poke(true.B)
+      dut.io.sfence.bits.rs1_zero.poke(true.B); dut.io.sfence.bits.rs2_zero.poke(true.B)
       tick(); dut.io.sfence.valid.poke(false.B); idle(3); hit("sfence")
     }
     val rootPage = BigInt("80010000", 16)
@@ -433,7 +433,7 @@ class LSUSystemIntegrationTest extends AnyFlatSpec with ChiselScalatestTester {
     }
     def virtualMode(): Unit = {
       dut.io.csr.satp.poke(((BigInt(8) << 60) | (rootPage >> 12)).U)
-      dut.io.csr.privMode.poke(1.U)
+      dut.io.csr.priv_mode.poke(1.U)
       dut.io.csr.pmpcfg(0).poke(0x1f.U)
       dut.io.csr.pmpaddr(0).poke(BigInt("3fffffff", 16).U)
       dut.io.csr.pmpmask(0).poke(BigInt("ffffffff", 16).U)
@@ -489,8 +489,8 @@ class LSUSystemIntegrationTest extends AnyFlatSpec with ChiselScalatestTester {
           d.memory.blockResponses = true
           val address = BigInt("80002000", 16)
           d.store(address, BigInt("8877665544332211", 16))
-          d.until("store leaves SQ for SBuffer")(dut.io.sqFree.peek().litValue == d.sqSize)
-          dut.io.sbEmpty.expect(false.B)
+          d.until("store leaves SQ for SBuffer")(dut.io.sq_free.peek().litValue == d.sqSize)
+          dut.io.sb_empty.expect(false.B)
           val before = d.coverage("sbuffer-forward")
           d.load(address)
           assert(d.coverage("sbuffer-forward") > before, "load must actually forward from the real SBuffer")
@@ -507,14 +507,14 @@ class LSUSystemIntegrationTest extends AnyFlatSpec with ChiselScalatestTester {
         val address = BigInt("80002000", 16)
         d.memory.blockResponses = true
         d.store(address, BigInt("8877665544332211", 16))
-        d.until("SBuffer accepts committed store")(d.dut.io.sqFree.peek().litValue == d.sqSize)
+        d.until("SBuffer accepts committed store")(d.dut.io.sq_free.peek().litValue == d.sqSize)
         val younger = d.store(address + 3, 0xee, size = 0, retire = false)
         val expected = (BigInt("8877665544332211", 16) & ~(BigInt(255) << 24)) | (BigInt(0xee) << 24)
         val load = d.allocate(false, address, expected = Some(expected))
         d.send(load); d.until("merged SQ/SBuffer result")(d.done(load.id))
         assert(d.coverage("sq-and-sbuffer-forward") > 0)
         d.commit(younger); d.commit(load)
-        d.until("younger store reaches SBuffer")(d.dut.io.sqFree.peek().litValue == d.sqSize)
+        d.until("younger store reaches SBuffer")(d.dut.io.sq_free.peek().litValue == d.sqSize)
         d.load(address)
         d.memory.blockResponses = false
         d.drain(); d.load(address); d.drain()
@@ -658,7 +658,7 @@ class LSUSystemIntegrationTest extends AnyFlatSpec with ChiselScalatestTester {
         d.fault(va + 4096, 13)
         d.fault(BigInt(1) << 39, 13)
         d.dut.io.csr.satp.poke(0.U)
-        d.dut.io.csr.privMode.poke(3.U)
+        d.dut.io.csr.priv_mode.poke(3.U)
         d.dut.io.csr.pmpcfg(0).poke(0x98.U) // Locked NAPOT, deny every access.
         d.fault(pa, 5)
         d.fault(pa, 7, isStore = true)

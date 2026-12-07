@@ -16,21 +16,21 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
     dut.io.flush.poke(false.B)
 
     dut.io.in.valid.poke(false.B)
-    dut.io.in.bits.validMask.poke(0.U)
-    dut.io.in.bits.crossPageIPFFix.poke(false.B)
+    dut.io.in.bits.valid_mask.poke(0.U)
+    dut.io.in.bits.cross_page_ipf_fix.poke(false.B)
     dut.io.in.bits.flush.poke(false.B)
     for (i <- 0 until p(SSCoreParamsKey).fetchWidth) {
-      dut.io.in.bits.ftqPtr(i).flag.poke(false.B)
-      dut.io.in.bits.ftqPtr(i).value.poke(0.U)
+      dut.io.in.bits.ftq_ptr(i).flag.poke(false.B)
+      dut.io.in.bits.ftq_ptr(i).value.poke(0.U)
       dut.io.in.bits.pc(i).poke(0.U)
       dut.io.in.bits.insts(i).poke(0.U)
-      dut.io.in.bits.isRVC(i).poke(false.B)
-      dut.io.in.bits.ftqOffset(i).poke(i.U)
-      dut.io.in.bits.predTaken(i).poke(false.B)
-      dut.io.in.bits.predTarget(i).poke(0.U)
+      dut.io.in.bits.is_rvc(i).poke(false.B)
+      dut.io.in.bits.ftq_offset(i).poke(i.U)
+      dut.io.in.bits.pred_taken(i).poke(false.B)
+      dut.io.in.bits.pred_target(i).poke(0.U)
       dut.io.in.bits.exception(i).poke(false.B)
-      dut.io.in.bits.exceptionCause(i).poke(0.U)
-      dut.io.in.bits.exceptionVaddr(i).poke(0.U)
+      dut.io.in.bits.exception_cause(i).poke(0.U)
+      dut.io.in.bits.exception_vaddr(i).poke(0.U)
       dut.io.in.bits.mmio(i).poke(false.B)
     }
     dut.io.out.ibuf.foreach(_.ready.poke(false.B))
@@ -38,14 +38,14 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
 
   private def pokePacket(dut: IBuffer, ftqPtr: Int, pc: BigInt, stride: Int = 4): Unit = {
     dut.io.in.valid.poke(true.B)
-    dut.io.in.bits.validMask.poke("b1111".U)
+    dut.io.in.bits.valid_mask.poke("b1111".U)
     for (i <- 0 until p(SSCoreParamsKey).fetchWidth) {
-      dut.io.in.bits.ftqPtr(i).flag.poke(false.B)
-      dut.io.in.bits.ftqPtr(i).value.poke(ftqPtr.U)
+      dut.io.in.bits.ftq_ptr(i).flag.poke(false.B)
+      dut.io.in.bits.ftq_ptr(i).value.poke(ftqPtr.U)
       dut.io.in.bits.pc(i).poke((pc + i * stride).U)
       dut.io.in.bits.insts(i).poke((0x13 + i).U)
-      dut.io.in.bits.isRVC(i).poke(true.B)
-      dut.io.in.bits.ftqOffset(i).poke(i.U)
+      dut.io.in.bits.is_rvc(i).poke(true.B)
+      dut.io.in.bits.ftq_offset(i).poke(i.U)
     }
   }
 
@@ -55,21 +55,21 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
     )) { dut =>
       init(dut)
       dut.io.in.valid.poke(true.B)
-      dut.io.in.bits.validMask.poke("b0011".U)
+      dut.io.in.bits.valid_mask.poke("b0011".U)
 
-      dut.io.in.bits.ftqPtr(0).flag.poke(false.B)
-      dut.io.in.bits.ftqPtr(0).value.poke(3.U)
-      dut.io.in.bits.ftqOffset(0).poke(3.U)
+      dut.io.in.bits.ftq_ptr(0).flag.poke(false.B)
+      dut.io.in.bits.ftq_ptr(0).value.poke(3.U)
+      dut.io.in.bits.ftq_offset(0).poke(3.U)
       dut.io.in.bits.pc(0).poke(0x1006.U)
       dut.io.in.bits.insts(0).poke("h00000013".U)
-      dut.io.in.bits.isRVC(0).poke(false.B)
+      dut.io.in.bits.is_rvc(0).poke(false.B)
 
-      dut.io.in.bits.ftqPtr(1).flag.poke(false.B)
-      dut.io.in.bits.ftqPtr(1).value.poke(4.U)
-      dut.io.in.bits.ftqOffset(1).poke(1.U)
+      dut.io.in.bits.ftq_ptr(1).flag.poke(false.B)
+      dut.io.in.bits.ftq_ptr(1).value.poke(4.U)
+      dut.io.in.bits.ftq_offset(1).poke(1.U)
       dut.io.in.bits.pc(1).poke(0x100a.U)
       dut.io.in.bits.insts(1).poke("h00000013".U)
-      dut.io.in.bits.isRVC(1).poke(false.B)
+      dut.io.in.bits.is_rvc(1).poke(false.B)
 
       dut.io.in.ready.expect(true.B)
       dut.clock.step()
@@ -77,12 +77,12 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.in.valid.poke(false.B)
       dut.clock.step()
       dut.io.out.ibuf(0).valid.expect(true.B)
-      dut.io.out.ibuf(0).bits.ftqPtr.value.expect(3.U)
-      dut.io.out.ibuf(0).bits.ftqOffset.expect(3.U)
+      dut.io.out.ibuf(0).bits.ftq_ptr.value.expect(3.U)
+      dut.io.out.ibuf(0).bits.ftq_offset.expect(3.U)
       dut.io.out.ibuf(0).bits.pc.expect(0x1006.U)
       dut.io.out.ibuf(1).valid.expect(true.B)
-      dut.io.out.ibuf(1).bits.ftqPtr.value.expect(4.U)
-      dut.io.out.ibuf(1).bits.ftqOffset.expect(1.U)
+      dut.io.out.ibuf(1).bits.ftq_ptr.value.expect(4.U)
+      dut.io.out.ibuf(1).bits.ftq_offset.expect(1.U)
       dut.io.out.ibuf(1).bits.pc.expect(0x100a.U)
     }
   }
@@ -100,12 +100,12 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.clock.step()
       dut.io.out.ibuf(0).valid.expect(true.B)
       dut.io.out.ibuf(0).bits.pc.expect(0x80000000L.U)
-      dut.io.out.ibuf(0).bits.isRVC.expect(true.B)
-      dut.io.out.ibuf(0).bits.ftqOffset.expect(0.U)
+      dut.io.out.ibuf(0).bits.is_rvc.expect(true.B)
+      dut.io.out.ibuf(0).bits.ftq_offset.expect(0.U)
       dut.io.out.ibuf(1).valid.expect(true.B)
       dut.io.out.ibuf(1).bits.pc.expect(0x80000002L.U)
-      dut.io.out.ibuf(1).bits.isRVC.expect(true.B)
-      dut.io.out.ibuf(1).bits.ftqOffset.expect(1.U)
+      dut.io.out.ibuf(1).bits.is_rvc.expect(true.B)
+      dut.io.out.ibuf(1).bits.ftq_offset.expect(1.U)
 
       dut.clock.step()
       dut.io.out.ibuf(0).bits.pc.expect(0x80000000L.U)
@@ -116,10 +116,10 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
 
       dut.io.out.ibuf(0).valid.expect(true.B)
       dut.io.out.ibuf(0).bits.pc.expect(0x80000004L.U)
-      dut.io.out.ibuf(0).bits.ftqOffset.expect(2.U)
+      dut.io.out.ibuf(0).bits.ftq_offset.expect(2.U)
       dut.io.out.ibuf(1).valid.expect(true.B)
       dut.io.out.ibuf(1).bits.pc.expect(0x80000006L.U)
-      dut.io.out.ibuf(1).bits.ftqOffset.expect(3.U)
+      dut.io.out.ibuf(1).bits.ftq_offset.expect(3.U)
     }
   }
 
@@ -155,7 +155,7 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
 
   it should "reserve a complete packet when generating registered ready" in {
     val testParams = p.alterPartial {
-      case SSCoreParamsKey => p(SSCoreParamsKey).copy(IbufferSize = 8)
+      case SSCoreParamsKey => p(SSCoreParamsKey).copy(ibufferSize = 8)
     }
     test(new IBuffer()(testParams)).withAnnotations(Seq(
       TargetDirAnnotation("build/ibuffer-early-bpu-20261111/unit/ibuffer-capacity")
@@ -170,7 +170,7 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
 
       // Two free resident slots can fit a short packet, but ready reserves
       // the worst-case four slots and is independent of the current mask.
-      dut.io.in.bits.validMask.poke(1.U)
+      dut.io.in.bits.valid_mask.poke(1.U)
       dut.io.in.ready.expect(false.B)
       dut.clock.step(2)
       dut.io.count.expect(8.U)
@@ -182,7 +182,7 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   it should "match a FIFO model through sparse packets, stalls, flushes and pointer wraps" in {
-    val params = p(SSCoreParamsKey).copy(IbufferSize = 8)
+    val params = p(SSCoreParamsKey).copy(ibufferSize = 8)
     val testParams = p.alterPartial { case SSCoreParamsKey => params }
     test(new IBuffer()(testParams)).withAnnotations(Seq(
       TargetDirAnnotation("build/ibuffer-early-bpu-20261111/unit/ibuffer-random")
@@ -202,34 +202,34 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
       var acceptedEntries = 0
 
       def pokeEntry(lane: Int, entry: Entry): Unit = {
-        dut.io.in.bits.ftqPtr(lane).flag.poke(((entry.owner / params.ftqSize) % 2 != 0).B)
-        dut.io.in.bits.ftqPtr(lane).value.poke((entry.owner % params.ftqSize).U)
-        dut.io.in.bits.ftqOffset(lane).poke(entry.lane.U)
+        dut.io.in.bits.ftq_ptr(lane).flag.poke(((entry.owner / params.ftqSize) % 2 != 0).B)
+        dut.io.in.bits.ftq_ptr(lane).value.poke((entry.owner % params.ftqSize).U)
+        dut.io.in.bits.ftq_offset(lane).poke(entry.lane.U)
         dut.io.in.bits.insts(lane).poke((0x10000000L + entry.id).U)
         dut.io.in.bits.pc(lane).poke((0x80000000L + entry.id * 2).U)
-        dut.io.in.bits.isRVC(lane).poke((entry.id % 2 == 0).B)
-        dut.io.in.bits.predTaken(lane).poke((entry.id % 3 == 0).B)
-        dut.io.in.bits.predTarget(lane).poke((0x90000000L + entry.id * 4).U)
+        dut.io.in.bits.is_rvc(lane).poke((entry.id % 2 == 0).B)
+        dut.io.in.bits.pred_taken(lane).poke((entry.id % 3 == 0).B)
+        dut.io.in.bits.pred_target(lane).poke((0x90000000L + entry.id * 4).U)
         dut.io.in.bits.exception(lane).poke((entry.id % 7 == 0).B)
-        dut.io.in.bits.exceptionCause(lane).poke((entry.id % 16).U)
-        dut.io.in.bits.exceptionVaddr(lane).poke((0xa0000000L + entry.id * 8).U)
+        dut.io.in.bits.exception_cause(lane).poke((entry.id % 16).U)
+        dut.io.in.bits.exception_vaddr(lane).poke((0xa0000000L + entry.id * 8).U)
         dut.io.in.bits.mmio(lane).poke((entry.id % 5 == 0).B)
       }
 
       def expectEntry(lane: Int, entry: Entry): Unit = {
         val bits = dut.io.out.ibuf(lane).bits
         bits.valid.expect(true.B)
-        bits.ftqPtr.flag.expect(((entry.owner / params.ftqSize) % 2 != 0).B)
-        bits.ftqPtr.value.expect((entry.owner % params.ftqSize).U)
-        bits.ftqOffset.expect(entry.lane.U)
+        bits.ftq_ptr.flag.expect(((entry.owner / params.ftqSize) % 2 != 0).B)
+        bits.ftq_ptr.value.expect((entry.owner % params.ftqSize).U)
+        bits.ftq_offset.expect(entry.lane.U)
         bits.inst.expect((0x10000000L + entry.id).U)
         bits.pc.expect((0x80000000L + entry.id * 2).U)
-        bits.isRVC.expect((entry.id % 2 == 0).B)
-        bits.predTaken.expect((entry.id % 3 == 0).B)
-        bits.predTarget.expect((0x90000000L + entry.id * 4).U)
+        bits.is_rvc.expect((entry.id % 2 == 0).B)
+        bits.pred_taken.expect((entry.id % 3 == 0).B)
+        bits.pred_target.expect((0x90000000L + entry.id * 4).U)
         bits.exception.expect((entry.id % 7 == 0).B)
-        bits.exceptionCause.expect((entry.id % 16).U)
-        bits.exceptionVaddr.expect((0xa0000000L + entry.id * 8).U)
+        bits.exception_cause.expect((entry.id % 16).U)
+        bits.exception_vaddr.expect((0xa0000000L + entry.id * 8).U)
         bits.mmio.expect((entry.id % 5 == 0).B)
       }
 
@@ -250,7 +250,7 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
         }
         dut.io.flush.poke(globalFlush.B)
         dut.io.in.valid.poke(inputValid.B)
-        dut.io.in.bits.validMask.poke(mask.U)
+        dut.io.in.bits.valid_mask.poke(mask.U)
         dut.io.out.ibuf.foreach(_.ready.poke(ready.B))
         pending.foreach { case (entries, _) =>
           entries.zipWithIndex.foreach { case (entry, lane) => pokeEntry(lane, entry) }
@@ -262,7 +262,7 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
         val canReplace = visible.isEmpty || ready
         withClue(s"cycle $cycle: ") {
           dut.io.in.ready.expect(canAccept.B)
-          dut.io.full.expect((resident.size == params.IbufferSize).B)
+          dut.io.full.expect((resident.size == params.ibufferSize).B)
           dut.io.empty.expect((resident.isEmpty && visible.isEmpty).B)
           dut.io.count.expect((resident.size + visible.size).U)
           for (lane <- 0 until params.decodeWidth) {
@@ -283,7 +283,7 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
           output = if (canReplace) resident.take(params.decodeWidth) else visible
           resident = (if (canReplace) resident.drop(params.decodeWidth) else resident) ++
             (if (inputValid && canAccept) incoming else Vector.empty)
-          allowEnq = resident.size <= params.IbufferSize - params.fetchWidth
+          allowEnq = resident.size <= params.ibufferSize - params.fetchWidth
           if (inputValid && canAccept) {
             acceptedEntries += incoming.size
             pending = None
@@ -293,7 +293,7 @@ class IBufferTest extends AnyFlatSpec with ChiselScalatestTester {
       }
       dut.io.empty.expect(true.B)
       assert(blockedPackets > 0 && sparsePackets > 0 && wrappedOwners > 0)
-      assert(acceptedEntries > 10 * params.IbufferSize)
+      assert(acceptedEntries > 10 * params.ibufferSize)
     }
   }
 }

@@ -12,24 +12,24 @@ class RegFileStorageTest extends AnyFlatSpec with ChiselScalatestTester {
     }
 
     test(new RegFile(numReadPorts = 1, numWritePorts = 1)) { dut =>
-      dut.io.readPorts(0).t0_addr.poke(1.U)
-      dut.io.writePorts(0).valid.poke(false.B)
+      dut.io.read_ports(0).t0_addr.poke(1.U)
+      dut.io.write_ports(0).valid.poke(false.B)
       dut.clock.step()
-      dut.io.readPorts(0).t1_data.expect(0.U)
+      dut.io.read_ports(0).t1_data.expect(0.U)
 
-      dut.io.writePorts(0).valid.poke(true.B)
-      dut.io.writePorts(0).addr.poke(1.U)
-      dut.io.writePorts(0).data.poke("h55aa".U)
+      dut.io.write_ports(0).valid.poke(true.B)
+      dut.io.write_ports(0).addr.poke(1.U)
+      dut.io.write_ports(0).data.poke("h55aa".U)
       dut.clock.step()
 
       // The write is visible through the existing one-cycle read interface.
-      dut.io.writePorts(0).valid.poke(false.B)
+      dut.io.write_ports(0).valid.poke(false.B)
       dut.clock.step()
-      dut.io.readPorts(0).t1_data.expect("h55aa".U)
+      dut.io.read_ports(0).t1_data.expect("h55aa".U)
 
-      dut.io.readPorts(0).t0_addr.poke(0.U)
+      dut.io.read_ports(0).t0_addr.poke(0.U)
       dut.clock.step()
-      dut.io.readPorts(0).t1_data.expect(0.U)
+      dut.io.read_ports(0).t1_data.expect(0.U)
     }
   }
 

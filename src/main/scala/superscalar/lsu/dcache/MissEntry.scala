@@ -10,7 +10,7 @@ import superscalar.backend.BackendParams
 
 /**
  * MissEntry State Machine
- * 
+ *
  * 状态转移：
  * s_invalid -> s_send_acquire -> s_wait_grant -> s_send_grantack ->
  * s_wait_l2hint -> s_send_refill_req -> s_wait_refill_resp -> s_invalid
@@ -21,7 +21,7 @@ object MissEntryState extends ChiselEnum {
 }
 
 class DcacheMissReq(params: NonBlockingDCacheParams)(implicit p: Parameters) extends SSBundle {
-      val paddr = UInt(PAddrBits.W)
+      val paddr = UInt(pAddrBits.W)
       val vaddr = UInt(ssParams.vaddrBitsExtended.W)
       val cmd = UInt(3.W)  // 0: load, 1: store, 2: amo
       val is_load = Bool()
@@ -34,7 +34,7 @@ class DcacheMissReq(params: NonBlockingDCacheParams)(implicit p: Parameters) ext
 
 /**
  * MissEntry - 独立的 MSHR 条目模块
- * 
+ *
  * 1. 管理自己的状态转移
  * 2. 处理 Primary/Secondary Miss
  * 3. 与 L2 交互（Acquire/Grant/GrantAck）
@@ -47,57 +47,57 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     val primary_valid = Input(Bool())  // Primary Miss 分配请求
     val primary_ready = Output(Bool()) // 是否可以接受新的 Primary Miss
     val primary_bits = Input(new DcacheMissReq(params))
-    
+
     // Secondary Miss 合并接口
     val secondary_valid = Input(Bool())
     val secondary_ready = Output(Bool())
     val secondary_load_ready = Output(Bool())
     val secondary_store_ready = Output(Bool())
     val secondary_bits = Input(new DcacheMissReq(params))
-    
+
     // 地址查询接口（用于外部匹配检查）
-    val req_addr = Output(Valid(UInt(PAddrBits.W)))
+    val req_addr = Output(Valid(UInt(pAddrBits.W)))
     val req_vaddr = Output(Valid(UInt(ssParams.vaddrBitsExtended.W)))
-    
+
     // 内存接口
     val mem_acquire = Decoupled(new Bundle {
-      val paddr = UInt(PAddrBits.W)
+      val paddr = UInt(pAddrBits.W)
       val cmd = UInt(3.W)
     })
-    
+
     val mem_grant = Flipped(Valid(new Bundle {
       val data = UInt(params.wordBits.W)  // 单个 beat 的数据
       val sink = UInt(SSTileLink.corkSinkBits.W)
       val is_first = Bool()  // Burst 第一个 beat
       val is_last = Bool()   // Burst 最后一个 beat
     }))
-    
+
     val mem_finish = Decoupled(new Bundle {
       val sink = UInt(SSTileLink.corkSinkBits.W)
     })
-    
+
     // L2 Hint
     val l2_hint = Input(Bool())
-    
+
     // Refill 接口
     val refill_req = Decoupled(new Bundle {
-      val paddr = UInt(PAddrBits.W)
+      val paddr = UInt(pAddrBits.W)
       val vaddr = UInt(ssParams.vaddrBitsExtended.W)
       val is_store = Bool()
       val store_id = UInt(log2Ceil(BackendParams().sbufferSize).W)
     })
     val refill_data = Output(UInt((params.blockBytes * 8).W))
-    
+
     val refill_resp = Input(Valid(new Bundle{
       val is_store = Bool()
       val store_id = UInt(log2Ceil(BackendParams().sbufferSize).W)
     }))
     // 向外暴露当前 MSHR 是否已经获取到一整行 refill 数据（可用于 replay gating）
     val refill_ready = Output(Bool())
-    
+
     // 数据前递接口
     val forward = Vec(params.nLoadPipes, new Bundle {
-      val paddr = Input(UInt(PAddrBits.W))
+      val paddr = Input(UInt(pAddrBits.W))
       val valid = Output(Bool())
       val data = Output(UInt(params.wordBits.W))
     })
@@ -105,33 +105,33 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
     val debug = Output(new Bundle {
       val valid = Bool()
       val state = UInt(3.W)
-      val paddr = UInt(PAddrBits.W)
-      val isPrimaryStore = Bool()
-      val mergedLoad = UInt(params.nLoadPipes.W)
-      val mergedStore = Bool()
-      val refillValid = Bool()
-      val refillReleaseDelay = UInt(2.W)
+      val paddr = UInt(pAddrBits.W)
+      val is_primary_store = Bool()
+      val merged_load = UInt(params.nLoadPipes.W)
+      val merged_store = Bool()
+      val refill_valid = Bool()
+      val refill_release_delay = UInt(2.W)
     })
-    
+
     // Flush
     val flush = Input(Bool())
   })
-  
+
   import params._
-  
+
   // ========== 状态寄存器 ==========
   val valid = RegInit(false.B)
   val state = RegInit(MissEntryState.s_invalid)
   val next_state = WireInit(state)
-  val paddr = Reg(UInt(PAddrBits.W))
+  val paddr = Reg(UInt(pAddrBits.W))
   val vaddr = Reg(UInt(ssParams.vaddrBitsExtended.W))
   val cmd = Reg(UInt(3.W))
-  
+
   // Grant 子状态
   val grant_first_seen = RegInit(false.B)
   val grant_last_seen = RegInit(false.B)
   val grant_sink = Reg(UInt(SSTileLink.corkSinkBits.W))
-  
+
   // Primary/Secondary Miss 管理
   val primary_load_id = Reg(UInt(log2Ceil(nLoadPipes).W))
   val is_primary_store = RegInit(false.B)
@@ -141,52 +141,52 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   val store_data_reg = Reg(UInt((params.blockBytes * 8).W))
   val store_mask_reg = Reg(UInt(params.blockBytes.W))
   val store_id_reg = Reg(UInt(log2Ceil(BackendParams().sbufferSize).W))
-  
+
   // Refill 数据
   val refill_data = Reg(Vec(wordsPerBlock, UInt(wordBits.W))) // 8 * 64 bit
   val refill_valid = RegInit(false.B)
   val refill_release_delay = RegInit(0.U(2.W))
 
   dontTouch(refill_data)
-  
+
   // ========== 辅助函数 ==========
   def getBlockAddr(addr: UInt): UInt = {
-    addr(PAddrBits-1, offsetBits)
+    addr(pAddrBits-1, offsetBits)
   }
-  
+
   // ========== 分配逻辑 ==========
   // Primary Miss: 只有在 invalid 状态才能接受
   io.primary_ready := !valid && state === MissEntryState.s_invalid
-  
-  private def mergeStoreData(oldData: UInt, oldMask: UInt, newData: UInt, newMask: UInt): UInt = {
-    val mergedBytes = Wire(Vec(params.blockBytes, UInt(8.W)))
+
+  private def mergeStoreData(old_data: UInt, old_mask: UInt, new_data: UInt, new_mask: UInt): UInt = {
+    val merged_bytes = Wire(Vec(params.blockBytes, UInt(8.W)))
     for (i <- 0 until params.blockBytes) {
-      val oldByte = oldData(8 * (i + 1) - 1, 8 * i)
-      val newByte = newData(8 * (i + 1) - 1, 8 * i)
-      val keepOld = oldMask(i) && !newMask(i)
-      mergedBytes(i) := Mux(keepOld, oldByte, newByte)
+      val old_byte = old_data(8 * (i + 1) - 1, 8 * i)
+      val new_byte = new_data(8 * (i + 1) - 1, 8 * i)
+      val keep_old = old_mask(i) && !new_mask(i)
+      merged_bytes(i) := Mux(keep_old, old_byte, new_byte)
     }
-    Cat(mergedBytes.reverse)
+    Cat(merged_bytes.reverse)
   }
 
-  val canMergeBeforeAcquire = valid && state === MissEntryState.s_send_acquire
-  val canMergeBeforeGrant = valid && state === MissEntryState.s_wait_grant && !grant_first_seen
-  val secondaryLoadReady = !is_primary_atomic && (
-    (is_primary_store && (canMergeBeforeAcquire || canMergeBeforeGrant)) ||
-    ( !is_primary_store && (merged_load.asUInt.orR) && (canMergeBeforeAcquire || canMergeBeforeGrant))
+  val can_merge_before_acquire = valid && state === MissEntryState.s_send_acquire
+  val can_merge_before_grant = valid && state === MissEntryState.s_wait_grant && !grant_first_seen
+  val secondary_load_ready = !is_primary_atomic && (
+    (is_primary_store && (can_merge_before_acquire || can_merge_before_grant)) ||
+    ( !is_primary_store && (merged_load.asUInt.orR) && (can_merge_before_acquire || can_merge_before_grant))
   )
-  val secondaryStoreReady = !is_primary_atomic &&
+  val secondary_store_ready = !is_primary_atomic &&
     !is_primary_store &&
     (merged_load.asUInt.orR) &&
     !merged_store &&
-    canMergeBeforeAcquire
+    can_merge_before_acquire
 
-  io.secondary_load_ready := secondaryLoadReady
-  io.secondary_store_ready := secondaryStoreReady
+  io.secondary_load_ready := secondary_load_ready
+  io.secondary_store_ready := secondary_store_ready
   io.secondary_ready := Mux(
     io.secondary_bits.is_load,
-    secondaryLoadReady,
-    Mux(io.secondary_bits.is_store, secondaryStoreReady, false.B)
+    secondary_load_ready,
+    Mux(io.secondary_bits.is_store, secondary_store_ready, false.B)
   )
 
   when (io.secondary_valid && io.secondary_ready) {
@@ -206,14 +206,14 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
       // printf(p"[MissEntry] Secondary Store merged\n")
     }
   }
-  
+
   // ========== 地址输出 ==========
   // 输出当前 Entry 的地址，供 MissQueue 进行匹配检查
   io.req_addr.valid := valid
   io.req_addr.bits := paddr
   io.req_vaddr.valid := valid
   io.req_vaddr.bits := vaddr
-  
+
   // ========== 状态转移 ==========
   state := next_state
 
@@ -234,7 +234,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
           refill_valid := false.B
           refill_release_delay := 0.U
           beat_cnt := 0.U
-          
+
           when (io.primary_bits.is_load) {
               primary_load_id := io.primary_bits.pipe_id
               is_primary_store := false.B
@@ -274,7 +274,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
       //   printf(p"[MissEntry] s_send_acquire -> s_wait_grant\n")
       }
     }
-    
+
     // s_wait_grant: 等待并接收 Grant（支持 burst 传输）
     is (MissEntryState.s_wait_grant) {
       when (io.mem_grant.valid) {
@@ -282,14 +282,14 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
           grant_first_seen := true.B
           grant_sink := io.mem_grant.bits.sink
         }
-        val refillDataNext = WireInit(refill_data)
-        refillDataNext(beat_cnt) := io.mem_grant.bits.data
+        val refill_data_next = WireInit(refill_data)
+        refill_data_next(beat_cnt) := io.mem_grant.bits.data
         // 使用 beat 计数器记录当前接收的 word
         when (io.mem_grant.valid) {
           refill_data(beat_cnt) := io.mem_grant.bits.data
           beat_cnt := beat_cnt + 1.U
         }
-        
+
         when (io.mem_grant.bits.is_last) {
           grant_last_seen := true.B
           refill_valid := true.B
@@ -297,12 +297,12 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
           when (is_primary_store || merged_store) {
             // Include the final grant beat before store-merge, otherwise
             // the tail word of the cache line is merged from stale data.
-            refill_data := refillDataNext
+            refill_data := refill_data_next
             val refill_bytes = Wire(Vec(params.blockBytes, UInt(8.W)))
             for (i <- 0 until params.blockBytes) {
               val wordIdx = i / 8
               val byteIdx = i % 8
-              refill_bytes(i) := refillDataNext(wordIdx)(8*(byteIdx+1)-1, 8*byteIdx)
+              refill_bytes(i) := refill_data_next(wordIdx)(8*(byteIdx+1)-1, 8*byteIdx)
             }
             val merged_bytes = Wire(Vec(params.blockBytes, UInt(8.W)))
             for (i <- 0 until params.blockBytes) {
@@ -317,10 +317,10 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
           }
           next_state := MissEntryState.s_send_grantack
         }
-       
+
       }
     }
-    
+
     // s_send_grantack: 发送 GrantAck
     is (MissEntryState.s_send_grantack) {
       when (io.mem_finish.fire) {
@@ -328,7 +328,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
       //   printf(p"[MissEntry] s_send_grantack -> s_send_refill_req\n")
       }
     }
-    
+
     // s_wait_l2hint: 等待 L2 hint
     is (MissEntryState.s_wait_l2hint) {
       when (io.l2_hint) {
@@ -336,7 +336,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
       //   printf(p"[MissEntry] s_wait_l2hint -> s_send_refill_req\n")
       }
     }
-    
+
     // s_send_refill_req: 发送 Refill 请求
     is (MissEntryState.s_send_refill_req) {
       when (io.refill_req.fire) {
@@ -344,7 +344,7 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
       //   printf(p"[MissEntry] s_send_refill_req -> s_wait_refill_resp\n")
       }
     }
-    
+
     // s_wait_refill_resp: 等待 Refill 响应
     is (MissEntryState.s_wait_refill_resp) {
       when (io.refill_resp.valid) {
@@ -387,16 +387,16 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   io.mem_acquire.valid := valid && state === MissEntryState.s_send_acquire
   io.mem_acquire.bits.paddr := paddr
   io.mem_acquire.bits.cmd := cmd
-  
+
   io.mem_finish.valid := valid && state === MissEntryState.s_send_grantack
   io.mem_finish.bits.sink := grant_sink
-  
+
   io.refill_req.valid := valid && state === MissEntryState.s_send_refill_req
   io.refill_req.bits.paddr := paddr
   io.refill_req.bits.vaddr := vaddr
   io.refill_req.bits.is_store := is_primary_store || merged_store
   io.refill_req.bits.store_id := store_id_reg
-  
+
   // ========== 数据前递 ==========
   for (i <- 0 until nLoadPipes) {
     val fwd_paddr = io.forward(i).paddr
@@ -421,12 +421,12 @@ class MissEntry(params: NonBlockingDCacheParams)(implicit p: Parameters) extends
   io.debug.valid := valid
   io.debug.state := state.asUInt
   io.debug.paddr := paddr
-  io.debug.isPrimaryStore := is_primary_store
-  io.debug.mergedLoad := merged_load.asUInt
-  io.debug.mergedStore := merged_store
-  io.debug.refillValid := refill_valid
-  io.debug.refillReleaseDelay := refill_release_delay
-  
+  io.debug.is_primary_store := is_primary_store
+  io.debug.merged_load := merged_load.asUInt
+  io.debug.merged_store := merged_store
+  io.debug.refill_valid := refill_valid
+  io.debug.refill_release_delay := refill_release_delay
+
   // ========== Flush 处理 ==========
   // when (io.flush) {
   //   valid := false.B

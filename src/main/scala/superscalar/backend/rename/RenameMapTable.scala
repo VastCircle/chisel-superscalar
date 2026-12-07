@@ -44,7 +44,7 @@ class CommitReq()(implicit p:Parameters) extends SSBundle
   val pdst = UInt(log2Ceil(ssParams.numPregs).W)
   val old_pdst = UInt(log2Ceil(ssParams.numPregs).W)
   val valid = Bool()
-  val rfWen = Bool()
+  val rf_wen = Bool()
   val is_branch = Bool()
   val is_walk = Bool()
   val has_snapshot = Bool()
@@ -54,7 +54,7 @@ class CommitReq()(implicit p:Parameters) extends SSBundle
 
 class SnapshotReq()(implicit p:Parameters) extends SSBundle
 {
-  val robPtr = new RobPtr
+  val rob_ptr = new RobPtr
 }
 
 class SnapshotResp()(implicit p:Parameters) extends SSBundle
@@ -81,7 +81,7 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
       val redirect = Flipped(Valid(new RedirectBundle))  // 使用 RedirectBundle
       // 分支指令检测：用于保存快照
       // Export architectural register mappings for Difftest
-      val archRegMap = Output(Vec(32, UInt(log2Ceil(ssParams.numPregs).W)))
+      val arch_reg_map = Output(Vec(32, UInt(log2Ceil(ssParams.numPregs).W)))
     })
 
     // 香山的map_table 用的也是寄存器
@@ -99,14 +99,14 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
       VecInit.tabulate(ssParams.numLregs)(_.U(log2Ceil(ssParams.numPregs).W))
     )))
 
-    val snapshotRobPtr = RegInit(VecInit(Seq.fill(ssParams.renameSnapshotNum)(0.U.asTypeOf(new RobPtr))))
+    val snapshot_rob_ptr = RegInit(VecInit(Seq.fill(ssParams.renameSnapshotNum)(0.U.asTypeOf(new RobPtr))))
 
-    val enqPtr,deqPtr = RegInit(SnapshotPtr(false.B,0.U))
+    val enq_ptr,deq_ptr = RegInit(SnapshotPtr(false.B,0.U))
 
     // 发起请求的时候
 
     // rename 第一阶段
-    val t0_rreqs = io.read_req  
+    val t0_rreqs = io.read_req
 
     // 返回的物理寄存器
     val t0_rename_req_lrs1s = t0_rreqs.map{req => req.bits.lrs1}
@@ -157,7 +157,7 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
 
     dontTouch(VecInit(t0_resp_prs1s))
     dontTouch(VecInit(t0_resp_prs2s))
-    
+
 
     // 返回结果
     io.read_resp.zipWithIndex.foreach{ case (resp,i) =>
@@ -172,8 +172,8 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
     // 通过优先选择器选择
 
     val wreq = Wire(Vec(ssParams.renameWidth, Valid(new RemapReq)))
-    wreq.zipWithIndex.foreach{case (req,i) => 
-      req.valid := Mux(io.commit_req(i).bits.is_walk,io.commit_req(i).bits.rfWen && io.commit_req(i).valid && io.commit_req(i).bits.ldst =/= 0.U,t1_wreq_valids(i) && t1_wreq_ldsts(i) =/= 0.U)
+    wreq.zipWithIndex.foreach{case (req,i) =>
+      req.valid := Mux(io.commit_req(i).bits.is_walk,io.commit_req(i).bits.rf_wen && io.commit_req(i).valid && io.commit_req(i).bits.ldst =/= 0.U,t1_wreq_valids(i) && t1_wreq_ldsts(i) =/= 0.U)
       req.bits.ldst := Mux(io.commit_req(i).bits.is_walk,io.commit_req(i).bits.ldst,t1_wreq_ldsts(i))
       req.bits.pdst := Mux(io.commit_req(i).bits.is_walk,io.commit_req(i).bits.pdst,t1_wreq_pdsts(i))
     }
@@ -184,7 +184,7 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
       val updates = (ssParams.renameWidth - 1 to 0 by -1).map { i =>
         (wreq(i).valid && wreq(i).bits.ldst === ldst.U, wreq(i).bits.pdst)
       }
-      
+
       // 使用 PriorityMux 自动选择第一个匹配的（即最后一条指令）
       when(updates.map(_._1).reduce(_ || _)) {
         map_table(ldst) := PriorityMux(updates)
@@ -196,18 +196,18 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
     // boom 是去遍历maptable 的每一个表项, 然后依次得到对于表项i , 在写入前j条指令后会变成什么样
     // 循环的优先级不太一样，效果应该是一致的
     val maptable_nexts = (0 until ssParams.renameWidth).scanLeft(map_table) { case (acc, i) =>
-      VecInit(acc.zipWithIndex.map{ case (entry, index) => 
+      VecInit(acc.zipWithIndex.map{ case (entry, index) =>
         Mux(t1_wreq_valids(i) && t1_wreq_ldsts(i) === index.U, t1_wreq_pdsts(i), entry)
       })
     }.tail
 
 
-    val archTableAfterCommit = WireDefault(arch_table)
+    val arch_table_after_commit = WireDefault(arch_table)
 
     io.commit_req.foreach { req =>
-      when(req.valid && req.bits.rfWen && !req.bits.is_walk && req.bits.ldst =/= 0.U) {
+      when(req.valid && req.bits.rf_wen && !req.bits.is_walk && req.bits.ldst =/= 0.U) {
         arch_table(req.bits.ldst) := req.bits.pdst
-        archTableAfterCommit(req.bits.ldst) := req.bits.pdst
+        arch_table_after_commit(req.bits.ldst) := req.bits.pdst
       }
     }
 
@@ -217,86 +217,86 @@ class RenameMapTable(implicit p:Parameters) extends SSModule {
 
     dontTouch(io.snapshot_req)
 
-    val valid_entries = ssParams.renameSnapshotNum.U - distanceBetween(enqPtr, deqPtr)
+    val valid_entries = ssParams.renameSnapshotNum.U - distanceBetween(enq_ptr, deq_ptr)
 
     val req_valids_num = (0 until ssParams.renameWidth).map{i => PopCount(io.snapshot_req.take(i).map{req => req.valid})}
 
     io.snapshot_req.zipWithIndex.foreach{case (req,i) => req.ready := valid_entries > req_valids_num(i)}
 
     for (i <- 0 until ssParams.renameWidth) {
-      val idx = enqPtr + PopCount(snapshot_fires.take(i))
+      val idx = enq_ptr + PopCount(snapshot_fires.take(i))
       when(snapshot_fires(i)) {
         snapshot(idx.value) := maptable_nexts(i)
-        snapshotRobPtr(idx.value) := io.snapshot_req(i).bits.robPtr
+        snapshot_rob_ptr(idx.value) := io.snapshot_req(i).bits.rob_ptr
       }
     }
 
-    enqPtr := enqPtr + PopCount(snapshot_fires)
+    enq_ptr := enq_ptr + PopCount(snapshot_fires)
 
     // The ROB carries an owner bit only for branches that actually allocated
     // a checkpoint. Skipped branches at a full ring never retire a slot.
-    val retiredSnapshotCount = PopCount(io.commit_req.map { req =>
+    val retired_snapshot_count = PopCount(io.commit_req.map { req =>
       req.valid && req.bits.has_snapshot && !req.bits.is_walk
     })
 
-    if (ssParams.EnableSnapShot) {
-      deqPtr := deqPtr + retiredSnapshotCount
+    if (ssParams.enableSnapshot) {
+      deq_ptr := deq_ptr + retired_snapshot_count
     }
 
 
-    val redirectRobPtr = io.redirect.bits.robPtr
-    val snapshotMatch = VecInit((0 until ssParams.renameSnapshotNum).map { i =>
-      val idx = deqPtr + i.U
-      val snapshotRobPtrBeforeRedirect = redirectRobPtr > snapshotRobPtr(idx.value) &&
-        redirectRobPtr.value =/= snapshotRobPtr(idx.value).value
-      val redirectKeepsSnapshot = snapshotRobPtrBeforeRedirect ||
-        (!io.redirect.bits.flushItself && redirectRobPtr === snapshotRobPtr(idx.value))
-      redirectKeepsSnapshot && idx < enqPtr
+    val redirect_rob_ptr = io.redirect.bits.rob_ptr
+    val snapshot_match = VecInit((0 until ssParams.renameSnapshotNum).map { i =>
+      val idx = deq_ptr + i.U
+      val snapshot_rob_ptr_before_redirect = redirect_rob_ptr > snapshot_rob_ptr(idx.value) &&
+        redirect_rob_ptr.value =/= snapshot_rob_ptr(idx.value).value
+      val redirect_keeps_snapshot = snapshot_rob_ptr_before_redirect ||
+        (!io.redirect.bits.flush_itself && redirect_rob_ptr === snapshot_rob_ptr(idx.value))
+      redirect_keeps_snapshot && idx < enq_ptr
     })
-    val hasSnapshot = snapshotMatch.asUInt.orR
-    val newestMatchOffset = PriorityEncoder(VecInit(snapshotMatch.reverse).asUInt)
-    val matchedSnapshotIdx = Wire(UInt(log2Ceil(ssParams.renameSnapshotNum).W))
-    matchedSnapshotIdx := (ssParams.renameSnapshotNum - 1).U - newestMatchOffset
-    val matchedSnapshotRingPtr = deqPtr + matchedSnapshotIdx
-    val matchedSnapshotRobPtr = snapshotRobPtr(matchedSnapshotRingPtr.value)
-    val exactSnapshot = hasSnapshot && !io.redirect.bits.flushItself &&
-      matchedSnapshotRobPtr === redirectRobPtr
+    val has_snapshot = snapshot_match.asUInt.orR
+    val newest_match_offset = PriorityEncoder(VecInit(snapshot_match.reverse).asUInt)
+    val matched_snapshot_idx = Wire(UInt(log2Ceil(ssParams.renameSnapshotNum).W))
+    matched_snapshot_idx := (ssParams.renameSnapshotNum - 1).U - newest_match_offset
+    val matched_snapshot_ring_ptr = deq_ptr + matched_snapshot_idx
+    val matched_snapshot_rob_ptr = snapshot_rob_ptr(matched_snapshot_ring_ptr.value)
+    val exact_snapshot = has_snapshot && !io.redirect.bits.flush_itself &&
+      matched_snapshot_rob_ptr === redirect_rob_ptr
 
-    io.snapshot_resp.valid := io.redirect.valid && hasSnapshot
-    io.snapshot_resp.rob_ptr := redirectRobPtr
+    io.snapshot_resp.valid := io.redirect.valid && has_snapshot
+    io.snapshot_resp.rob_ptr := redirect_rob_ptr
     io.snapshot_resp.checkpoint_ptr := Mux(
-      hasSnapshot,
-      matchedSnapshotRobPtr,
+      has_snapshot,
+      matched_snapshot_rob_ptr,
       0.U.asTypeOf(new RobPtr)
     )
-    io.snapshot_resp.exact_match := io.redirect.valid && exactSnapshot
+    io.snapshot_resp.exact_match := io.redirect.valid && exact_snapshot
 
     // Redirect restores the newest live checkpoint no later than the
     // redirect boundary. If none exists, rebuild from committed state.
     when(io.redirect.valid) {
-      when(hasSnapshot) {
-        map_table := snapshot(matchedSnapshotRingPtr.value)
-        enqPtr := matchedSnapshotRingPtr + 1.U
+      when(has_snapshot) {
+        map_table := snapshot(matched_snapshot_ring_ptr.value)
+        enq_ptr := matched_snapshot_ring_ptr + 1.U
       }.otherwise {
-        map_table := archTableAfterCommit
-        enqPtr := deqPtr
+        map_table := arch_table_after_commit
+        enq_ptr := deq_ptr
       }
     }
 
     superscalar.perf.PerformanceAnalysis.observe("rename_snapshot_map", Seq(
-      "used_slots" -> distanceBetween(enqPtr, deqPtr),
+      "used_slots" -> distanceBetween(enq_ptr, deq_ptr),
       "captures" -> PopCount(snapshot_fires),
-      "retired" -> retiredSnapshotCount,
-      "redirect_uses_snapshot" -> (io.redirect.valid && hasSnapshot).asUInt,
-      "redirect_exact_snapshot" -> (io.redirect.valid && exactSnapshot).asUInt,
-      "redirect_no_snapshot" -> (io.redirect.valid && !hasSnapshot).asUInt
+      "retired" -> retired_snapshot_count,
+      "redirect_uses_snapshot" -> (io.redirect.valid && has_snapshot).asUInt,
+      "redirect_exact_snapshot" -> (io.redirect.valid && exact_snapshot).asUInt,
+      "redirect_no_snapshot" -> (io.redirect.valid && !has_snapshot).asUInt
     ))
 
     // 这里也会有bypass，这一个cycle 如果目的寄存器都相同，就写入最后的目的寄存器
     // ========== Export Architectural Register Mappings ==========
     // Export the architectural register map for Difftest
     // This provides the mapping from logical registers to physical registers
-    io.archRegMap := arch_table
+    io.arch_reg_map := arch_table
 
     val same = map_table.tail.zipWithIndex.map {case (entry, index) => map_table.take(index+1).map{entry2 => entry === entry2}.reduce(_ || _)}.reduce(_ || _)
     assert(!same, "maptable has same entry")

@@ -105,7 +105,7 @@ class SuperscalarCoreWithMem extends Module {
     
     // 调试接口
     val debug = new Bundle {
-      val regFile = Output(Vec(32, UInt(64.W)))
+      val reg_file = Output(Vec(32, UInt(64.W)))
       val pc = Output(UInt(64.W))
       val commit = Output(Bool())
       val commitInst = Output(UInt(32.W))

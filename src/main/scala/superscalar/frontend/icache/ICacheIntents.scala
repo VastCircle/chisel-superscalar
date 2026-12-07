@@ -12,36 +12,36 @@ class ICacheMshrWrite(cacheConfig: ICacheConfig, nMSHR: Int)(implicit p: Paramet
 }
 
 class ICacheMissAllocReq(cacheConfig: ICacheConfig)(implicit p: Parameters) extends SSBundle {
-  val paddr = UInt(PAddrBits.W)
-  val setIdx = UInt(cacheConfig.indexBits.W)
+  val paddr = UInt(pAddrBits.W)
+  val set_idx = UInt(cacheConfig.indexBits.W)
   val tag = UInt(cacheConfig.tagBits.W)
-  val replWay = UInt(log2Ceil(cacheConfig.numWays).W)
+  val repl_way = UInt(log2Ceil(cacheConfig.numWays).W)
 }
 
 class ICachePipeReadReq(cacheConfig: ICacheConfig)(implicit p: Parameters) extends SSBundle {
   val valid = Bool()
-  val setIdx = UInt(cacheConfig.indexBits.W)
-  val rowIdx = UInt(log2Ceil(cacheConfig.refillCycles).W)
+  val set_idx = UInt(cacheConfig.indexBits.W)
+  val row_idx = UInt(log2Ceil(cacheConfig.refillCycles).W)
 }
 
 class ICacheMissResp(cacheConfig: ICacheConfig)(implicit p: Parameters) extends SSBundle {
   import cacheConfig._
 
-  val pblock = UInt((PAddrBits - offsetBits).W)
-  val setIdx = UInt(indexBits.W)
+  val pblock = UInt((pAddrBits - offsetBits).W)
+  val set_idx = UInt(indexBits.W)
   val data = Vec(refillCycles, UInt(wordBits.W))
 }
 
 class ICacheDataWrite(cacheConfig: ICacheConfig)(implicit p: Parameters) extends SSBundle {
   val valid = Bool()
-  val setIdx = UInt(cacheConfig.indexBits.W)
+  val set_idx = UInt(cacheConfig.indexBits.W)
   val data = Vec(cacheConfig.refillCycles, UInt(cacheConfig.wordBits.W))
   val way = UInt(log2Ceil(cacheConfig.numWays).W)
 }
 
 class ICacheTagWrite(cacheConfig: ICacheConfig)(implicit p: Parameters) extends SSBundle {
   val valid = Bool()
-  val setIdx = UInt(cacheConfig.indexBits.W)
+  val set_idx = UInt(cacheConfig.indexBits.W)
   val tag = UInt(cacheConfig.tagBits.W)
   val way = UInt(log2Ceil(cacheConfig.numWays).W)
 }

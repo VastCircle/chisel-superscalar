@@ -121,59 +121,59 @@ set_property -dict [list \
 # from the generated SoC module-reference pins so the BD fails early if the
 # debug bundle and this connection list get out of sync.
 set store_probe_ports [list \
-  u280Debug_noCommitCycles \
-  u280Debug_backend_robHead_pc \
-  u280Debug_backend_robHead_inst \
-  u280Debug_backend_robHead_flags \
-  u280Debug_backend_robHead_ptr \
-  u280Debug_backend_robHead_stqPtr \
+  u280Debug_no_commit_cycles \
+  u280Debug_backend_rob_head_pc \
+  u280Debug_backend_rob_head_inst \
+  u280Debug_backend_rob_head_flags \
+  u280Debug_backend_rob_head_ptr \
+  u280Debug_backend_rob_head_stq_ptr \
   u280Debug_backend_store_unit_0_control \
-  u280Debug_backend_store_unit_0_stagePc_0 \
-  u280Debug_backend_store_unit_0_stagePc_1 \
-  u280Debug_backend_store_unit_0_stagePc_2 \
-  u280Debug_backend_store_unit_0_stagePc_3 \
-  u280Debug_backend_store_unit_0_stageVaddr_0 \
-  u280Debug_backend_store_unit_0_stageVaddr_1 \
-  u280Debug_backend_store_unit_0_stageVaddr_2 \
-  u280Debug_backend_store_unit_0_stagePaddr \
-  u280Debug_backend_store_unit_0_stageRobPtr_0 \
-  u280Debug_backend_store_unit_0_stageRobPtr_1 \
-  u280Debug_backend_store_unit_0_stageRobPtr_2 \
-  u280Debug_backend_store_unit_0_stageRobPtr_3 \
-  u280Debug_backend_store_unit_0_stageStqPtr_0 \
-  u280Debug_backend_store_unit_0_stageStqPtr_1 \
-  u280Debug_backend_store_unit_0_stageStqPtr_2 \
-  u280Debug_backend_store_unit_0_stageStqPtr_3 \
+  u280Debug_backend_store_unit_0_stage_pc_0 \
+  u280Debug_backend_store_unit_0_stage_pc_1 \
+  u280Debug_backend_store_unit_0_stage_pc_2 \
+  u280Debug_backend_store_unit_0_stage_pc_3 \
+  u280Debug_backend_store_unit_0_stage_vaddr_0 \
+  u280Debug_backend_store_unit_0_stage_vaddr_1 \
+  u280Debug_backend_store_unit_0_stage_vaddr_2 \
+  u280Debug_backend_store_unit_0_stage_paddr \
+  u280Debug_backend_store_unit_0_stage_rob_ptr_0 \
+  u280Debug_backend_store_unit_0_stage_rob_ptr_1 \
+  u280Debug_backend_store_unit_0_stage_rob_ptr_2 \
+  u280Debug_backend_store_unit_0_stage_rob_ptr_3 \
+  u280Debug_backend_store_unit_0_stage_stq_ptr_0 \
+  u280Debug_backend_store_unit_0_stage_stq_ptr_1 \
+  u280Debug_backend_store_unit_0_stage_stq_ptr_2 \
+  u280Debug_backend_store_unit_0_stage_stq_ptr_3 \
   u280Debug_backend_store_queue_valid \
   u280Debug_backend_store_queue_committed \
-  u280Debug_backend_store_queue_vaddrValid \
-  u280Debug_backend_store_queue_paddrValid \
-  u280Debug_backend_store_queue_dataValid \
-  u280Debug_backend_store_queue_allocPtr \
-  u280Debug_backend_store_queue_drainPtr \
+  u280Debug_backend_store_queue_vaddr_valid \
+  u280Debug_backend_store_queue_paddr_valid \
+  u280Debug_backend_store_queue_data_valid \
+  u280Debug_backend_store_queue_alloc_ptr \
+  u280Debug_backend_store_queue_drain_ptr \
   u280Debug_backend_store_queue_control \
-  u280Debug_backend_store_queue_headPc \
-  u280Debug_backend_store_queue_headRobPtr \
-  u280Debug_backend_store_queue_headStqPtr \
-  u280Debug_backend_store_queue_headVaddr \
-  u280Debug_backend_store_queue_headPaddr \
-  u280Debug_backend_store_queue_headData \
-  u280Debug_backend_store_queue_headMask \
-  u280Debug_backend_store_queue_dgenValid \
-  u280Debug_backend_store_queue_dgenReady \
-  u280Debug_backend_store_queue_dgenIndex \
-  u280Debug_backend_store_queue_dgenData \
+  u280Debug_backend_store_queue_head_pc \
+  u280Debug_backend_store_queue_head_rob_ptr \
+  u280Debug_backend_store_queue_head_stq_ptr \
+  u280Debug_backend_store_queue_head_vaddr \
+  u280Debug_backend_store_queue_head_paddr \
+  u280Debug_backend_store_queue_head_data \
+  u280Debug_backend_store_queue_head_mask \
+  u280Debug_backend_store_queue_dgen_valid \
+  u280Debug_backend_store_queue_dgen_ready \
+  u280Debug_backend_store_queue_dgen_index \
+  u280Debug_backend_store_queue_dgen_data \
   u280Debug_backend_store_sbuffer_state \
-  u280Debug_backend_store_sbuffer_entryValid \
-  u280Debug_backend_store_sbuffer_entryInflight \
-  u280Debug_backend_store_sbuffer_entrySameBlock \
+  u280Debug_backend_store_sbuffer_entry_valid \
+  u280Debug_backend_store_sbuffer_entry_inflight \
+  u280Debug_backend_store_sbuffer_entry_same_block \
   u280Debug_backend_store_sbuffer_control \
-  u280Debug_backend_store_sbuffer_enqPaddr \
-  u280Debug_backend_store_sbuffer_enqData \
-  u280Debug_backend_store_sbuffer_enqMask \
-  u280Debug_backend_store_sbuffer_dcachePaddr \
-  u280Debug_backend_store_sbuffer_dcacheId \
-  u280Debug_backend_store_sbuffer_responseId]
+  u280Debug_backend_store_sbuffer_enq_paddr \
+  u280Debug_backend_store_sbuffer_enq_data \
+  u280Debug_backend_store_sbuffer_enq_mask \
+  u280Debug_backend_store_sbuffer_dcache_paddr \
+  u280Debug_backend_store_sbuffer_dcache_id \
+  u280Debug_backend_store_sbuffer_response_id]
 
 proc bd_pin_width {pin_name} {
   set pin [get_bd_pins -quiet $pin_name]
@@ -204,33 +204,33 @@ close $store_probe_map
 set_property -dict $store_ila_properties $store_ila
 
 set issue_probe_ports [list \
-  u280Debug_noCommitCycles \
-  u280Debug_lastCommitPc \
-  u280Debug_backend_robHead_pc \
-  u280Debug_backend_robHead_inst \
-  u280Debug_backend_robHead_flags \
-  u280Debug_backend_issue_divCandidateValid \
-  u280Debug_backend_issue_divCandidateIndex \
-  u280Debug_backend_issue_divCandidatePc \
-  u280Debug_backend_issue_divCandidateRobPtr \
-  u280Debug_backend_issue_divCandidatePsrc1 \
-  u280Debug_backend_issue_divCandidatePsrc2 \
-  u280Debug_backend_issue_divCandidateFuMask \
-  u280Debug_backend_issue_divCandidateSourceReady \
-  u280Debug_backend_issue_divCandidateWakeup \
-  u280Debug_backend_issue_divCandidateIssueReady \
-  u280Debug_backend_issue_divCandidatePortMatch \
-  u280Debug_backend_issue_divCandidatePortEligible \
-  u280Debug_backend_issue_divCandidatePortMask \
-  u280Debug_backend_issue_portValid \
-  u280Debug_backend_issue_portReady \
-  u280Debug_backend_mgu_reqValid \
-  u280Debug_backend_mgu_reqReady \
-  u280Debug_backend_mgu_reqPc \
-  u280Debug_backend_mgu_divReqReady \
-  u280Debug_backend_mgu_divRespValid \
-  u280Debug_backend_mgu_writebackValid \
-  u280Debug_backend_mgu_writebackPc]
+  u280Debug_no_commit_cycles \
+  u280Debug_last_commit_pc \
+  u280Debug_backend_rob_head_pc \
+  u280Debug_backend_rob_head_inst \
+  u280Debug_backend_rob_head_flags \
+  u280Debug_backend_issue_div_candidate_valid \
+  u280Debug_backend_issue_div_candidate_index \
+  u280Debug_backend_issue_div_candidate_pc \
+  u280Debug_backend_issue_div_candidate_rob_ptr \
+  u280Debug_backend_issue_div_candidate_psrc1 \
+  u280Debug_backend_issue_div_candidate_psrc2 \
+  u280Debug_backend_issue_div_candidate_fu_mask \
+  u280Debug_backend_issue_div_candidate_source_ready \
+  u280Debug_backend_issue_div_candidate_wakeup \
+  u280Debug_backend_issue_div_candidate_issue_ready \
+  u280Debug_backend_issue_div_candidate_port_match \
+  u280Debug_backend_issue_div_candidate_port_eligible \
+  u280Debug_backend_issue_div_candidate_port_mask \
+  u280Debug_backend_issue_port_valid \
+  u280Debug_backend_issue_port_ready \
+  u280Debug_backend_mgu_req_valid \
+  u280Debug_backend_mgu_req_ready \
+  u280Debug_backend_mgu_req_pc \
+  u280Debug_backend_mgu_div_req_ready \
+  u280Debug_backend_mgu_div_resp_valid \
+  u280Debug_backend_mgu_writeback_valid \
+  u280Debug_backend_mgu_writeback_pc]
 
 set issue_ila [create_bd_cell -type ip -vlnv xilinx.com:ip:ila:6.2 u280_issue_ila]
 set issue_ila_properties [list \
@@ -326,9 +326,9 @@ connect_bd_net [get_bd_pins clk_wiz_0/clk_out1] [get_bd_pins u280_diff_soc_0/ref
 connect_bd_net [get_bd_pins clk_wiz_0/clk_out1] [get_bd_pins u280_stall_ila/clk]
 connect_bd_net [get_bd_pins clk_wiz_0/clk_out1] [get_bd_pins u280_store_ila/clk]
 connect_bd_net [get_bd_pins clk_wiz_0/clk_out1] [get_bd_pins u280_issue_ila/clk]
-connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_stallTrigger] [get_bd_pins u280_stall_ila/trig_in]
-connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_stallTrigger] [get_bd_pins u280_store_ila/trig_in]
-connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_stallTrigger] [get_bd_pins u280_issue_ila/trig_in]
+connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_stall_trigger] [get_bd_pins u280_stall_ila/trig_in]
+connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_stall_trigger] [get_bd_pins u280_store_ila/trig_in]
+connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_stall_trigger] [get_bd_pins u280_issue_ila/trig_in]
 for {set probe_index 0} {$probe_index < [llength $store_probe_ports]} {incr probe_index} {
   set probe_port [lindex $store_probe_ports $probe_index]
   connect_bd_net [get_bd_pins u280_diff_soc_0/$probe_port] \
@@ -339,16 +339,16 @@ for {set probe_index 0} {$probe_index < [llength $issue_probe_ports]} {incr prob
   connect_bd_net [get_bd_pins u280_diff_soc_0/$probe_port] \
     [get_bd_pins u280_issue_ila/probe$probe_index]
 }
-connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_noCommitCycles] [get_bd_pins u280_stall_ila/probe0]
-connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_lastCommitPc] [get_bd_pins u280_stall_ila/probe1]
-connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_backend_commitPc] [get_bd_pins u280_stall_ila/probe2]
-connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_backend_commitValid] [get_bd_pins u280_stall_ila/probe3]
-connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_backend_mgu_reqPc] [get_bd_pins u280_stall_ila/probe4]
+connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_no_commit_cycles] [get_bd_pins u280_stall_ila/probe0]
+connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_last_commit_pc] [get_bd_pins u280_stall_ila/probe1]
+connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_backend_commit_pc] [get_bd_pins u280_stall_ila/probe2]
+connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_backend_commit_valid] [get_bd_pins u280_stall_ila/probe3]
+connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_backend_mgu_req_pc] [get_bd_pins u280_stall_ila/probe4]
 connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_mgu_ctrl] [get_bd_pins u280_stall_ila/probe5]
 connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_lsu_ctrl] [get_bd_pins u280_stall_ila/probe6]
 connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_lsu_vaddr] [get_bd_pins u280_stall_ila/probe7]
 connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_lsu_paddr] [get_bd_pins u280_stall_ila/probe8]
-connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_backend_mgu_writebackPc] [get_bd_pins u280_stall_ila/probe9]
+connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_backend_mgu_writeback_pc] [get_bd_pins u280_stall_ila/probe9]
 connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_ddr_araddr] [get_bd_pins u280_stall_ila/probe10]
 connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_ddr_ar_ctrl] [get_bd_pins u280_stall_ila/probe11]
 connect_bd_net [get_bd_pins u280_diff_soc_0/u280Debug_ddr_rdata] [get_bd_pins u280_stall_ila/probe12]

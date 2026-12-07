@@ -21,7 +21,7 @@ class StoreQueueForwardTest extends AnyFlatSpec with ChiselScalatestTester {
     case other => throw new IllegalArgumentException(s"Unexpected input $other")
   }
 
-  private def pokePtr(ptr: stqPtr, value: Int): Unit = {
+  private def pokePtr(ptr: StqPtr, value: Int): Unit = {
     ptr.flag.poke(((value / queueSize) % 2 != 0).B)
     ptr.value.poke((value % queueSize).U)
   }
@@ -30,7 +30,7 @@ class StoreQueueForwardTest extends AnyFlatSpec with ChiselScalatestTester {
     zero(dut.io.allocate)
     zero(dut.io.commit)
     zero(dut.io.redirect)
-    zero(dut.io.tlbWakeup)
+    zero(dut.io.tlb_wakeup)
     dut.io.update_addr.foreach { port =>
       zero(port.bits)
       port.valid.poke(false.B)
@@ -47,7 +47,7 @@ class StoreQueueForwardTest extends AnyFlatSpec with ChiselScalatestTester {
     dut.io.replay.ready.poke(false.B)
     dut.io.sbuffer.ready.poke(false.B)
     dut.io.uncache.ready.poke(false.B)
-    dut.io.debugSnapshot.poke(false.B)
+    dut.io.debug_snapshot.poke(false.B)
     dut.reset.poke(true.B)
     dut.clock.step(2)
     dut.reset.poke(false.B)
@@ -55,8 +55,8 @@ class StoreQueueForwardTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   private def allocate(dut: StoreQueue, ptr: Int): Unit = {
-    dut.io.allocateResp.stq_idx.value.expect((ptr % queueSize).U)
-    dut.io.allocateResp.stq_idx.flag.expect(((ptr / queueSize) % 2 != 0).B)
+    dut.io.allocate_resp.stq_ptr.value.expect((ptr % queueSize).U)
+    dut.io.allocate_resp.stq_ptr.flag.expect(((ptr / queueSize) % 2 != 0).B)
     val port = dut.io.allocate(0)
     zero(port.bits)
     pokePtr(port.bits.stq_ptr, ptr)
@@ -67,7 +67,7 @@ class StoreQueueForwardTest extends AnyFlatSpec with ChiselScalatestTester {
 
   private def writeData(dut: StoreQueue, ptr: Int, data: BigInt): Unit = {
     val port = dut.io.update_data(0)
-    port.bits.sqIdx.poke((ptr % queueSize).U)
+    port.bits.stq_idx.poke((ptr % queueSize).U)
     port.bits.data.poke(data.U)
     port.valid.poke(true.B)
     dut.clock.step()
@@ -78,7 +78,7 @@ class StoreQueueForwardTest extends AnyFlatSpec with ChiselScalatestTester {
       mask: Int, data: Option[BigInt]): Unit = {
     allocate(dut, ptr)
     val addr = dut.io.update_addr(0)
-    addr.bits.sqIdx.poke((ptr % queueSize).U)
+    addr.bits.stq_idx.poke((ptr % queueSize).U)
     addr.bits.vaddr.poke(address.U)
     addr.bits.paddr.bits.poke(address.U)
     addr.bits.paddr.valid.poke(true.B)
@@ -86,7 +86,7 @@ class StoreQueueForwardTest extends AnyFlatSpec with ChiselScalatestTester {
     addr.valid.poke(true.B)
     data.foreach { value =>
       val port = dut.io.update_data(0)
-      port.bits.sqIdx.poke((ptr % queueSize).U)
+      port.bits.stq_idx.poke((ptr % queueSize).U)
       port.bits.data.poke(value.U)
       port.valid.poke(true.B)
     }
@@ -101,7 +101,7 @@ class StoreQueueForwardTest extends AnyFlatSpec with ChiselScalatestTester {
     port.req.bits.vaddr.poke(address.U)
     port.req.bits.paddr.poke(address.U)
     port.req.bits.size.poke(size.U)
-    pokePtr(port.req.bits.stqIdx, ptr)
+    pokePtr(port.req.bits.stq_ptr, ptr)
     port.req.valid.poke(true.B)
     port.req.ready.expect(true.B)
     dut.clock.step()
@@ -164,11 +164,11 @@ class StoreQueueForwardTest extends AnyFlatSpec with ChiselScalatestTester {
       forward.req.bits.vaddr.poke(0x1000.U)
       forward.req.bits.paddr.poke(0x1000.U)
       forward.req.bits.size.poke(0.U)
-      pokePtr(forward.req.bits.stqIdx, 1)
+      pokePtr(forward.req.bits.stq_ptr, 1)
       forward.req.valid.poke(true.B)
 
       val update = dut.io.update_data(0)
-      update.bits.sqIdx.poke(0.U)
+      update.bits.stq_idx.poke(0.U)
       update.bits.data.poke(0x5a.U)
       update.valid.poke(true.B)
       dut.clock.step()
@@ -190,7 +190,7 @@ class StoreQueueForwardTest extends AnyFlatSpec with ChiselScalatestTester {
     test(new StoreQueue(queueSize)) { dut =>
       init(dut)
       addStore(dut, 0, 0x1000, 0x01, Some(BigInt(0x6b)))
-      dut.io.commit(0).bits.sqIdx.poke(0.U)
+      dut.io.commit(0).bits.stq_idx.poke(0.U)
       dut.io.commit(0).valid.poke(true.B)
       dut.clock.step()
       dut.io.commit(0).valid.poke(false.B)
@@ -201,7 +201,7 @@ class StoreQueueForwardTest extends AnyFlatSpec with ChiselScalatestTester {
       forward.req.bits.vaddr.poke(0x1000.U)
       forward.req.bits.paddr.poke(0x1000.U)
       forward.req.bits.size.poke(0.U)
-      pokePtr(forward.req.bits.stqIdx, 1)
+      pokePtr(forward.req.bits.stq_ptr, 1)
       forward.req.valid.poke(true.B)
       dut.clock.step()
 
@@ -252,7 +252,7 @@ class StoreQueueForwardTest extends AnyFlatSpec with ChiselScalatestTester {
       init(dut)
       for (ptr <- 0 until queueSize - 2) {
         addStore(dut, ptr, 0x2000, 0x01, Some(BigInt(ptr)))
-        dut.io.commit(0).bits.sqIdx.poke(ptr.U)
+        dut.io.commit(0).bits.stq_idx.poke(ptr.U)
         dut.io.commit(0).valid.poke(true.B)
         dut.clock.step()
         dut.io.commit(0).valid.poke(false.B)

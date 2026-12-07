@@ -14,27 +14,27 @@ import superscalar.tile.SuperscalarTileParams
 
 class FrontendBpuTimingHarness(implicit p: Parameters) extends SSModule {
   val io = IO(new Bundle {
-    val fromBpu = Flipped(new BPUtoFTQIO)
-    val fromBackend = Flipped(new BackendtoFrontendIO)
-    val cacheReq = Decoupled(new ICacheFetchReq)
-    val cacheResp = Flipped(Decoupled(new ICacheFetchResp(ICacheConfig())))
-    val instructions = Decoupled(new toIBufferBundle)
-    val flushFromBpu = Output(new FtqBpuFlushInfo)
-    val holdFetch = Input(Bool())
+    val from_bpu = Flipped(new BpuToFtqIO)
+    val from_backend = Flipped(new BackendToFrontendIO)
+    val cache_req = Decoupled(new ICacheFetchReq)
+    val cache_resp = Flipped(Decoupled(new ICacheFetchResp(ICacheConfig())))
+    val instructions = Decoupled(new IfuToIBufferBundle)
+    val flush_from_bpu = Output(new FtqBpuFlushInfo)
+    val hold_fetch = Input(Bool())
   })
 
   val ftq = Module(new FTQ)
   val ifu = Module(new IFU)
-  ftq.io.fromBpu <> io.fromBpu
-  ftq.io.fromBackend <> io.fromBackend
-  ftq.io.toIfu <> ifu.io.fromFtq
-  ftq.io.fromIfu := ifu.io.ftqResp
-  ftq.io.toIcache.req.ready := true.B
-  io.cacheReq <> ifu.io.toIcache
-  io.cacheResp <> ifu.io.fromIcache
-  io.instructions <> ifu.io.toIBuffer
-  io.flushFromBpu := ftq.io.toIfu.flushFromBpu
-  ifu.io.holdFetch := io.holdFetch
+  ftq.io.from_bpu <> io.from_bpu
+  ftq.io.from_backend <> io.from_backend
+  ftq.io.to_ifu <> ifu.io.from_ftq
+  ftq.io.from_ifu := ifu.io.ftq_resp
+  ftq.io.to_icache.req.ready := true.B
+  io.cache_req <> ifu.io.to_icache
+  io.cache_resp <> ifu.io.from_icache
+  io.instructions <> ifu.io.to_i_buffer
+  io.flush_from_bpu := ftq.io.to_ifu.flush_from_bpu
+  ifu.io.hold_fetch := io.hold_fetch
   ifu.io.fencei := false.B
 }
 
@@ -53,33 +53,33 @@ class FrontendBpuTimingTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   private def init(dut: FrontendBpuTimingHarness): Unit = {
-    clear(dut.io.fromBpu.s1.bits)
-    clear(dut.io.fromBpu.s2.bits)
-    clear(dut.io.fromBackend)
-    clear(dut.io.cacheResp.bits)
-    dut.io.fromBpu.s1.valid.poke(false.B)
-    dut.io.fromBpu.s2.valid.poke(false.B)
-    dut.io.cacheResp.valid.poke(false.B)
-    dut.io.cacheReq.ready.poke(false.B)
+    clear(dut.io.from_bpu.s1.bits)
+    clear(dut.io.from_bpu.s2.bits)
+    clear(dut.io.from_backend)
+    clear(dut.io.cache_resp.bits)
+    dut.io.from_bpu.s1.valid.poke(false.B)
+    dut.io.from_bpu.s2.valid.poke(false.B)
+    dut.io.cache_resp.valid.poke(false.B)
+    dut.io.cache_req.ready.poke(false.B)
     dut.io.instructions.ready.poke(false.B)
-    dut.io.holdFetch.poke(false.B)
+    dut.io.hold_fetch.poke(false.B)
     dut.clock.step()
   }
 
   private def offerS1(dut: FrontendBpuTimingHarness, index: Int): Unit = {
-    dut.io.fromBpu.s1.valid.poke(true.B)
-    dut.io.fromBpu.s1.bits.stage1Pred.valid.poke(true.B)
-    val prediction = dut.io.fromBpu.s1.bits.stage1Pred.bits
-    prediction.ftqPtr.value.poke(index.U)
+    dut.io.from_bpu.s1.valid.poke(true.B)
+    dut.io.from_bpu.s1.bits.stage1_pred.valid.poke(true.B)
+    val prediction = dut.io.from_bpu.s1.bits.stage1_pred.bits
+    prediction.ftq_ptr.value.poke(index.U)
     prediction.pc.poke((0x1000 + index * params.fetchBytes).U)
     prediction.predicted_pc.poke(0x2000.U)
   }
 
   private def offerS2(dut: FrontendBpuTimingHarness, index: Int, overridePath: Boolean): Unit = {
-    dut.io.fromBpu.s2.valid.poke(true.B)
-    dut.io.fromBpu.s2.bits.stage2Pred.valid.poke(true.B)
-    val prediction = dut.io.fromBpu.s2.bits.stage2Pred.bits
-    prediction.ftqPtr.value.poke(index.U)
+    dut.io.from_bpu.s2.valid.poke(true.B)
+    dut.io.from_bpu.s2.bits.stage2_pred.valid.poke(true.B)
+    val prediction = dut.io.from_bpu.s2.bits.stage2_pred.bits
+    prediction.ftq_ptr.value.poke(index.U)
     prediction.pc.poke((0x1000 + index * params.fetchBytes).U)
     prediction.predicted_pc.poke(0x3000.U)
     prediction.redirect.poke(overridePath.B)
@@ -89,10 +89,10 @@ class FrontendBpuTimingTest extends AnyFlatSpec with ChiselScalatestTester {
     for (index <- 0 until params.ftqSize) {
       offerS1(dut, index)
       if (index > 0) offerS2(dut, index - 1, overridePath = false)
-      dut.io.fromBpu.s1.ready.expect(true.B)
+      dut.io.from_bpu.s1.ready.expect(true.B)
       dut.clock.step()
     }
-    dut.io.fromBpu.s1.valid.poke(false.B)
+    dut.io.from_bpu.s1.valid.poke(false.B)
   }
 
   behavior of "BPU correction timing"
@@ -102,21 +102,21 @@ class FrontendBpuTimingTest extends AnyFlatSpec with ChiselScalatestTester {
       TargetDirAnnotation("build/ibuffer-early-bpu-20261111/unit/first-f0")
     )) { dut =>
       init(dut)
-      dut.io.cacheReq.ready.poke(true.B)
+      dut.io.cache_req.ready.poke(true.B)
       offerS1(dut, 0)
       dut.clock.step()
-      dut.io.fromBpu.s1.valid.poke(false.B)
+      dut.io.from_bpu.s1.valid.poke(false.B)
       offerS2(dut, 0, overridePath = true)
-      dut.io.flushFromBpu.s2.valid.expect(true.B)
-      dut.io.cacheReq.valid.expect(false.B)
+      dut.io.flush_from_bpu.s2.valid.expect(true.B)
+      dut.io.cache_req.valid.expect(false.B)
       dut.clock.step()
-      dut.io.fromBpu.s2.valid.poke(false.B)
-      dut.io.cacheReq.valid.expect(false.B)
+      dut.io.from_bpu.s2.valid.poke(false.B)
+      dut.io.cache_req.valid.expect(false.B)
       dut.clock.step()
-      dut.io.cacheReq.valid.expect(true.B)
-      dut.io.cacheReq.bits.ftqPtr.value.expect(0.U)
-      dut.io.cacheReq.bits.startPC.expect(0x1000.U)
-      dut.io.cacheReq.bits.predTarget.expect(0x3000.U)
+      dut.io.cache_req.valid.expect(true.B)
+      dut.io.cache_req.bits.ftq_ptr.value.expect(0.U)
+      dut.io.cache_req.bits.start_pc.expect(0x1000.U)
+      dut.io.cache_req.bits.pred_target.expect(0x3000.U)
     }
   }
 
@@ -126,23 +126,23 @@ class FrontendBpuTimingTest extends AnyFlatSpec with ChiselScalatestTester {
     )) { dut =>
       init(dut)
       fillWhileBlocked(dut)
-      dut.io.fromBpu.s1.ready.expect(false.B)
-      dut.io.fromBpu.s2.ready.expect(true.B)
+      dut.io.from_bpu.s1.ready.expect(false.B)
+      dut.io.from_bpu.s2.ready.expect(true.B)
       offerS2(dut, 3, overridePath = true)
-      dut.io.flushFromBpu.s2.valid.expect(true.B)
-      dut.io.holdFetch.poke(true.B)
+      dut.io.flush_from_bpu.s2.valid.expect(true.B)
+      dut.io.hold_fetch.poke(true.B)
       dut.clock.step()
-      dut.io.fromBpu.s2.valid.poke(false.B)
+      dut.io.from_bpu.s2.valid.poke(false.B)
       dut.clock.step(3)
-      dut.io.holdFetch.poke(false.B)
-      dut.io.cacheReq.ready.poke(true.B)
+      dut.io.hold_fetch.poke(false.B)
+      dut.io.cache_req.ready.poke(true.B)
 
       var seen = Vector.empty[Int]
       for (_ <- 0 until 12) {
-        if (dut.io.cacheReq.valid.peek().litToBoolean) {
-          val index = dut.io.cacheReq.bits.ftqPtr.value.peek().litValue.toInt
+        if (dut.io.cache_req.valid.peek().litToBoolean) {
+          val index = dut.io.cache_req.bits.ftq_ptr.value.peek().litValue.toInt
           seen :+= index
-          if (index == 3) dut.io.cacheReq.bits.predTarget.expect(0x3000.U)
+          if (index == 3) dut.io.cache_req.bits.pred_target.expect(0x3000.U)
         }
         dut.clock.step()
       }
@@ -157,17 +157,17 @@ class FrontendBpuTimingTest extends AnyFlatSpec with ChiselScalatestTester {
       init(dut)
       fillWhileBlocked(dut)
       offerS2(dut, 0, overridePath = true)
-      dut.io.fromBpu.s2.ready.expect(true.B)
+      dut.io.from_bpu.s2.ready.expect(true.B)
       dut.clock.step()
-      dut.io.fromBpu.s2.valid.poke(false.B)
-      dut.io.fromBpu.s1.ready.expect(true.B)
-      dut.io.cacheReq.ready.poke(true.B)
+      dut.io.from_bpu.s2.valid.poke(false.B)
+      dut.io.from_bpu.s1.ready.expect(true.B)
+      dut.io.cache_req.ready.poke(true.B)
 
       var seen = Vector.empty[Int]
       for (_ <- 0 until 8) {
-        if (dut.io.cacheReq.valid.peek().litToBoolean) {
-          seen :+= dut.io.cacheReq.bits.ftqPtr.value.peek().litValue.toInt
-          dut.io.cacheReq.bits.predTarget.expect(0x3000.U)
+        if (dut.io.cache_req.valid.peek().litToBoolean) {
+          seen :+= dut.io.cache_req.bits.ftq_ptr.value.peek().litValue.toInt
+          dut.io.cache_req.bits.pred_target.expect(0x3000.U)
         }
         dut.clock.step()
       }

@@ -30,7 +30,7 @@ def instrument(source):
     if not memory or int(memory[2]) != 2 * banks:
         raise ValueError("Cannot identify GShare PHT dimensions")
     rows = int(memory[1])
-    ftq_width = re.search(r"input\s+\[(\d+):0\]\s+io_fromFtq_ftqPtr_value\b", clean["BPU"])
+    ftq_width = re.search(r"input\s+\[(\d+):0\]\s+io_from_ftq_ftq_ptr_value\b", clean["BPU"])
     if not ftq_width:
         raise ValueError("Cannot identify FTQ pointer width")
     ftq_entries = 1 << (int(ftq_width[1]) + 1)
@@ -62,7 +62,7 @@ def instrument(source):
         events = ""
         if name == "BPU":
             for kind, stage in (("A", 1), ("P", 2)):
-                fields = [field("ftq", ptr(f"s{stage}_ftqPtr")),
+                fields = [field("ftq", ptr(f"s{stage}_ftq_ptr")),
                           field("pc", sig(f"s{stage}_pc"), True),
                           field("ghr", sig(f"s{stage}_ghr"), True)]
                 if stage == 2:
@@ -71,31 +71,31 @@ def instrument(source):
                                field("raw_taken", pack("_GShareWrapper_io_resp_preds_", "_taken"), True),
                                field("btb_hits", pack("_L1BTBWrapper_io_resp_preds_", "_valid"), True),
                                field("btb_branches", pack("_L1BTBWrapper_io_resp_preds_", "_is_br"), True),
-                               field("taken", sig("s2_selectedPred_taken")),
-                               field("slot", sig("s2_selectedPred_cfi_idx_bits")),
+                               field("taken", sig("s2_selected_pred_taken")),
+                               field("slot", sig("s2_selected_pred_cfi_idx_bits")),
                                field("meta", sig("_GShareWrapper_io_meta"), True),
-                               field("composed_meta", sig("io_toFtq_s2_bits_stage2Meta"), True)]
+                               field("composed_meta", sig("io_to_ftq_s2_bits_stage2_meta"), True)]
                 events += event(kind, sig(f"s{stage}_fire"), fields)
             events += event("Q", sig("s0_fire"), [
-                field("ftq", ptr("io_fromFtq_ftqPtr")), field("pc", sig("s0_pc"), True)])
-            events += event("U", sig("io_fromFtq_update_valid") + " && " + sig("io_fromFtq_update_bits_is_commit_update"), [
-                field("pc", sig("io_fromFtq_update_bits_pc"), True),
-                field("slot", sig("io_fromFtq_update_bits_cfi_idx_bits")),
-                field("conditional", sig("io_fromFtq_update_bits_cfi_is_br")),
-                field("taken", sig("io_fromFtq_update_bits_cfi_taken")),
-                field("composed_meta", sig("io_fromFtq_update_bits_stage2Meta"), True)])
+                field("ftq", ptr("io_from_ftq_ftq_ptr")), field("pc", sig("s0_pc"), True)])
+            events += event("U", sig("io_from_ftq_update_valid") + " && " + sig("io_from_ftq_update_bits_is_commit_update"), [
+                field("pc", sig("io_from_ftq_update_bits_pc"), True),
+                field("slot", sig("io_from_ftq_update_bits_cfi_idx_bits")),
+                field("conditional", sig("io_from_ftq_update_bits_cfi_is_br")),
+                field("taken", sig("io_from_ftq_update_bits_cfi_taken")),
+                field("composed_meta", sig("io_from_ftq_update_bits_stage2_meta"), True)])
             for kind, signal in (("BEGIN", "control__bore_clear"), ("END", "control__bore_dump")):
-                events += event(kind, sig(signal), [field("id", sig("control__bore_windowId"))])
+                events += event(kind, sig(signal), [field("id", sig("control__bore_window_id"))])
         elif name == "GShare":
             events += event("Q", sig("pht_read_valid"), [
                 field("pc", sig("io_req_bits_pc"), True),
                 field("ghr", sig("io_req_bits_ghr"), True), field("index", sig("s0_index"))])
-            events += event("W", sig("trainingWrite"), [
+            events += event("W", sig("training_write"), [
                 field("index", sig("pht_write_addr")), field("slot", sig("io_update_bits_slot_idx")),
                 field("taken", sig("io_update_bits_taken")), field("meta", sig("io_update_bits_meta"), True),
-                field("base", pack("forwardedOldCtrs_"), True),
+                field("base", pack("forwarded_old_ctrs_"), True),
                 field("data", pack("pht_write_data_"), True),
-                field("bypass", "(|" + sig("_writeBypassHit_T") + ")")])
+                field("bypass", "(|" + sig("_write_bypass_hit_T") + ")")])
         elif name == "Rob":
             for lane in range(lanes):
                 prefix = f"io_commit_{lane}_"
@@ -103,13 +103,13 @@ def instrument(source):
                                         sig(prefix + "is_br"), sig(prefix + "resolved")])
                 events += event("C", eligible, [
                     field("lane", str(lane)), field("pc", sig(prefix + "pc"), True),
-                    field("inst", sig(prefix + "inst"), True), field("ftq", ptr(prefix + "ftqPtr")),
-                    field("rob", ptr(prefix + "robPtr")), field("slot", sig(prefix + "cfi_idx")),
+                    field("inst", sig(prefix + "inst"), True), field("ftq", ptr(prefix + "ftq_ptr")),
+                    field("rob", ptr(prefix + "rob_ptr")), field("slot", sig(prefix + "cfi_idx")),
                     field("type", sig(prefix + "cfi_type")), field("taken", sig(prefix + "actual_taken"))])
         else:
             events += event("R", sig("io_req_valid"), [
                 field("pc", sig("io_req_bits_uop_pc"), True), field("inst", sig("io_req_bits_uop_inst"), True),
-                field("ftq", ptr("io_req_bits_uop_ftqPtr")), field("rob", ptr("io_req_bits_uop_rob_ptr")),
+                field("ftq", ptr("io_req_bits_uop_ftq_ptr")), field("rob", ptr("io_req_bits_uop_rob_ptr")),
                 field("taken", sig("branch_taken")), field("predicted", sig("io_req_bits_uop_pred_taken")),
                 field("target", sig("target_pc"), True), field("pred_target", sig("io_req_bits_uop_pred_target"), True)])
 

@@ -32,18 +32,18 @@ class BruUnitResultTest extends AnyFlatSpec with ChiselScalatestTester {
       zero(dut.io.redirect)
       dut.io.req.valid.poke(true.B)
       dut.io.req.bits.uop.dst_rtype.poke(RT_FIX)
-      dut.io.writeBack.valid.expect(false.B)
+      dut.io.write_back.valid.expect(false.B)
       for (kind <- Seq(B_J, B_JR); rvc <- Seq(false, true);
            pc <- Seq(BigInt("80000000", 16), BigInt("ffffff8000", 16))) {
         val pc64 = if (pc.testBit(39)) pc - (BigInt(1) << 40) else pc
         dut.io.req.bits.uop.br_type.poke(kind)
         dut.io.req.bits.uop.imm_sel.poke(if (kind.litValue == B_J.litValue) IS_J else IS_I)
         dut.io.req.bits.uop.pc.poke(pc.U)
-        dut.io.req.bits.uop.isRVC.poke(rvc.B)
+        dut.io.req.bits.uop.is_rvc.poke(rvc.B)
         dut.io.req.bits.prs1_data.poke(0x1234.U)
         dut.clock.step()
-        dut.io.writeBack.valid.expect(true.B)
-        dut.io.writeBack.bits.data.expect(((pc64 + (if (rvc) 2 else 4)) & mask64).U)
+        dut.io.write_back.valid.expect(true.B)
+        dut.io.write_back.bits.data.expect(((pc64 + (if (rvc) 2 else 4)) & mask64).U)
       }
     }
   }
@@ -63,8 +63,8 @@ class BruUnitResultTest extends AnyFlatSpec with ChiselScalatestTester {
         dut.io.req.bits.uop.pc.poke(pc.U)
         dut.io.req.bits.uop.imm_packed.poke(packed(offset | 0x17).U)
         dut.clock.step()
-        dut.io.writeBack.bits.data.expect(((pc64 + signedOffset) & mask64).U)
-        dut.io.writeBack.bits.redirect.valid.expect(false.B)
+        dut.io.write_back.bits.data.expect(((pc64 + signedOffset) & mask64).U)
+        dut.io.write_back.bits.redirect.valid.expect(false.B)
       }
     }
   }
@@ -97,10 +97,10 @@ class BruUnitResultTest extends AnyFlatSpec with ChiselScalatestTester {
         dut.io.req.bits.uop.pred_taken.poke(taken.B)
         dut.io.req.bits.uop.pred_target.poke((if (taken) 0x80000008L else 0x80000004L).U)
         dut.clock.step()
-        dut.io.writeBack.bits.data.expect(0.U)
-        dut.io.writeBack.bits.rfWen.expect(false.B)
-        dut.io.writeBack.bits.redirect.bits.taken.expect(taken.B)
-        dut.io.writeBack.bits.redirect.valid.expect(false.B)
+        dut.io.write_back.bits.data.expect(0.U)
+        dut.io.write_back.bits.rf_wen.expect(false.B)
+        dut.io.write_back.bits.redirect.bits.taken.expect(taken.B)
+        dut.io.write_back.bits.redirect.valid.expect(false.B)
       }
     }
   }
@@ -118,9 +118,9 @@ class BruUnitResultTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.req.bits.uop.pred_taken.poke(true.B)
       dut.io.req.bits.uop.pred_target.poke(0xffe.U)
       dut.clock.step()
-      dut.io.writeBack.bits.redirect.bits.target.expect(0xffe.U)
-      dut.io.writeBack.bits.redirect.valid.expect(false.B)
-      dut.io.writeBack.bits.data.expect(0x80000004L.U)
+      dut.io.write_back.bits.redirect.bits.target.expect(0xffe.U)
+      dut.io.write_back.bits.redirect.valid.expect(false.B)
+      dut.io.write_back.bits.data.expect(0x80000004L.U)
     }
   }
 }

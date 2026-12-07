@@ -53,7 +53,7 @@ class TLDifftestRAM(
     val sIdle :: sWriteData :: sWriteResp :: sReadResp :: Nil = Enum(4)
     val state = RegInit(sIdle)
 
-    val reqAddress = Reg(UInt(PAddrBits.W))
+    val reqAddress = Reg(UInt(pAddrBits.W))
     val reqSize = Reg(UInt(in.a.bits.size.getWidth.W))
     val reqSource = Reg(UInt(in.a.bits.source.getWidth.W))
     val writeBeatIdx = RegInit(0.U(log2Ceil(maxBeats).W))

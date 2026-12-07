@@ -12,21 +12,21 @@ object ICacheUtils {
   def rowIndex(cacheConfig: ICacheConfig, vaddr: UInt): UInt =
     vaddr(cacheConfig.offsetBits - 1, log2Ceil(cacheConfig.fetchBytes))
 
-  def rowAddr(cacheConfig: ICacheConfig, setIdx: UInt, rowIdx: UInt): UInt =
-    Cat(setIdx, rowIdx)
+  def rowAddr(cacheConfig: ICacheConfig, set_idx: UInt, row_idx: UInt): UInt =
+    Cat(set_idx, row_idx)
 
-  def bankIndex(cacheConfig: ICacheConfig, rowIdx: UInt): UInt =
+  def bankIndex(cacheConfig: ICacheConfig, row_idx: UInt): UInt =
     if (cacheConfig.numBanks == 1) {
       0.U(cacheConfig.bankIdxBits.W)
     } else {
-      (rowIdx >> cacheConfig.bankRowShift).asUInt
+      (row_idx >> cacheConfig.bankRowShift).asUInt
     }
 
-  def bankRowIndex(cacheConfig: ICacheConfig, rowIdx: UInt): UInt =
+  def bankRowIndex(cacheConfig: ICacheConfig, row_idx: UInt): UInt =
     if (cacheConfig.rowsPerBank == 1) {
       0.U(cacheConfig.bankRowBits.W)
     } else {
-      rowIdx(cacheConfig.bankRowShift - 1, 0)
+      row_idx(cacheConfig.bankRowShift - 1, 0)
     }
 
   def tagOf(cacheConfig: ICacheConfig, paddr: UInt): UInt =
@@ -35,11 +35,11 @@ object ICacheUtils {
   def blockAddr(cacheConfig: ICacheConfig, paddr: UInt): UInt =
     paddr(paddr.getWidth - 1, cacheConfig.offsetBits)
 
-  def waiterBit(entryId: UInt, fetchQueueDepth: Int): UInt =
-    UIntToOH(entryId, fetchQueueDepth)
+  def waiterBit(entry_id: UInt, fetchQueueDepth: Int): UInt =
+    UIntToOH(entry_id, fetchQueueDepth)
 
-  def pageFault(excCause: UInt): Bool =
-    excCause === Causes.fetch_page_fault.U
+  def pageFault(exc_cause: UInt): Bool =
+    exc_cause === Causes.fetch_page_fault.U
 
   def incPtr(ptr: UInt, depth: Int): UInt =
     Mux(ptr === (depth - 1).U, 0.U(ptr.getWidth.W), ptr + 1.U)

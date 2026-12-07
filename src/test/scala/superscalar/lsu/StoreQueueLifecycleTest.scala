@@ -51,7 +51,7 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
         var cycle = 0
         def hit(name: String): Unit = coverage(name) += 1
         def bit(b: Bool): Boolean = b.peek().litToBoolean
-        def ptr(out: stqPtr, seq: Int): Unit = {
+        def ptr(out: StqPtr, seq: Int): Unit = {
           out.value.poke((seq % size).U)
           out.flag.poke(((seq / size) % 2 != 0).B)
         }
@@ -74,14 +74,14 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
           Forward(mask, data, ready, waiting)
         }
         zero(dut.io.allocate); zero(dut.io.commit); zero(dut.io.redirect)
-        zero(dut.io.tlbWakeup)
+        zero(dut.io.tlb_wakeup)
         dut.io.update_addr.foreach { r => zero(r.bits); r.valid.poke(false.B) }
         dut.io.update_data.foreach { r => zero(r.bits); r.valid.poke(false.B) }
         dut.io.forward.foreach { r => zero(r.req.bits); r.req.valid.poke(false.B)
-          r.lookupStart.poke(false.B); r.resp.ready.poke(true.B) }
+          r.lookup_start.poke(false.B); r.resp.ready.poke(true.B) }
         dut.io.replay.ready.poke(false.B)
         dut.io.sbuffer.ready.poke(false.B); dut.io.uncache.ready.poke(false.B)
-        dut.io.debugSnapshot.poke(false.B)
+        dut.io.debug_snapshot.poke(false.B)
         dut.clock.setTimeout(200000)
         dut.reset.poke(true.B); dut.clock.step(3); dut.reset.poke(false.B)
 
@@ -95,9 +95,9 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
           history.enqueue(context); if (history.size > 80) history.dequeue()
           withClue(context + "\n") {
             assert(live.size == tail - head, "model must represent a contiguous live interval")
-            dut.io.allocateResp.stq_num.expect((size - live.size).U)
-            dut.io.allocateResp.stq_idx.value.expect((tail % size).U)
-            dut.io.allocateResp.stq_idx.flag.expect(((tail / size) % 2 != 0).B)
+            dut.io.allocate_resp.stq_num.expect((size - live.size).U)
+            dut.io.allocate_resp.stq_ptr.value.expect((tail % size).U)
+            dut.io.allocate_resp.stq_ptr.flag.expect(((tail / size) % 2 != 0).B)
             dut.io.empty.expect(live.isEmpty.B)
             assert(allocations <= size - live.size)
             dut.io.allocate.foreach(_.valid.poke(false.B))
@@ -105,10 +105,10 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
             dut.io.redirect.valid.poke(cut.nonEmpty.B)
             cut.foreach { firstKilled =>
               assert(live.filter(_.seq >= firstKilled).forall(!_.committed))
-              dut.io.redirect.bits.robPtr.value.poke((firstKilled % robSize).U)
-              dut.io.redirect.bits.robPtr.flag.poke(((firstKilled / robSize) % 2 != 0).B)
-              dut.io.redirect.bits.flushItself.poke(true.B)
-              ptr(dut.io.redirect.bits.stqPtr, firstKilled)
+              dut.io.redirect.bits.rob_ptr.value.poke((firstKilled % robSize).U)
+              dut.io.redirect.bits.rob_ptr.flag.poke(((firstKilled / robSize) % 2 != 0).B)
+              dut.io.redirect.bits.flush_itself.poke(true.B)
+              ptr(dut.io.redirect.bits.stq_ptr, firstKilled)
             }
             val created = (0 until allocations).map { i =>
               val bytes = 1 << random.nextInt(4)
@@ -131,7 +131,7 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
             val a = dut.io.update_addr(0)
             a.valid.poke(addr.nonEmpty.B)
             addr.foreach { s =>
-              a.bits.sqIdx.poke((s.seq % size).U)
+              a.bits.stq_idx.poke((s.seq % size).U)
               a.bits.vaddr.poke(s.address.U); a.bits.paddr.bits.poke(s.address.U)
               a.bits.paddr.valid.poke(true.B); a.bits.mask.poke(((1 << s.bytes) - 1).U)
               a.bits.uncache.poke(false.B); a.bits.mmio.poke(false.B)
@@ -140,19 +140,19 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
             val w = dut.io.update_data(0)
             w.valid.poke(data.nonEmpty.B)
             data.foreach { s =>
-              w.bits.sqIdx.poke((s.seq % size).U)
+              w.bits.stq_idx.poke((s.seq % size).U)
               w.bits.data.poke(s.data.U)
             }
             commit.foreach { s =>
               dut.io.commit(0).valid.poke(true.B)
-              dut.io.commit(0).bits.sqIdx.poke((s.seq % size).U)
+              dut.io.commit(0).bits.stq_idx.poke((s.seq % size).U)
               if (!s.dataReady) hit("commit-before-data")
             }
             val q = dut.io.forward(0)
             q.req.valid.poke(query.nonEmpty.B)
             val expected = query.map { request =>
               q.req.bits.vaddr.poke(request.address.U); q.req.bits.paddr.poke(request.address.U)
-              q.req.bits.size.poke(request.size.U); ptr(q.req.bits.stqIdx, request.boundary)
+              q.req.bits.size.poke(request.size.U); ptr(q.req.bits.stq_ptr, request.boundary)
               hit(s"query-size-${request.size}")
               model(request)
             }
@@ -231,7 +231,7 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
           }
           assert(live.isEmpty, s"seed=$seed stores failed to drain")
           tick(ready = true)
-          dut.io.allocateResp.stq_num.expect(size.U)
+          dut.io.allocate_resp.stq_num.expect(size.U)
           for (slot <- 0 until size) assert(coverage(s"allocated-slot-$slot") > 0)
           for (generation <- 0 until 2) assert(coverage(s"allocated-generation-$generation") > 0)
           for (bin <- Seq("data-before-address", "address-before-data", "drain-backpressure",
@@ -254,14 +254,14 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
     test(new StoreQueue(size)).withAnnotations(Seq(VerilatorBackendAnnotation,
       TargetDirAnnotation(s"$root/sq-committed-redirect"))) { dut =>
       zero(dut.io.allocate); zero(dut.io.commit); zero(dut.io.redirect)
-      zero(dut.io.tlbWakeup)
+      zero(dut.io.tlb_wakeup)
       dut.io.update_addr.foreach { req => zero(req.bits); req.valid.poke(false.B) }
       dut.io.update_data.foreach { req => zero(req.bits); req.valid.poke(false.B) }
       dut.io.forward.foreach { req => zero(req.req.bits); req.req.valid.poke(false.B)
-        req.lookupStart.poke(false.B); req.resp.ready.poke(true.B) }
+        req.lookup_start.poke(false.B); req.resp.ready.poke(true.B) }
       dut.io.replay.ready.poke(false.B)
       dut.io.sbuffer.ready.poke(false.B); dut.io.uncache.ready.poke(false.B)
-      dut.io.debugSnapshot.poke(false.B)
+      dut.io.debug_snapshot.poke(false.B)
       dut.clock.setTimeout(1000)
       dut.reset.poke(true.B); dut.clock.step(3); dut.reset.poke(false.B)
 
@@ -281,7 +281,7 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.allocate.foreach(_.valid.poke(false.B))
 
       val addr = dut.io.update_addr(0)
-      addr.bits.sqIdx.poke(0.U)
+      addr.bits.stq_idx.poke(0.U)
       addr.bits.vaddr.poke("h80001000".U)
       addr.bits.paddr.bits.poke("h80001000".U)
       addr.bits.paddr.valid.poke(true.B)
@@ -291,10 +291,10 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
       addr.valid.poke(true.B)
 
       val data = dut.io.update_data(0)
-      data.bits.sqIdx.poke(0.U)
+      data.bits.stq_idx.poke(0.U)
       data.bits.data.poke("h12340000".U)
       data.valid.poke(true.B)
-      dut.io.commit(0).bits.sqIdx.poke(0.U)
+      dut.io.commit(0).bits.stq_idx.poke(0.U)
       dut.io.commit(0).valid.poke(true.B)
       dut.clock.step()
       addr.valid.poke(false.B)
@@ -303,22 +303,22 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.debug.valid.expect(3.U)
       dut.io.debug.committed.expect(1.U)
 
-      dut.io.redirect.bits.robPtr.value.poke(1.U)
-      dut.io.redirect.bits.robPtr.flag.poke(false.B)
-      dut.io.redirect.bits.stqPtr.value.poke(1.U)
-      dut.io.redirect.bits.stqPtr.flag.poke(false.B)
-      dut.io.redirect.bits.flushItself.poke(false.B)
+      dut.io.redirect.bits.rob_ptr.value.poke(1.U)
+      dut.io.redirect.bits.rob_ptr.flag.poke(false.B)
+      dut.io.redirect.bits.stq_ptr.value.poke(1.U)
+      dut.io.redirect.bits.stq_ptr.flag.poke(false.B)
+      dut.io.redirect.bits.flush_itself.poke(false.B)
       dut.io.redirect.valid.poke(true.B)
       dut.clock.step()
       dut.io.redirect.valid.poke(false.B)
 
       dut.io.debug.valid.expect(1.U)
       dut.io.debug.committed.expect(1.U)
-      dut.io.debug.vaddrValid.expect(1.U)
-      dut.io.debug.paddrValid.expect(1.U)
-      dut.io.debug.dataValid.expect(1.U)
-      dut.io.debug.allocPtr.expect(1.U)
-      dut.io.debug.drainPtr.expect(0.U)
+      dut.io.debug.vaddr_valid.expect(1.U)
+      dut.io.debug.paddr_valid.expect(1.U)
+      dut.io.debug.data_valid.expect(1.U)
+      dut.io.debug.alloc_ptr.expect(1.U)
+      dut.io.debug.drain_ptr.expect(0.U)
       dut.io.sbuffer.valid.expect(true.B)
     }
   }
@@ -328,18 +328,18 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
     test(new StoreQueue(size)).withAnnotations(Seq(VerilatorBackendAnnotation,
       TargetDirAnnotation(s"$root/sq-committed-redirect-wrap"))) { dut =>
       zero(dut.io.allocate); zero(dut.io.commit); zero(dut.io.redirect)
-      zero(dut.io.tlbWakeup)
+      zero(dut.io.tlb_wakeup)
       dut.io.update_addr.foreach { req => zero(req.bits); req.valid.poke(false.B) }
       dut.io.update_data.foreach { req => zero(req.bits); req.valid.poke(false.B) }
       dut.io.forward.foreach { req => zero(req.req.bits); req.req.valid.poke(false.B)
-        req.lookupStart.poke(false.B); req.resp.ready.poke(true.B) }
+        req.lookup_start.poke(false.B); req.resp.ready.poke(true.B) }
       dut.io.replay.ready.poke(false.B)
       dut.io.sbuffer.ready.poke(false.B); dut.io.uncache.ready.poke(false.B)
-      dut.io.debugSnapshot.poke(false.B)
+      dut.io.debug_snapshot.poke(false.B)
       dut.clock.setTimeout(2000)
       dut.reset.poke(true.B); dut.clock.step(3); dut.reset.poke(false.B)
 
-      def setSqPtr(target: stqPtr, sqSeq: Int): Unit = {
+      def setSqPtr(target: StqPtr, sqSeq: Int): Unit = {
         target.value.poke((sqSeq % size).U)
         target.flag.poke(((sqSeq / size) % 2 != 0).B)
       }
@@ -357,7 +357,7 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
       def completeAndCommit(sqSeq: Int, dataValue: BigInt, address: BigInt,
           uncache: Boolean, mmio: Boolean = false): Unit = {
         val addr = dut.io.update_addr(0)
-        addr.bits.sqIdx.poke((sqSeq % size).U)
+        addr.bits.stq_idx.poke((sqSeq % size).U)
         addr.bits.vaddr.poke(address.U)
         addr.bits.paddr.bits.poke(address.U)
         addr.bits.paddr.valid.poke(true.B)
@@ -367,11 +367,11 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
         addr.valid.poke(true.B)
 
         val data = dut.io.update_data(0)
-        data.bits.sqIdx.poke((sqSeq % size).U)
+        data.bits.stq_idx.poke((sqSeq % size).U)
         data.bits.data.poke(dataValue.U)
         data.valid.poke(true.B)
 
-        dut.io.commit(0).bits.sqIdx.poke((sqSeq % size).U)
+        dut.io.commit(0).bits.stq_idx.poke((sqSeq % size).U)
         dut.io.commit(0).valid.poke(true.B)
         dut.clock.step()
         addr.valid.poke(false.B)
@@ -381,7 +381,7 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
 
       def addressAndCommitWithoutData(sqSeq: Int, address: BigInt): Unit = {
         val addr = dut.io.update_addr(0)
-        addr.bits.sqIdx.poke((sqSeq % size).U)
+        addr.bits.stq_idx.poke((sqSeq % size).U)
         addr.bits.vaddr.poke(address.U)
         addr.bits.paddr.bits.poke(address.U)
         addr.bits.paddr.valid.poke(true.B)
@@ -389,7 +389,7 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
         addr.bits.uncache.poke(false.B)
         addr.bits.mmio.poke(false.B)
         addr.valid.poke(true.B)
-        dut.io.commit(0).bits.sqIdx.poke((sqSeq % size).U)
+        dut.io.commit(0).bits.stq_idx.poke((sqSeq % size).U)
         dut.io.commit(0).valid.poke(true.B)
         dut.clock.step()
         addr.valid.poke(false.B)
@@ -409,8 +409,8 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
         dut.io.sbuffer.bits.data.expect((0x100 + sqSeq).U)
         dut.clock.step()
       }
-      dut.io.debug.allocPtr.expect((size - 1).U)
-      dut.io.debug.drainPtr.expect((size - 1).U)
+      dut.io.debug.alloc_ptr.expect((size - 1).U)
+      dut.io.debug.drain_ptr.expect((size - 1).U)
 
       dut.io.sbuffer.ready.poke(false.B)
       // SQ7 and wrapped SQ8 are committed survivors. SQ9 is an addressed,
@@ -430,59 +430,59 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
 
       // Populate the younger boundary entry too, so redirect must clear its
       // address/data-valid metadata as well as its allocation-valid bit.
-      val youngAddr = dut.io.update_addr(0)
-      youngAddr.bits.sqIdx.poke(((size + 1) % size).U)
-      youngAddr.bits.vaddr.poke("h80021000".U)
-      youngAddr.bits.paddr.bits.poke("h80021000".U)
-      youngAddr.bits.paddr.valid.poke(false.B)
-      youngAddr.bits.mask.poke("hff".U)
-      youngAddr.bits.uncache.poke(false.B)
-      youngAddr.bits.mmio.poke(false.B)
-      youngAddr.valid.poke(true.B)
-      val youngData = dut.io.update_data(0)
-      youngData.bits.sqIdx.poke(((size + 1) % size).U)
-      youngData.bits.data.poke("hdeadbeef".U)
-      youngData.valid.poke(true.B)
+      val young_addr = dut.io.update_addr(0)
+      young_addr.bits.stq_idx.poke(((size + 1) % size).U)
+      young_addr.bits.vaddr.poke("h80021000".U)
+      young_addr.bits.paddr.bits.poke("h80021000".U)
+      young_addr.bits.paddr.valid.poke(false.B)
+      young_addr.bits.mask.poke("hff".U)
+      young_addr.bits.uncache.poke(false.B)
+      young_addr.bits.mmio.poke(false.B)
+      young_addr.valid.poke(true.B)
+      val young_data = dut.io.update_data(0)
+      young_data.bits.stq_idx.poke(((size + 1) % size).U)
+      young_data.bits.data.poke("hdeadbeef".U)
+      young_data.valid.poke(true.B)
       dut.clock.step()
-      youngAddr.valid.poke(false.B); youngData.valid.poke(false.B)
-      dut.io.tlbWakeup.bits.vpn.poke("h80021".U)
-      dut.io.tlbWakeup.valid.poke(true.B)
+      young_addr.valid.poke(false.B); young_data.valid.poke(false.B)
+      dut.io.tlb_wakeup.bits.vpn.poke("h80021".U)
+      dut.io.tlb_wakeup.valid.poke(true.B)
       dut.clock.step()
-      dut.io.tlbWakeup.valid.poke(false.B)
+      dut.io.tlb_wakeup.valid.poke(false.B)
       dut.io.replay.valid.expect(true.B)
 
       dut.io.debug.valid.expect("h83".U)
       dut.io.debug.committed.expect("h81".U)
-      dut.io.debug.vaddrValid.expect("h83".U)
-      dut.io.debug.paddrValid.expect("h81".U)
-      dut.io.debug.dataValid.expect("h03".U)
+      dut.io.debug.vaddr_valid.expect("h83".U)
+      dut.io.debug.paddr_valid.expect("h81".U)
+      dut.io.debug.data_valid.expect("h03".U)
 
-      dut.io.redirect.bits.robPtr.value.poke(1.U)
-      dut.io.redirect.bits.robPtr.flag.poke(false.B)
-      dut.io.redirect.bits.stqPtr.value.poke(1.U)
-      dut.io.redirect.bits.stqPtr.flag.poke(true.B)
-      dut.io.redirect.bits.flushItself.poke(false.B)
+      dut.io.redirect.bits.rob_ptr.value.poke(1.U)
+      dut.io.redirect.bits.rob_ptr.flag.poke(false.B)
+      dut.io.redirect.bits.stq_ptr.value.poke(1.U)
+      dut.io.redirect.bits.stq_ptr.flag.poke(true.B)
+      dut.io.redirect.bits.flush_itself.poke(false.B)
       dut.io.redirect.valid.poke(true.B)
       dut.clock.step()
       dut.io.redirect.valid.poke(false.B)
 
       dut.io.debug.valid.expect("h81".U)
       dut.io.debug.committed.expect("h81".U)
-      dut.io.debug.vaddrValid.expect("h81".U)
-      dut.io.debug.paddrValid.expect("h81".U)
-      dut.io.debug.dataValid.expect("h01".U)
-      dut.io.debug.allocPtr.expect((size + 1).U)
-      dut.io.debug.drainPtr.expect((size - 1).U)
-      dut.io.allocateResp.stq_num.expect((size - 2).U)
+      dut.io.debug.vaddr_valid.expect("h81".U)
+      dut.io.debug.paddr_valid.expect("h81".U)
+      dut.io.debug.data_valid.expect("h01".U)
+      dut.io.debug.alloc_ptr.expect((size + 1).U)
+      dut.io.debug.drain_ptr.expect((size - 1).U)
+      dut.io.allocate_resp.stq_num.expect((size - 2).U)
       dut.io.sbuffer.valid.expect(false.B)
       dut.io.replay.valid.expect(false.B)
 
-      val lateData = dut.io.update_data(0)
-      lateData.bits.sqIdx.poke(((size - 1) % size).U)
-      lateData.bits.data.poke(BigInt("8877665544332211", 16).U)
-      lateData.valid.poke(true.B)
+      val late_data = dut.io.update_data(0)
+      late_data.bits.stq_idx.poke(((size - 1) % size).U)
+      late_data.bits.data.poke(BigInt("8877665544332211", 16).U)
+      late_data.valid.poke(true.B)
       dut.clock.step()
-      lateData.valid.poke(false.B)
+      late_data.valid.poke(false.B)
 
       dut.io.sbuffer.ready.poke(true.B)
       dut.io.sbuffer.valid.expect(true.B)
@@ -497,9 +497,9 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.clock.step()
       dut.io.uncache.ready.poke(false.B)
       dut.io.sbuffer.ready.poke(false.B)
-      dut.io.allocateResp.stq_num.expect(size.U)
-      dut.io.allocateResp.stq_idx.value.expect(1.U)
-      dut.io.allocateResp.stq_idx.flag.expect(true.B)
+      dut.io.allocate_resp.stq_num.expect(size.U)
+      dut.io.allocate_resp.stq_ptr.value.expect(1.U)
+      dut.io.allocate_resp.stq_ptr.flag.expect(true.B)
 
       // The redirect boundary is the next allocation and may be reused.
       allocateAt(size + 1, 4)
@@ -512,7 +512,7 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.sbuffer.valid.expect(true.B)
       dut.io.sbuffer.bits.data.expect("h76543210".U)
       dut.clock.step()
-      dut.io.allocateResp.stq_num.expect(size.U)
+      dut.io.allocate_resp.stq_num.expect(size.U)
       dut.io.debug.valid.expect(0.U)
     }
   }
@@ -522,14 +522,14 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
     test(new StoreQueue(size)).withAnnotations(Seq(VerilatorBackendAnnotation,
       TargetDirAnnotation(s"$root/sq-full-redirect-alias"))) { dut =>
       zero(dut.io.allocate); zero(dut.io.commit); zero(dut.io.redirect)
-      zero(dut.io.tlbWakeup)
+      zero(dut.io.tlb_wakeup)
       dut.io.update_addr.foreach { req => zero(req.bits); req.valid.poke(false.B) }
       dut.io.update_data.foreach { req => zero(req.bits); req.valid.poke(false.B) }
       dut.io.forward.foreach { req => zero(req.req.bits); req.req.valid.poke(false.B)
-        req.lookupStart.poke(false.B); req.resp.ready.poke(true.B) }
+        req.lookup_start.poke(false.B); req.resp.ready.poke(true.B) }
       dut.io.replay.ready.poke(false.B)
       dut.io.sbuffer.ready.poke(false.B); dut.io.uncache.ready.poke(false.B)
-      dut.io.debugSnapshot.poke(false.B)
+      dut.io.debug_snapshot.poke(false.B)
       dut.clock.setTimeout(1000)
       dut.reset.poke(true.B); dut.clock.step(3); dut.reset.poke(false.B)
 
@@ -551,12 +551,12 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
         dut.clock.step()
         dut.io.allocate.foreach(_.valid.poke(false.B))
       }
-      dut.io.allocateResp.stq_num.expect(0.U)
+      dut.io.allocate_resp.stq_num.expect(0.U)
       dut.io.debug.valid.expect("hff".U)
 
       for (seq <- 0 until size) {
         val addr = dut.io.update_addr(0)
-        addr.bits.sqIdx.poke((seq % size).U)
+        addr.bits.stq_idx.poke((seq % size).U)
         addr.bits.vaddr.poke((0x80004000L + seq * 8).U)
         addr.bits.paddr.bits.poke((0x80004000L + seq * 8).U)
         addr.bits.paddr.valid.poke(true.B)
@@ -565,7 +565,7 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
         addr.bits.mmio.poke(false.B)
         addr.valid.poke(true.B)
         val data = dut.io.update_data(0)
-        data.bits.sqIdx.poke((seq % size).U)
+        data.bits.stq_idx.poke((seq % size).U)
         data.bits.data.poke((0x100 + seq).U)
         data.valid.poke(true.B)
         dut.clock.step()
@@ -573,25 +573,25 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
         data.valid.poke(false.B)
       }
 
-      dut.io.redirect.bits.robPtr.value.poke(0.U)
-      dut.io.redirect.bits.robPtr.flag.poke(false.B)
-      dut.io.redirect.bits.stqPtr.value.poke(0.U)
-      dut.io.redirect.bits.stqPtr.flag.poke(true.B)
-      dut.io.redirect.bits.flushItself.poke(false.B)
+      dut.io.redirect.bits.rob_ptr.value.poke(0.U)
+      dut.io.redirect.bits.rob_ptr.flag.poke(false.B)
+      dut.io.redirect.bits.stq_ptr.value.poke(0.U)
+      dut.io.redirect.bits.stq_ptr.flag.poke(true.B)
+      dut.io.redirect.bits.flush_itself.poke(false.B)
       dut.io.redirect.valid.poke(true.B)
       dut.clock.step()
       dut.io.redirect.valid.poke(false.B)
 
       dut.io.debug.valid.expect("hff".U)
       dut.io.debug.committed.expect(0.U)
-      dut.io.debug.allocPtr.expect((size).U)
-      dut.io.debug.drainPtr.expect(0.U)
+      dut.io.debug.alloc_ptr.expect((size).U)
+      dut.io.debug.drain_ptr.expect(0.U)
 
       // Once the preserved older stores commit, the drain head must advance
       // through the physical slot that aliases the redirect boundary.
       dut.io.sbuffer.ready.poke(true.B)
       for (seq <- 0 until size) {
-        dut.io.commit(0).bits.sqIdx.poke((seq % size).U)
+        dut.io.commit(0).bits.stq_idx.poke((seq % size).U)
         dut.io.commit(0).valid.poke(true.B)
         dut.clock.step()
         dut.io.commit(0).valid.poke(false.B)
@@ -600,8 +600,8 @@ class StoreQueueLifecycleTest extends AnyFlatSpec with ChiselScalatestTester {
         dut.clock.step()
       }
       dut.io.debug.valid.expect(0.U)
-      dut.io.allocateResp.stq_num.expect(size.U)
-      dut.io.debug.drainPtr.expect((size).U)
+      dut.io.allocate_resp.stq_num.expect(size.U)
+      dut.io.debug.drain_ptr.expect((size).U)
     }
   }
 }

@@ -21,9 +21,9 @@ compile:
 		-full64 -sverilog -timescale=1ns/1ps -top SBufferReplayTest \
 		-hsopt=off -cc /usr/bin/gcc -cpp /usr/bin/g++ +define+UNIT_DELAY +define+no_warning \
 		$(ROOT)/test/sbuffer_tb/SBufferReplayTest.sv \
-		$(COLLATERAL)/SBuffer.sv $(COLLATERAL)/SbufferData.sv \
-		$(COLLATERAL)/dataEvict.sv $(COLLATERAL)/dataFwdActive_0.sv \
-		$(COLLATERAL)/dataFwdInflight_0.sv \
+		$(COLLATERAL)/SBuffer.sv $(COLLATERAL)/SBufferData.sv \
+		$(COLLATERAL)/data_evict.sv $(COLLATERAL)/data_fwd_active_0.sv \
+		$(COLLATERAL)/data_fwd_inflight_0.sv \
 		$(COLLATERAL)/soc.mems.tsmc28.v $(TSMC28_ROOT)/integration/custom_mems.v \
 		-F $(TSMC28_ROOT)/integration/tt.v.f \
 		$(ROOT)/sim/tsmc28_superscalar_fault_sanitize.sv \

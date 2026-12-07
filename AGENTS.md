@@ -1,5 +1,8 @@
 # Repository Guidelines
 
+## Required at the Start of Every Task
+Read [docs/NAMING.md](docs/NAMING.md) before editing this repository. These BOOM-inspired naming rules apply repository-wide to new or modified owned RTL and tests, regardless of terminal, editor, agent, or working subdirectory. Follow them for bug fixes and feature work as well as refactors; an older local spelling is not a reason to introduce a new naming exception. Preserve the external ABI and inherited API exceptions documented there. Keep tool-specific instruction files as pointers to this file and the canonical naming document, rather than maintaining competing conventions.
+
 ## Project Structure & Module Organization
 `src/main/scala/superscalar/` contains the core RTL, split into `frontend/`, `backend/`, `lsu/`, and `common/`. Top-level integration lives in `src/main/scala/top/` and `src/main/scala/soc/`. Scala/Chisel tests mirror that layout under `src/test/scala/superscalar/` (for example, `backend/datapath/DataPathIntegrationTest.scala`). `sim/` holds Verilator and C/C++ simulation harnesses, while `test/rename_tb/` is a standalone SystemVerilog testbench for rename logic. `difftest/`, `generators/rocket-chip/`, and `Utility/` are submodules; avoid incidental edits there.
 
@@ -16,7 +19,7 @@ Use Mill as the primary build system; the top-level `Makefile` still contains ol
 - `make -C test/rename_tb test`: regenerate rename RTL and run the standalone SV testbench.
 
 ## Coding Style & Naming Conventions
-Follow the existing Scala/Chisel style: 2-space indentation, grouped imports, PascalCase for modules/classes, and camelCase for methods, signals, and helpers. Keep package paths aligned with the hardware block being changed. File naming is mixed (`IFU.scala`, `icache.scala`, `busytable.scala`); preserve local conventions instead of renaming files opportunistically. No root formatter is wired into Mill, so keep diffs minimal and match surrounding formatting.
+Use the BOOM-inspired conventions in [docs/NAMING.md](docs/NAMING.md): 2-space indentation, grouped imports, PascalCase for types, snake_case for hardware signals and Bundle fields, and lowerCamelCase for Scala configuration parameters and construction helpers. Hardware-valued accessors follow signal naming (`is_br`); external APIs and inherited names retain their required spelling. Use stage prefixes such as `s1_valid`, and preserve the distinction between full `*_ptr` values and entry `*_idx` values. Keep package paths aligned with the hardware block being changed. Files use the main type name (`IFU.scala`, `ICache.scala`, `BusyTable.scala`); keep file renames separate from functional changes. No root formatter is wired into Mill, so keep diffs minimal and match surrounding formatting. When renaming hardware, synchronize tests and tools that consume emitted RTL names; do not rewrite historical generated output.
 
 ## Testing Guidelines
 Add new tests under the matching package path in `src/test/scala/` and suffix test files with `Test`. Prefer narrow `testOnly` runs while iterating, then finish with `mill superscalar.test`. For simulator-facing or memory-system changes, record the exact Difftest or workload command used for validation.

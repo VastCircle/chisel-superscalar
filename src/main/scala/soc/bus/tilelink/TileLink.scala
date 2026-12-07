@@ -41,7 +41,7 @@ class TileLinkToSimpleBus(sourceBits: Int, idBits: Int = 0)(implicit p: Paramete
 
   val tl_b_bits = WireDefault(0.U.asTypeOf(new TLBundleB(tlParams)))
   val tl_d_bits = WireDefault(0.U.asTypeOf(new TLBundleD(tlParams)))
-  val sb_req_bits = WireDefault(0.U.asTypeOf(new SimpleBusReqBundle(addrBits = PAddrBits, idBits = idBits)))
+  val sb_req_bits = WireDefault(0.U.asTypeOf(new SimpleBusReqBundle(addrBits = pAddrBits, idBits = idBits)))
 
   io.in.a.ready := false.B
   io.in.b.valid := false.B

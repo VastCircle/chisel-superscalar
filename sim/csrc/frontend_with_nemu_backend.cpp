@@ -97,7 +97,7 @@ static void run_test(testbench_t* tb, int max_cycles) {
     reset(tb, 10);
 
     // 初始化前端
-    tb->dut->io_initPC = RESET_VECTOR;
+    tb->dut->io_init_pc = RESET_VECTOR;
     tb->dut->io_start = 1;
     tick(tb);
     tb->dut->io_start = 0;
@@ -119,8 +119,8 @@ static void run_test(testbench_t* tb, int max_cycles) {
         if (tb->need_redirect) {
             tb->dut->io_redirect_valid = 1;
             tb->dut->io_redirect_target = tb->redirect_target;
-            tb->dut->io_redirect_ftqPtr_value = tb->redirect_ftq_idx;
-            tb->dut->io_redirect_ftqPtr_flag = 0;
+            tb->dut->io_redirect_ftq_ptr_value = tb->redirect_ftq_idx;
+            tb->dut->io_redirect_ftq_ptr_flag = 0;
             tb->dut->io_redirect_cfi_idx = tb->redirect_cfi_idx;
             tb->expected_pc = tb->redirect_target;
             tb->need_redirect = false;
@@ -148,36 +148,36 @@ static void run_test(testbench_t* tb, int max_cycles) {
             // 根据lane获取对应的信号
             switch (lane) {
                 case 0:
-                    valid = tb->dut->io_toBackend_bits_0_valid;
-                    pc = tb->dut->io_toBackend_bits_0_pc;
-                    inst = tb->dut->io_toBackend_bits_0_inst;
-                    pred_taken = tb->dut->io_toBackend_bits_0_predTaken;
-                    pred_target = tb->dut->io_toBackend_bits_0_predTarget;
-                    ftq_idx = tb->dut->io_toBackend_bits_0_ftqIdx;
+                    valid = tb->dut->io_to_backend_bits_0_valid;
+                    pc = tb->dut->io_to_backend_bits_0_pc;
+                    inst = tb->dut->io_to_backend_bits_0_inst;
+                    pred_taken = tb->dut->io_to_backend_bits_0_pred_taken;
+                    pred_target = tb->dut->io_to_backend_bits_0_pred_target;
+                    ftq_idx = tb->dut->io_to_backend_bits_0_ftq_idx;
                     break;
                 case 1:
-                    valid = tb->dut->io_toBackend_bits_1_valid;
-                    pc = tb->dut->io_toBackend_bits_1_pc;
-                    inst = tb->dut->io_toBackend_bits_1_inst;
-                    pred_taken = tb->dut->io_toBackend_bits_1_predTaken;
-                    pred_target = tb->dut->io_toBackend_bits_1_predTarget;
-                    ftq_idx = tb->dut->io_toBackend_bits_1_ftqIdx;
+                    valid = tb->dut->io_to_backend_bits_1_valid;
+                    pc = tb->dut->io_to_backend_bits_1_pc;
+                    inst = tb->dut->io_to_backend_bits_1_inst;
+                    pred_taken = tb->dut->io_to_backend_bits_1_pred_taken;
+                    pred_target = tb->dut->io_to_backend_bits_1_pred_target;
+                    ftq_idx = tb->dut->io_to_backend_bits_1_ftq_idx;
                     break;
                 case 2:
-                    valid = tb->dut->io_toBackend_bits_2_valid;
-                    pc = tb->dut->io_toBackend_bits_2_pc;
-                    inst = tb->dut->io_toBackend_bits_2_inst;
-                    pred_taken = tb->dut->io_toBackend_bits_2_predTaken;
-                    pred_target = tb->dut->io_toBackend_bits_2_predTarget;
-                    ftq_idx = tb->dut->io_toBackend_bits_2_ftqIdx;
+                    valid = tb->dut->io_to_backend_bits_2_valid;
+                    pc = tb->dut->io_to_backend_bits_2_pc;
+                    inst = tb->dut->io_to_backend_bits_2_inst;
+                    pred_taken = tb->dut->io_to_backend_bits_2_pred_taken;
+                    pred_target = tb->dut->io_to_backend_bits_2_pred_target;
+                    ftq_idx = tb->dut->io_to_backend_bits_2_ftq_idx;
                     break;
                 case 3:
-                    valid = tb->dut->io_toBackend_bits_3_valid;
-                    pc = tb->dut->io_toBackend_bits_3_pc;
-                    inst = tb->dut->io_toBackend_bits_3_inst;
-                    pred_taken = tb->dut->io_toBackend_bits_3_predTaken;
-                    pred_target = tb->dut->io_toBackend_bits_3_predTarget;
-                    ftq_idx = tb->dut->io_toBackend_bits_3_ftqIdx;
+                    valid = tb->dut->io_to_backend_bits_3_valid;
+                    pc = tb->dut->io_to_backend_bits_3_pc;
+                    inst = tb->dut->io_to_backend_bits_3_inst;
+                    pred_taken = tb->dut->io_to_backend_bits_3_pred_taken;
+                    pred_target = tb->dut->io_to_backend_bits_3_pred_target;
+                    ftq_idx = tb->dut->io_to_backend_bits_3_ftq_idx;
                     break;
             }
             

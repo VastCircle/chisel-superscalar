@@ -5,16 +5,16 @@ import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 
 class BranchPredictionPerfEvents(implicit p: Parameters) extends SSBundle {
-  val predictionRequests = UInt(8.W)
-  val s1TakenPredictions = UInt(8.W)
-  val s2Overrides = UInt(8.W)
-  val cfiResolved = UInt(8.W)
-  val conditionalResolved = UInt(8.W)
-  val directionMispredicts = UInt(8.W)
-  val targetMispredicts = UInt(8.W)
-  val totalMispredicts = UInt(8.W)
-  val correctPredictions = UInt(8.W)
-  val conditionalDirectionCorrect = UInt(8.W)
+  val prediction_requests = UInt(8.W)
+  val s1_taken_predictions = UInt(8.W)
+  val s2_overrides = UInt(8.W)
+  val cfi_resolved = UInt(8.W)
+  val conditional_resolved = UInt(8.W)
+  val direction_mispredicts = UInt(8.W)
+  val target_mispredicts = UInt(8.W)
+  val total_mispredicts = UInt(8.W)
+  val correct_predictions = UInt(8.W)
+  val conditional_direction_correct = UInt(8.W)
 }
 
 object BranchPredictionPerfEvents {

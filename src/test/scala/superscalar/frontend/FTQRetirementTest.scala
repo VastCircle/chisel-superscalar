@@ -21,52 +21,52 @@ class FTQRetirementTest extends AnyFlatSpec with ChiselScalatestTester {
   }
 
   private def init(dut: FTQ): Unit = {
-    clear(dut.io.fromBpu.s1.bits)
-    clear(dut.io.fromBpu.s2.bits)
-    clear(dut.io.fromIfu.bits)
-    clear(dut.io.fromBackend)
-    dut.io.fromBpu.s1.valid.poke(false.B)
-    dut.io.fromBpu.s2.valid.poke(false.B)
-    dut.io.fromIfu.valid.poke(false.B)
-    dut.io.toIfu.req.ready.poke(true.B)
-    dut.io.toIcache.req.ready.poke(true.B)
+    clear(dut.io.from_bpu.s1.bits)
+    clear(dut.io.from_bpu.s2.bits)
+    clear(dut.io.from_ifu.bits)
+    clear(dut.io.from_backend)
+    dut.io.from_bpu.s1.valid.poke(false.B)
+    dut.io.from_bpu.s2.valid.poke(false.B)
+    dut.io.from_ifu.valid.poke(false.B)
+    dut.io.to_ifu.req.ready.poke(true.B)
+    dut.io.to_icache.req.ready.poke(true.B)
     dut.clock.step()
   }
 
   private def allocate(dut: FTQ, index: Int, flag: Boolean = false): Unit = {
-    dut.io.fromBpu.s1.valid.poke(true.B)
-    dut.io.fromBpu.s1.bits.stage1Pred.valid.poke(true.B)
-    val prediction = dut.io.fromBpu.s1.bits.stage1Pred.bits
-    prediction.ftqPtr.value.poke(index.U)
-    prediction.ftqPtr.flag.poke(flag.B)
+    dut.io.from_bpu.s1.valid.poke(true.B)
+    dut.io.from_bpu.s1.bits.stage1_pred.valid.poke(true.B)
+    val prediction = dut.io.from_bpu.s1.bits.stage1_pred.bits
+    prediction.ftq_ptr.value.poke(index.U)
+    prediction.ftq_ptr.flag.poke(flag.B)
     prediction.pc.poke((BigInt("80000000", 16) + index * params.fetchBytes).U)
-    dut.io.fromBpu.s1.ready.expect(true.B)
+    dut.io.from_bpu.s1.ready.expect(true.B)
     dut.clock.step()
-    dut.io.fromBpu.s1.valid.poke(false.B)
+    dut.io.from_bpu.s1.valid.poke(false.B)
   }
 
   private def redirect(dut: FTQ, index: Int, slot: Int): Unit = {
-    dut.io.fromBackend.redirect.valid.poke(true.B)
-    dut.io.fromBackend.redirect.bits.ftqPtr.value.poke(index.U)
-    dut.io.fromBackend.redirect.bits.cfi_idx.poke(slot.U)
-    dut.io.fromBackend.redirect.bits.target.poke(BigInt("80001000", 16).U)
+    dut.io.from_backend.redirect.valid.poke(true.B)
+    dut.io.from_backend.redirect.bits.ftq_ptr.value.poke(index.U)
+    dut.io.from_backend.redirect.bits.cfi_idx.poke(slot.U)
+    dut.io.from_backend.redirect.bits.target.poke(BigInt("80001000", 16).U)
     dut.clock.step()
-    dut.io.fromBackend.redirect.valid.poke(false.B)
+    dut.io.from_backend.redirect.valid.poke(false.B)
     dut.clock.step(2)
   }
 
   private def commit(dut: FTQ, index: Int, slots: Seq[Int]): Unit = {
     for (group <- slots.grouped(params.commitWidth)) {
-      for ((port, lane) <- dut.io.fromBackend.commit.zipWithIndex) {
+      for ((port, lane) <- dut.io.from_backend.commit.zipWithIndex) {
         port.valid.poke((lane < group.size).B)
-        port.ftqPtr.value.poke(index.U)
+        port.ftq_ptr.value.poke(index.U)
         if (lane < group.size) {
           port.pc.poke((BigInt("80000000", 16) + group(lane) * 2).U)
         }
       }
       dut.clock.step()
     }
-    dut.io.fromBackend.commit.foreach(_.valid.poke(false.B))
+    dut.io.from_backend.commit.foreach(_.valid.poke(false.B))
     dut.clock.step(2)
   }
 
@@ -75,66 +75,66 @@ class FTQRetirementTest extends AnyFlatSpec with ChiselScalatestTester {
   it should "retain an uncommitted prefix after edge writeback and taken redirect" in {
     test(new FTQ).withAnnotations(Seq(VerilatorBackendAnnotation)) { dut =>
       init(dut); allocate(dut, 0)
-      dut.io.fromIfu.valid.poke(true.B)
+      dut.io.from_ifu.valid.poke(true.B)
       for (slot <- 0 until 2) {
-        dut.io.fromIfu.bits.inst_mask(slot).poke(true.B)
-        dut.io.fromIfu.bits.ftqOffset(slot).poke(slot.U)
+        dut.io.from_ifu.bits.inst_mask(slot).poke(true.B)
+        dut.io.from_ifu.bits.ftq_offset(slot).poke(slot.U)
       }
-      dut.io.fromIfu.bits.trailingHalf.valid.poke(true.B)
+      dut.io.from_ifu.bits.trailing_half.valid.poke(true.B)
       dut.clock.step()
-      clear(dut.io.fromIfu.bits)
-      dut.io.fromIfu.bits.inst_mask(0).poke(true.B)
-      dut.io.fromIfu.bits.ftqOffset(0).poke(3.U)
+      clear(dut.io.from_ifu.bits)
+      dut.io.from_ifu.bits.inst_mask(0).poke(true.B)
+      dut.io.from_ifu.bits.ftq_offset(0).poke(3.U)
       dut.clock.step()
-      dut.io.fromIfu.valid.poke(false.B)
+      dut.io.from_ifu.valid.poke(false.B)
       redirect(dut, 0, 1)
       for (index <- 1 until params.ftqSize) allocate(dut, index)
       // No ROB commits have occurred. The second packet cannot retire the
       // still-pending prefix, even though redirect has discarded its tail.
       dut.clock.step(4)
-      dut.io.fromBpu.s1.ready.expect(false.B)
+      dut.io.from_bpu.s1.ready.expect(false.B)
       commit(dut, 0, Seq(0, 1))
-      dut.io.fromBpu.s1.ready.expect(true.B)
+      dut.io.from_bpu.s1.ready.expect(true.B)
     }
   }
 
   it should "train both committed CFIs with their retained stage metadata before reuse" in {
     test(new FTQ).withAnnotations(Seq(VerilatorBackendAnnotation)) { dut =>
       init(dut); allocate(dut, 0)
-      dut.io.fromBpu.s2.valid.poke(true.B)
-      dut.io.fromBpu.s2.bits.stage2Pred.valid.poke(true.B)
-      dut.io.fromBpu.s2.bits.stage2Stage1Meta.poke(0x1234.U)
-      dut.io.fromBpu.s2.bits.stage2Meta.poke(0x5678.U)
-      dut.clock.step(); dut.io.fromBpu.s2.valid.poke(false.B)
-      dut.io.fromIfu.valid.poke(true.B)
+      dut.io.from_bpu.s2.valid.poke(true.B)
+      dut.io.from_bpu.s2.bits.stage2_pred.valid.poke(true.B)
+      dut.io.from_bpu.s2.bits.stage2_stage1_meta.poke(0x1234.U)
+      dut.io.from_bpu.s2.bits.stage2_meta.poke(0x5678.U)
+      dut.clock.step(); dut.io.from_bpu.s2.valid.poke(false.B)
+      dut.io.from_ifu.valid.poke(true.B)
       for (slot <- Seq(0, 2)) {
-        dut.io.fromIfu.bits.inst_mask(slot).poke(true.B)
-        dut.io.fromIfu.bits.ftqOffset(slot).poke(slot.U)
+        dut.io.from_ifu.bits.inst_mask(slot).poke(true.B)
+        dut.io.from_ifu.bits.ftq_offset(slot).poke(slot.U)
       }
-      dut.clock.step(); dut.io.fromIfu.valid.poke(false.B)
+      dut.clock.step(); dut.io.from_ifu.valid.poke(false.B)
       for (index <- 1 until params.ftqSize) allocate(dut, index)
-      for ((c, lane) <- dut.io.fromBackend.commit.zipWithIndex) {
+      for ((c, lane) <- dut.io.from_backend.commit.zipWithIndex) {
         c.valid.poke(true.B); c.pc.poke((BigInt("80000000", 16) + lane * 4).U)
         c.is_br.poke(true.B); c.resolved.poke(true.B); c.cfi_type.poke(CFI_BR)
         c.actual_taken.poke((lane == 1).B)
       }
-      dut.io.toBpu.commitHistory.bits.branchMask.expect(3.U)
-      dut.io.toBpu.commitHistory.bits.takenBits.expect(2.U)
-      dut.clock.step(); dut.io.fromBackend.commit.foreach(_.valid.poke(false.B))
-      dut.io.fromBpu.s1.ready.expect(false.B)
+      dut.io.to_bpu.commit_history.bits.branch_mask.expect(3.U)
+      dut.io.to_bpu.commit_history.bits.taken_bits.expect(2.U)
+      dut.clock.step(); dut.io.from_backend.commit.foreach(_.valid.poke(false.B))
+      dut.io.from_bpu.s1.ready.expect(false.B)
       var observed = Seq.empty[Int]
       for (_ <- 0 until 7) {
-        if (dut.io.toBpu.update.valid.peek().litToBoolean) {
-          val u = dut.io.toBpu.update.bits
+        if (dut.io.to_bpu.update.valid.peek().litToBoolean) {
+          val u = dut.io.to_bpu.update.bits
           observed :+= u.cfi_idx.bits.peek().litValue.toInt
-          u.stage1Meta.expect(0x1234.U); u.stage2Meta.expect(0x5678.U)
-          u.actualTaken.expect((observed.last == 2).B)
-          dut.io.fromBpu.s1.ready.expect(false.B)
+          u.stage1_meta.expect(0x1234.U); u.stage2_meta.expect(0x5678.U)
+          u.actual_taken.expect((observed.last == 2).B)
+          dut.io.from_bpu.s1.ready.expect(false.B)
         }
         dut.clock.step()
       }
       assert(observed == Seq(0, 2), s"Lost or repeated CFI updates: $observed")
-      dut.io.fromBpu.s1.ready.expect(true.B)
+      dut.io.from_bpu.s1.ready.expect(true.B)
     }
   }
 
@@ -144,16 +144,16 @@ class FTQRetirementTest extends AnyFlatSpec with ChiselScalatestTester {
       allocate(dut, 0)
       // Only the last parcel owns an instruction; earlier parcels are empty.
       val last = params.bankWidth - 1
-      dut.io.fromIfu.valid.poke(true.B)
-      dut.io.fromIfu.bits.inst_mask(last).poke(true.B)
-      dut.io.fromIfu.bits.ftqOffset(last).poke(last.U)
+      dut.io.from_ifu.valid.poke(true.B)
+      dut.io.from_ifu.bits.inst_mask(last).poke(true.B)
+      dut.io.from_ifu.bits.ftq_offset(last).poke(last.U)
       dut.clock.step()
-      dut.io.fromIfu.valid.poke(false.B)
+      dut.io.from_ifu.valid.poke(false.B)
       redirect(dut, 0, last)
       for (index <- 1 until params.ftqSize) allocate(dut, index)
-      dut.io.fromBpu.s1.ready.expect(false.B)
+      dut.io.from_bpu.s1.ready.expect(false.B)
       commit(dut, 0, Seq(last))
-      dut.io.fromBpu.s1.ready.expect(true.B)
+      dut.io.from_bpu.s1.ready.expect(true.B)
     }
   }
 
@@ -174,9 +174,9 @@ class FTQRetirementTest extends AnyFlatSpec with ChiselScalatestTester {
         val pointer = offset + 1
         allocate(dut, pointer % params.ftqSize, pointer >= params.ftqSize)
       }
-      dut.io.fromBpu.s1.ready.expect(false.B)
+      dut.io.from_bpu.s1.ready.expect(false.B)
       commit(dut, 1, 0 until params.bankWidth)
-      dut.io.fromBpu.s1.ready.expect(true.B)
+      dut.io.from_bpu.s1.ready.expect(true.B)
     }
   }
 }

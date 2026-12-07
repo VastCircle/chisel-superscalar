@@ -32,28 +32,28 @@ class SimPrintTL(params: SimPrintParams, beatBytes: Int)(implicit p: Parameters)
 
   override lazy val module = new SimPrintTLModule
   class SimPrintTLModule extends Impl {
-    val outValid = IO(Output(Bool()))
-    val outCh = IO(Output(UInt(8.W)))
+    val out_valid = IO(Output(Bool()))
+    val out_ch = IO(Output(UInt(8.W)))
 
     withClockAndReset(clock, reset) {
-      val outValidReg = RegInit(false.B)
-      val outChReg = RegInit(0.U(8.W))
+      val out_valid_reg = RegInit(false.B)
+      val out_ch_reg = RegInit(0.U(8.W))
 
-      val txWrite = Wire(Decoupled(UInt(8.W)))
-      txWrite.ready := true.B
+      val tx_write = Wire(Decoupled(UInt(8.W)))
+      tx_write.ready := true.B
 
-      when (txWrite.fire) {
-        outValidReg := true.B
-        outChReg := txWrite.bits
+      when (tx_write.fire) {
+        out_valid_reg := true.B
+        out_ch_reg := tx_write.bits
       }.otherwise {
-        outValidReg := false.B
+        out_valid_reg := false.B
       }
 
-      outValid := outValidReg
-      outCh := outChReg
+      out_valid := out_valid_reg
+      out_ch := out_ch_reg
 
       node.regmap(
-        0x00 -> Seq(RegField.w(8, txWrite))
+        0x00 -> Seq(RegField.w(8, tx_write))
       )
     }
   }
@@ -72,11 +72,11 @@ trait CanHavePeripherySimPrint { this: BaseSubsystem =>
     simPrint
   }
 
-  val simPrintUart = simPrint.map { simPrint =>
+  val sim_print_uart = simPrint.map { simPrint =>
     InModuleBody {
       val uart = IO(Output(new SimPrintIO)).suggestName("sim_print_uart")
-      uart.valid := simPrint.module.outValid
-      uart.ch := simPrint.module.outCh
+      uart.valid := simPrint.module.out_valid
+      uart.ch := simPrint.module.out_ch
       uart
     }
   }

@@ -76,9 +76,9 @@ class MemRegisterReadStageTest extends AnyFlatSpec with ChiselScalatestTester {
       }
       dut.io.redirect.valid.poke(cut.nonEmpty.B)
       cut.foreach { redir =>
-        dut.io.redirect.bits.robPtr.value.poke(redir.rob.U)
-        dut.io.redirect.bits.robPtr.flag.poke(redir.flag.B)
-        dut.io.redirect.bits.flushItself.poke(redir.itself.B)
+        dut.io.redirect.bits.rob_ptr.value.poke(redir.rob.U)
+        dut.io.redirect.bits.rob_ptr.flag.poke(redir.flag.B)
+        dut.io.redirect.bits.flush_itself.poke(redir.itself.B)
       }
       pending = pending.filterNot(req => cut.exists(_.kills(req)))
 

@@ -27,19 +27,19 @@ class MainPipeBackpressureTest extends AnyFlatSpec with ChiselScalatestTester {
     zero(dut.io.refill_req.bits)
     zero(dut.io.probe_req.bits)
     zero(dut.io.redirect)
-    zero(dut.io.tagArray_read.resp)
-    zero(dut.io.metaArray_read.resp)
-    zero(dut.io.dataArray_read.resp)
+    zero(dut.io.tag_array_read.resp)
+    zero(dut.io.meta_array_read.resp)
+    zero(dut.io.data_array_read.resp)
     dut.io.store_req.valid.poke(false.B)
     dut.io.atomic_req.valid.poke(false.B)
     dut.io.refill_req.valid.poke(false.B)
     dut.io.probe_req.valid.poke(false.B)
     dut.io.refill_data.poke(0.U)
-    dut.io.lrscHold.poke(false.B)
+    dut.io.lrsc_hold.poke(false.B)
     dut.io.flush.poke(false.B)
-    dut.io.tagArray_read.ready.poke(true.B)
-    dut.io.metaArray_read.ready.poke(true.B)
-    dut.io.dataArray_read.ready.poke(true.B)
+    dut.io.tag_array_read.ready.poke(true.B)
+    dut.io.meta_array_read.ready.poke(true.B)
+    dut.io.data_array_read.ready.poke(true.B)
     dut.io.plru_victim.way.poke(0.U)
     dut.io.wb_req.ready.poke(false.B)
     dut.io.store_miss_alloc.ready.poke(true.B)
@@ -99,10 +99,10 @@ class MainPipeBackpressureTest extends AnyFlatSpec with ChiselScalatestTester {
     test(new MainPipe(params)).withAnnotations(Seq(VerilatorBackendAnnotation)) { dut =>
       init(dut)
       for (way <- 0 until params.nWays) {
-        dut.io.metaArray_read.resp(way).poke(3.U)
-        dut.io.tagArray_read.resp(way).poke((BigInt("80000000", 16) >> params.untagBits).U)
+        dut.io.meta_array_read.resp(way).poke(3.U)
+        dut.io.tag_array_read.resp(way).poke((BigInt("80000000", 16) >> params.untagBits).U)
         for (bank <- 0 until params.nBanks) {
-          dut.io.dataArray_read.resp(bank)(way).poke((0x12340000L + bank).U)
+          dut.io.data_array_read.resp(bank)(way).poke((0x12340000L + bank).U)
         }
       }
       for (id <- 0 until 2) {
@@ -117,8 +117,8 @@ class MainPipeBackpressureTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.refill_req.valid.poke(false.B)
       for (cycle <- 0 until 8) {
         dut.io.refill_resp.valid.expect(false.B)
-        dut.io.tagArray_write.valid.expect(false.B)
-        dut.io.dataArray_write.valid.expect(false.B)
+        dut.io.tag_array_write.valid.expect(false.B)
+        dut.io.data_array_write.valid.expect(false.B)
         if (cycle >= 2) {
           dut.io.wb_req.valid.expect(true.B)
           dut.io.wb_req.bits.paddr.expect(BigInt("80000000", 16).U)
@@ -132,8 +132,8 @@ class MainPipeBackpressureTest extends AnyFlatSpec with ChiselScalatestTester {
       for (_ <- 0 until 12) {
         if (dut.io.refill_resp.valid.peek().litToBoolean) {
           completed += dut.io.refill_resp.bits.mshr_id.peek().litValue
-          dut.io.tagArray_write.valid.expect(true.B)
-          dut.io.dataArray_write.valid.expect(true.B)
+          dut.io.tag_array_write.valid.expect(true.B)
+          dut.io.data_array_write.valid.expect(true.B)
         }
         if (dut.io.wb_req.valid.peek().litToBoolean) {
           victims += dut.io.wb_req.bits.paddr.peek().litValue
@@ -155,8 +155,8 @@ class MainPipeBackpressureTest extends AnyFlatSpec with ChiselScalatestTester {
     test(new MainPipe(params)).withAnnotations(Seq(VerilatorBackendAnnotation)) { dut =>
       init(dut)
       for (way <- 0 until params.nWays) {
-        dut.io.metaArray_read.resp(way).poke(3.U)
-        dut.io.tagArray_read.resp(way).poke((BigInt("80000000", 16) >> params.untagBits).U)
+        dut.io.meta_array_read.resp(way).poke(3.U)
+        dut.io.tag_array_read.resp(way).poke((BigInt("80000000", 16) >> params.untagBits).U)
       }
       dut.io.refill_req.valid.poke(true.B)
       dut.io.refill_req.bits.paddr.poke(BigInt("80010000", 16).U)

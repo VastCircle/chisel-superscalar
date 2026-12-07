@@ -8,15 +8,15 @@ import superscalar.common._
 /** Same constant execution-port capabilities for local baseline/candidate DC. */
 class IssueQueueTiming(params: IssueParams, useStaticQueue: Boolean)(implicit p: Parameters) extends SSModule {
   val io = IO(new IssueQueueIO(params))
-  private val queueIO = if (useStaticQueue) Module(new StaticIssueQueue(params)).io
+  private val queue_io = if (useStaticQueue) Module(new StaticIssueQueue(params)).io
     else Module(new IssueQueue(params)).io
-  io <> queueIO
+  io <> queue_io
   val capabilities = if (params.iqType == IQ_MEM) Seq(Set(FC_AGEN, FC_DGEN))
     else Seq.fill(ssParams.numALUs)(Set(FC_ALU)) ++
       Seq(Set(FC_BRU), Set(FC_CSR), Set(FC_MUL, FC_DIV))
   require(capabilities.size == params.issueWidth)
   for (port <- capabilities.indices; fu <- 0 until FC_SZ) {
-    queueIO.FromDataPath(port)(fu) := capabilities(port)(fu).B
+    queue_io.fu_types(port)(fu) := capabilities(port)(fu).B
   }
 }
 

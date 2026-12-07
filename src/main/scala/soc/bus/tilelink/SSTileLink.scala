@@ -12,15 +12,15 @@ object SSTileLink extends HasSuperScalarCoreParameter {
   val corkSinkIds: Int = TLCacheCorkParams().sinkIds
   val corkSinkBits: Int = math.max(log2Ceil(corkSinkIds), 1)
 
-  val beatBytes: Int = DataBytes
+  val beatBytes: Int = dataBytes
   val beatSize: Int = log2Ceil(beatBytes)
   val maxTransferBytes: Int = dcacheParams.blockBytes
   val maxTransferBeats: Int = maxTransferBytes / beatBytes
   val lineSize: Int = log2Ceil(maxTransferBytes)
 
   def imemBundleParams(sourceBits: Int): TLBundleParameters = TLBundleParameters(
-    addressBits = PAddrBits,
-    dataBits = DataBits,
+    addressBits = pAddrBits,
+    dataBits = coreDataBits,
     sourceBits = math.max(sourceBits, 1),
     sinkBits = 1,
     sizeBits = log2Ceil(lineSize + 1),
@@ -31,8 +31,8 @@ object SSTileLink extends HasSuperScalarCoreParameter {
   )
 
   def dmemBundleParams(sourceBits: Int): TLBundleParameters = TLBundleParameters(
-    addressBits = PAddrBits,
-    dataBits = DataBits,
+    addressBits = pAddrBits,
+    dataBits = coreDataBits,
     sourceBits = math.max(sourceBits, 1),
     sinkBits = corkSinkBits,
     sizeBits = log2Ceil(lineSize + 1),
@@ -43,8 +43,8 @@ object SSTileLink extends HasSuperScalarCoreParameter {
   )
 
   def uncacheBundleParams(sourceBits: Int): TLBundleParameters = TLBundleParameters(
-    addressBits = PAddrBits,
-    dataBits = DataBits,
+    addressBits = pAddrBits,
+    dataBits = coreDataBits,
     sourceBits = math.max(sourceBits, 1),
     sinkBits = 1,
     sizeBits = log2Ceil(lineSize + 1),

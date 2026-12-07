@@ -6,81 +6,81 @@ import superscalar._
 import org.chipsalliance.cde.config.Parameters
 import superscalar.common._
 import superscalar.backend.rob._
-import superscalar.lsu.lqPtr
-import superscalar.lsu.stqPtr
+import superscalar.lsu.LdqPtr
+import superscalar.lsu.StqPtr
 
 
 class FromLSUIO(implicit p: Parameters) extends SSBundle {
   val ldq_num = Input(UInt((log2Ceil(ssParams.loadQueueSize) + 1).W))
-  val ldq_idx = Input(new lqPtr)
+  val ldq_ptr = Input(new LdqPtr)
   val stq_num = Input(UInt((log2Ceil(ssParams.storeQueueSize) + 1).W))
-  val stq_idx = Input(new stqPtr)
-} 
+  val stq_ptr = Input(new StqPtr)
+}
 
 
 
 
 class DispatchIO (implicit p: Parameters) extends SSBundle {
 
-    val FromRename = Flipped(Vec(ssParams.renameWidth, Decoupled(new MicroOp)))
+    val from_rename = Flipped(Vec(ssParams.renameWidth, Decoupled(new MicroOp)))
 
-    val toRename = Vec(ssParams.renameWidth,new superscalar.backend.rob.RobPtr)
+    val to_rename = Vec(ssParams.renameWidth,new superscalar.backend.rob.RobPtr)
 
     //将这些不同长度的向量组合成一个混合向量。
-    // 类似于这种 
+    // 类似于这种
     // val toIssue = MixedVec(Seq(
     //  Vec(2, DecoupledIO(new MicroOp)),  // 整数：2 路
     // Vec(1, DecoupledIO(new MicroOp)),  // 浮点：1 路
     // Vec(1, DecoupledIO(new MicroOp))   // 访存：1 路
     //))
-    // 
     //
-    val toIssue = MixedVec(ssParams.issueParams.map(ip=>Vec(ip.dispatchWidth, Valid(new MicroOp))))
+    //
+    val to_issue = MixedVec(ssParams.issueParams.map(ip=>Vec(ip.dispatchWidth, Valid(new MicroOp))))
 
-    val fromIssue = MixedVec(ssParams.issueParams.map(ip=>Input(UInt((log2Ceil(ip.numEntries) + 1).W)))) // 返回 issue_queue 的空闲
+    val from_issue = MixedVec(ssParams.issueParams.map(ip=>Input(UInt((log2Ceil(ip.numEntries) + 1).W)))) // 返回 issue_queue 的空闲
 
-    val toRob = Vec(ssParams.dispatchWidth, Valid(new MicroOp)) // 发射到ROB的接口
+    val to_rob = Vec(ssParams.dispatchWidth, Valid(new MicroOp)) // 发射到ROB的接口
 
-    val fromRob = new Bundle {
-      val freeEntry = Input(UInt((log2Ceil(ssParams.robSize) + 1).W)) // 返回 ROB 的空闲条目
+    val from_rob = new Bundle {
+      val free_entry = Input(UInt((log2Ceil(ssParams.robSize) + 1).W)) // 返回 ROB 的空闲条目
       val can_alloc = Input(Bool())
       val empty     = Input(Bool())
     }
 
     val robptr = Input(new RobPtr)
 
-    val fromLsu = new FromLSUIO
+    val from_lsu = new FromLSUIO
 
-    val toLsu = Vec(ssParams.dispatchWidth, Valid(new MicroOp)) // 发射到ROB的接口
+    val to_lsu = Vec(ssParams.dispatchWidth, Valid(new MicroOp)) // 发射到ROB的接口
 
 }
 
 
 class Dispatch(implicit p: Parameters) extends SSModule {
     val io = IO(new DispatchIO)
-    
-   // dispatch 和 前面的握手 ready 
-   // ready = !valid && fire 
+
+   // dispatch 和 前面的握手 ready
+   // ready = !valid && fire
 // 这个是要求dispatchWidth一致的
 //   issueParams.map(ip=>require(ip.dispatchWidth == coreWidth))
 
   // 发射到 issuequeue
-  // 最简单的ready 就是多对1 的ready 
-  val free_issue_queues = VecInit(io.fromIssue.map(d=>d))
-  val free_rob_queues = io.fromRob.freeEntry
+  // 最简单的ready 就是多对1 的ready
+  val free_issue_queues = VecInit(io.from_issue.map(d=>d))
+  val free_rob_queues = io.from_rob.free_entry
 
-  val can_alloc = io.fromRob.can_alloc
+  val can_alloc = io.from_rob.can_alloc
 
-  val free_ldq = io.fromLsu.ldq_num
-  val free_stq = io.fromLsu.stq_num
+  val free_ldq = io.from_lsu.ldq_num
+  val free_stq = io.from_lsu.stq_num
 
   dontTouch(free_issue_queues)
   dontTouch(free_rob_queues)
 
 
-  val out_uop = VecInit(io.FromRename.map(_.bits))
+  val out_uop = VecInit(io.from_rename.map(_.bits))
 
-  val perfResources = if (p(superscalar.perf.PerformanceAnalysisEnabledKey)) {
+  val perf_resources = if (p(superscalar.perf.PerformanceAnalysisEnabledKey)) {
     val observations = Wire(Vec(ssParams.renameWidth, new superscalar.perf.DispatchResourceObservation))
     chisel3.util.experimental.BoringUtils.addSource(observations,
       superscalar.perf.PipelinePerformance.resourceName, disableDedup = true)
@@ -89,34 +89,34 @@ class Dispatch(implicit p: Parameters) extends SSModule {
 
 
   val final_readys = (0 until ssParams.dispatchWidth).scanLeft(false.B) {case (acc,i) =>
-    val before_data = io.FromRename.take(i)
-    val now_data = io.FromRename(i)
+    val before_data = io.from_rename.take(i)
+    val now_data = io.from_rename(i)
     val before_valid_cnt = PopCount(before_data.map(i => i.valid && i.bits.iq_type === now_data.bits.iq_type))
     val before_rob_cnt = PopCount(before_data.map(i => i.valid))
     val before_ldq_cnt = PopCount(before_data.map(i => i.valid && i.bits.uses_ldq))
     val before_stq_cnt = PopCount(before_data.map(i => i.valid && i.bits.uses_stq))
-    
+
     val issue_queue_match = (0 until ssParams.issueParams.length).map { i =>
       now_data.bits.iq_type(ssParams.issueParams(i).iqType)
     }
     val free_iq = Mux1H(issue_queue_match, free_issue_queues)
     val free_rob = free_rob_queues
-    val iq_ready = before_valid_cnt < free_iq 
+    val iq_ready = before_valid_cnt < free_iq
     val rob_ready = before_rob_cnt < free_rob
     val ldq_ready = before_ldq_cnt < free_ldq || !now_data.bits.uses_ldq
     val stq_ready = before_stq_cnt < free_stq || !now_data.bits.uses_stq
 
     // 对于unique指令，它ready 一定要保证 empty 前面没有valid 的指令并且 rob是空的
-    val unique_ready = !now_data.bits.is_unique || (before_rob_cnt === 0.U && io.fromRob.empty)
+    val unique_ready = !now_data.bits.is_unique || (before_rob_cnt === 0.U && io.from_rob.empty)
 
-    perfResources.foreach { observations =>
+    perf_resources.foreach { observations =>
       observations(i).rob := rob_ready
       observations(i).recovering := !can_alloc
       observations(i).iq := iq_ready
       observations(i).ldq := ldq_ready
       observations(i).sq := stq_ready
       observations(i).unique := unique_ready
-      observations(i).iqType := now_data.bits.iq_type.asUInt
+      observations(i).iq_type := now_data.bits.iq_type.asUInt
     }
 
 
@@ -142,23 +142,23 @@ class Dispatch(implicit p: Parameters) extends SSModule {
 
 
 
-  val final_fires_vec = VecInit(io.FromRename.map(_.valid))
+  val final_fires_vec = VecInit(io.from_rename.map(_.valid))
 
-  val use_ldq_vec = VecInit(io.FromRename.map(_.bits.uses_ldq))
-  val use_stq_vec = VecInit(io.FromRename.map(_.bits.uses_stq))
+  val use_ldq_vec = VecInit(io.from_rename.map(_.bits.uses_ldq))
+  val use_stq_vec = VecInit(io.from_rename.map(_.bits.uses_stq))
 
 
-  out_uop.zipWithIndex.map{case (uop,i) => 
+  out_uop.zipWithIndex.map{case (uop,i) =>
     uop.rob_ptr  := io.robptr + PopCount(final_fires_vec.take(i))
-    io.toRename(i) := uop.rob_ptr // TODO:先这样打个补丁
-    uop.ldq_ptr    := io.fromLsu.ldq_idx + PopCount(final_fires_vec.zip(use_ldq_vec).map{case(a,b)=>a&b}.take(i)) 
-    uop.stq_ptr    := io.fromLsu.stq_idx + PopCount(final_fires_vec.zip(use_stq_vec).map{case(a,b)=>a&b}.take(i)) 
+    io.to_rename(i) := uop.rob_ptr // TODO:先这样打个补丁
+    uop.ldq_ptr    := io.from_lsu.ldq_ptr + PopCount(final_fires_vec.zip(use_ldq_vec).map{case(a,b)=>a&b}.take(i))
+    uop.stq_ptr    := io.from_lsu.stq_ptr + PopCount(final_fires_vec.zip(use_stq_vec).map{case(a,b)=>a&b}.take(i))
   }
 
 
   dontTouch(final_fires_vec)
 
-  io.FromRename.zipWithIndex.foreach{ case (ren_uop, i) =>
+  io.from_rename.zipWithIndex.foreach{ case (ren_uop, i) =>
     ren_uop.ready := final_readys(i) && can_alloc
   }
 
@@ -168,23 +168,23 @@ class Dispatch(implicit p: Parameters) extends SSModule {
     val issueParam = ssParams.issueParams(i)
 
 
-    io.toIssue(i).zipWithIndex.foreach{ case (issue_uop, j) =>
-      issue_uop.valid := final_fires_vec(j) && io.FromRename(j).bits.iq_type(issueParam.iqType)
-      issue_uop.bits := out_uop(j) 
+    io.to_issue(i).zipWithIndex.foreach{ case (issue_uop, j) =>
+      issue_uop.valid := final_fires_vec(j) && io.from_rename(j).bits.iq_type(issueParam.iqType)
+      issue_uop.bits := out_uop(j)
     }
   }
 
-  dontTouch(io.toIssue)
+  dontTouch(io.to_issue)
 
   for (i <- 0 until ssParams.dispatchWidth) {
-    val lsu_uop = io.toLsu(i)
+    val lsu_uop = io.to_lsu(i)
     lsu_uop.valid :=  final_fires_vec(i) && (out_uop(i).uses_ldq || out_uop(i).uses_stq)
     lsu_uop.bits  := out_uop(i)
   }
- 
+
 
   for (i <- 0 until ssParams.dispatchWidth) {
-    val rob_uop = io.toRob(i)
+    val rob_uop = io.to_rob(i)
 
     rob_uop.valid :=  final_fires_vec(i)
 

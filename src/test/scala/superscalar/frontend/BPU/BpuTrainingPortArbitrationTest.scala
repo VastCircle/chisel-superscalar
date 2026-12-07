@@ -26,18 +26,18 @@ class BpuTrainingPortArbitrationTest extends AnyFlatSpec with ChiselScalatestTes
         case x: Vec[_] => x.foreach(clear)
       }
 
-      clear(dut.io.fromFtq)
+      clear(dut.io.from_ftq)
       dut.io.start.poke(false.B)
-      dut.io.initPC.poke(0x1000.U)
-      dut.io.toFtq.s1.ready.poke(true.B)
-      dut.io.toFtq.s2.ready.poke(true.B)
+      dut.io.init_pc.poke(0x1000.U)
+      dut.io.to_ftq.s1.ready.poke(true.B)
+      dut.io.to_ftq.s2.ready.poke(true.B)
       // Finish the synchronous SRAM reset sweeps before training.
       dut.clock.step(260)
 
-      val update = dut.io.fromFtq.update
+      val update = dut.io.from_ftq.update
       update.valid.poke(true.B)
       update.bits.pc.poke(0x1000.U)
-      update.bits.actualTarget.poke(0x1100.U)
+      update.bits.actual_target.poke(0x1100.U)
       update.bits.cfi_idx.valid.poke(true.B)
       update.bits.cfi_idx.bits.poke(1.U)
       update.bits.cfi_is_br.poke(true.B)
@@ -47,7 +47,7 @@ class BpuTrainingPortArbitrationTest extends AnyFlatSpec with ChiselScalatestTes
       // uBTB meta occupies bits 0..7, L1BTB 8..15, GShare 16..33.
       // With the reduced 8-entry PHT, fetch block 0x1000 hashes to row zero;
       // counter slot 1 is initialized to strongly taken (3).
-      update.bits.stage2Meta.poke((BigInt(3 << 2) << 16).U)
+      update.bits.stage2_meta.poke((BigInt(3 << 2) << 16).U)
 
       // Train and drain first so the path is independently known-taken.
       dut.clock.step(3)
@@ -57,12 +57,12 @@ class BpuTrainingPortArbitrationTest extends AnyFlatSpec with ChiselScalatestTes
       // Flush background requests issued while start was low and establish a
       // deterministic next PC. The optional update below then overlaps only
       // the single start request under test, never a stale S1/S2 response.
-      dut.io.fromFtq.redirect.valid.poke(true.B)
-      dut.io.fromFtq.redirect.bits.target.poke(0x1000.U)
-      dut.io.fromFtq.redirect.bits.cfi_type.poke(CFI_JAL)
-      dut.io.fromFtq.redirect.bits.taken.poke(true.B)
+      dut.io.from_ftq.redirect.valid.poke(true.B)
+      dut.io.from_ftq.redirect.bits.target.poke(0x1000.U)
+      dut.io.from_ftq.redirect.bits.cfi_type.poke(CFI_JAL)
+      dut.io.from_ftq.redirect.bits.taken.poke(true.B)
       dut.clock.step()
-      dut.io.fromFtq.redirect.valid.poke(false.B)
+      dut.io.from_ftq.redirect.valid.poke(false.B)
 
       // Start while the committed predictor write owns the SRAM port. The
       // SRAM case holds two adjacent updates to catch a gap in busy tracking.
@@ -72,15 +72,15 @@ class BpuTrainingPortArbitrationTest extends AnyFlatSpec with ChiselScalatestTes
       val s1Trace = scala.collection.mutable.ArrayBuffer.empty[(BigInt, Boolean)]
       val s2Trace = scala.collection.mutable.ArrayBuffer.empty[(BigInt, Boolean)]
       def capturePredictions(): Unit = {
-        if (dut.io.toFtq.s1.valid.peek().litToBoolean) {
-          val pc = dut.io.toFtq.s1.bits.stage1Pred.bits.pc.peek().litValue
-          val taken = dut.io.toFtq.s1.bits.stage1Pred.bits.taken.peek().litToBoolean
+        if (dut.io.to_ftq.s1.valid.peek().litToBoolean) {
+          val pc = dut.io.to_ftq.s1.bits.stage1_pred.bits.pc.peek().litValue
+          val taken = dut.io.to_ftq.s1.bits.stage1_pred.bits.taken.peek().litToBoolean
           s1Trace += pc -> taken
           if (pc == 0x1000 && taken) seenS1Taken = true
         }
-        if (dut.io.toFtq.s2.valid.peek().litToBoolean) {
-          val pc = dut.io.toFtq.s2.bits.stage2Pred.bits.pc.peek().litValue
-          val taken = dut.io.toFtq.s2.bits.stage2Pred.bits.taken.peek().litToBoolean
+        if (dut.io.to_ftq.s2.valid.peek().litToBoolean) {
+          val pc = dut.io.to_ftq.s2.bits.stage2_pred.bits.pc.peek().litValue
+          val taken = dut.io.to_ftq.s2.bits.stage2_pred.bits.taken.peek().litToBoolean
           s2Trace += pc -> taken
           if (pc == 0x1000 && taken) seenS2Taken = true
         }
@@ -93,19 +93,19 @@ class BpuTrainingPortArbitrationTest extends AnyFlatSpec with ChiselScalatestTes
         for (beat <- 0 until 2) {
           update.valid.poke(true.B)
           capturePredictions()
-          dut.io.branchPredictionPerf.predictionRequests.expect((if (beat == 0) 1 else 0).U)
+          dut.io.branch_prediction_perf.prediction_requests.expect((if (beat == 0) 1 else 0).U)
           dut.clock.step()
         }
         update.valid.poke(false.B)
         capturePredictions()
-        dut.io.branchPredictionPerf.predictionRequests.expect(0.U)
+        dut.io.branch_prediction_perf.prediction_requests.expect(0.U)
         dut.clock.step()
         capturePredictions()
-        dut.io.branchPredictionPerf.predictionRequests.expect(1.U)
+        dut.io.branch_prediction_perf.prediction_requests.expect(1.U)
       } else {
         update.valid.poke(false.B)
         capturePredictions()
-        dut.io.branchPredictionPerf.predictionRequests.expect(1.U)
+        dut.io.branch_prediction_perf.prediction_requests.expect(1.U)
       }
 
       // The first request was accepted alongside the update input; ensure its

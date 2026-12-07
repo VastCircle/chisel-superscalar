@@ -21,19 +21,19 @@ import superscalar.common._
 class Composer(stages: Seq[PredictorStage])(implicit p: Parameters) extends SSModule {
   val io = IO(new Bundle {
     // 预测阶段：收集各预测器的meta，组合输出
-    val predictMetas = Input(Vec(stages.length, UInt(ssParams.bpuMaxMetaLength.W)))
-    val composedMeta = Output(UInt(ssParams.bpuMaxMetaLength.W))
+    val predict_metas = Input(Vec(stages.length, UInt(ssParams.bpuMaxMetaLength.W)))
+    val composed_meta = Output(UInt(ssParams.bpuMaxMetaLength.W))
 
     // 更新阶段：接收组合的meta，拆分后分发
-    val updateMeta = Input(UInt(ssParams.bpuMaxMetaLength.W))
-    val splitMetas = Output(Vec(stages.length, UInt(ssParams.bpuMaxMetaLength.W)))
+    val update_meta = Input(UInt(ssParams.bpuMaxMetaLength.W))
+    val split_metas = Output(Vec(stages.length, UInt(ssParams.bpuMaxMetaLength.W)))
   })
 
   // ========== 预测阶段：组合meta ==========
   // 按照stages顺序，从低位到高位拼接各预测器的meta
   // 例如：meta = uBTB_meta | (GShare_meta << uBTB_size) | (L1BTB_meta << (uBTB_size + GShare_size))
 
-  var composedMeta = 0.U(1.W)
+  var composed_meta = 0.U(1.W)
   var totalMetaSize = 0
 
   for (i <- stages.indices) {
@@ -42,10 +42,10 @@ class Composer(stages: Seq[PredictorStage])(implicit p: Parameters) extends SSMo
 
     if (metaSize > 0) {
       // 提取当前预测器的meta（只取有效位）
-      val currentMeta = io.predictMetas(i)(metaSize - 1, 0)
+      val current_meta = io.predict_metas(i)(metaSize - 1, 0)
 
       // 拼接到组合meta中
-      composedMeta = composedMeta | (currentMeta << totalMetaSize)
+      composed_meta = composed_meta | (current_meta << totalMetaSize)
       totalMetaSize += metaSize
     }
   }
@@ -54,13 +54,13 @@ class Composer(stages: Seq[PredictorStage])(implicit p: Parameters) extends SSMo
   require(totalMetaSize <= ssParams.bpuMaxMetaLength,
     s"Total meta size ($totalMetaSize) exceeds max length (${ssParams.bpuMaxMetaLength})")
 
-  io.composedMeta := composedMeta
+  io.composed_meta := composed_meta
 
   // ========== 更新阶段：拆分meta ==========
   // 反向拆分：从组合的meta中提取各预测器的meta
   // 按照stages的逆序，从高位到低位提取
 
-  var remainingMeta = io.updateMeta
+  var remaining_meta = io.update_meta
   var currentOffset = 0
 
   for (i <- stages.indices) {
@@ -69,13 +69,13 @@ class Composer(stages: Seq[PredictorStage])(implicit p: Parameters) extends SSMo
 
     if (metaSize > 0) {
       // 提取当前预测器的meta：从remainingMeta的低位提取metaSize位
-      io.splitMetas(i) := remainingMeta(metaSize - 1, 0)
+      io.split_metas(i) := remaining_meta(metaSize - 1, 0)
 
       // 右移，准备提取下一个预测器的meta
-      remainingMeta = remainingMeta >> metaSize
+      remaining_meta = remaining_meta >> metaSize
     } else {
       // 如果预测器不需要meta，输出0
-      io.splitMetas(i) := 0.U
+      io.split_metas(i) := 0.U
     }
   }
 

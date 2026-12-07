@@ -45,16 +45,16 @@ class SuperscalarSocSim(hardwareMemory: Boolean = false, dramSim3: Boolean = fal
   BoringUtils.addSink(coreDebug, "superscalar_u280_debug", disableDedup = true)
   val noCommitCycles = RegInit(0.U(32.W))
   val lastCommitPc = RegInit(0.U(64.W))
-  when (coreDebug.commitValid) {
+  when (coreDebug.commit_valid) {
     noCommitCycles := 0.U
-    lastCommitPc := coreDebug.commitPc
+    lastCommitPc := coreDebug.commit_pc
   }.elsewhen (noCommitCycles =/= "hffffffff".U) {
     noCommitCycles := noCommitCycles + 1.U
   }
   u280Debug.backend := coreDebug
-  u280Debug.noCommitCycles := noCommitCycles
-  u280Debug.lastCommitPc := lastCommitPc
-  u280Debug.stallTrigger := noCommitCycles >= (1 << 20).U
+  u280Debug.no_commit_cycles := noCommitCycles
+  u280Debug.last_commit_pc := lastCommitPc
+  u280Debug.stall_trigger := noCommitCycles >= (1 << 20).U
 
   ldut.io_clocks.get.elements.values.foreach(_.clock := clock)
   val dutReset = (reset.asBool | ldut.debug.map(debug => AsyncResetReg(debug.ndreset)).getOrElse(false.B)).asBool
@@ -115,16 +115,16 @@ class SuperscalarSocSim(hardwareMemory: Boolean = false, dramSim3: Boolean = fal
     disableDedup = true
   )
 
-  DifftestPerf("bpu_prediction_requests", branchPredictionPerf.predictionRequests)
-  DifftestPerf("bpu_s1_taken_predictions", branchPredictionPerf.s1TakenPredictions)
-  DifftestPerf("bpu_s2_overrides", branchPredictionPerf.s2Overrides)
-  DifftestPerf("bpu_cfi_resolved", branchPredictionPerf.cfiResolved)
-  DifftestPerf("bpu_conditional_resolved", branchPredictionPerf.conditionalResolved)
-  DifftestPerf("bpu_direction_mispredicts", branchPredictionPerf.directionMispredicts)
-  DifftestPerf("bpu_target_mispredicts", branchPredictionPerf.targetMispredicts)
-  DifftestPerf("bpu_total_mispredicts", branchPredictionPerf.totalMispredicts)
-  DifftestPerf("bpu_correct_predictions", branchPredictionPerf.correctPredictions)
-  DifftestPerf("bpu_conditional_direction_correct", branchPredictionPerf.conditionalDirectionCorrect)
+  DifftestPerf("bpu_prediction_requests", branchPredictionPerf.prediction_requests)
+  DifftestPerf("bpu_s1_taken_predictions", branchPredictionPerf.s1_taken_predictions)
+  DifftestPerf("bpu_s2_overrides", branchPredictionPerf.s2_overrides)
+  DifftestPerf("bpu_cfi_resolved", branchPredictionPerf.cfi_resolved)
+  DifftestPerf("bpu_conditional_resolved", branchPredictionPerf.conditional_resolved)
+  DifftestPerf("bpu_direction_mispredicts", branchPredictionPerf.direction_mispredicts)
+  DifftestPerf("bpu_target_mispredicts", branchPredictionPerf.target_mispredicts)
+  DifftestPerf("bpu_total_mispredicts", branchPredictionPerf.total_mispredicts)
+  DifftestPerf("bpu_correct_predictions", branchPredictionPerf.correct_predictions)
+  DifftestPerf("bpu_conditional_direction_correct", branchPredictionPerf.conditional_direction_correct)
 
   val perfControl = LogPerfControl()
   if (p(PerformanceAnalysisEnabledKey)) {
@@ -133,27 +133,27 @@ class SuperscalarSocSim(hardwareMemory: Boolean = false, dramSim3: Boolean = fal
     window.io.terminal := perfControl.dump
     BoringUtils.addSource(window.io.control, PerformanceAnalysis.controlName, disableDedup = true)
     PerformanceAnalysis.observe("bpu", Seq(
-      "prediction_requests" -> branchPredictionPerf.predictionRequests,
-      "s1_taken_predictions" -> branchPredictionPerf.s1TakenPredictions,
-      "s2_overrides" -> branchPredictionPerf.s2Overrides,
-      "cfi_resolved" -> branchPredictionPerf.cfiResolved,
-      "conditional_resolved" -> branchPredictionPerf.conditionalResolved,
-      "direction_mispredicts" -> branchPredictionPerf.directionMispredicts,
-      "target_mispredicts" -> branchPredictionPerf.targetMispredicts,
-      "total_mispredicts" -> branchPredictionPerf.totalMispredicts,
-      "correct_predictions" -> branchPredictionPerf.correctPredictions,
-      "conditional_direction_correct" -> branchPredictionPerf.conditionalDirectionCorrect
+      "prediction_requests" -> branchPredictionPerf.prediction_requests,
+      "s1_taken_predictions" -> branchPredictionPerf.s1_taken_predictions,
+      "s2_overrides" -> branchPredictionPerf.s2_overrides,
+      "cfi_resolved" -> branchPredictionPerf.cfi_resolved,
+      "conditional_resolved" -> branchPredictionPerf.conditional_resolved,
+      "direction_mispredicts" -> branchPredictionPerf.direction_mispredicts,
+      "target_mispredicts" -> branchPredictionPerf.target_mispredicts,
+      "total_mispredicts" -> branchPredictionPerf.total_mispredicts,
+      "correct_predictions" -> branchPredictionPerf.correct_predictions,
+      "conditional_direction_correct" -> branchPredictionPerf.conditional_direction_correct
     ))
   }
   val cfiResolvedCounter = RegInit(0.U(64.W))
   val conditionalResolvedCounter = RegInit(0.U(64.W))
   val correctPredictionCounter = RegInit(0.U(64.W))
   val conditionalDirectionCorrectCounter = RegInit(0.U(64.W))
-  val nextCfiResolvedCounter = cfiResolvedCounter + branchPredictionPerf.cfiResolved
-  val nextConditionalResolvedCounter = conditionalResolvedCounter + branchPredictionPerf.conditionalResolved
-  val nextCorrectPredictionCounter = correctPredictionCounter + branchPredictionPerf.correctPredictions
+  val nextCfiResolvedCounter = cfiResolvedCounter + branchPredictionPerf.cfi_resolved
+  val nextConditionalResolvedCounter = conditionalResolvedCounter + branchPredictionPerf.conditional_resolved
+  val nextCorrectPredictionCounter = correctPredictionCounter + branchPredictionPerf.correct_predictions
   val nextConditionalDirectionCorrectCounter =
-    conditionalDirectionCorrectCounter + branchPredictionPerf.conditionalDirectionCorrect
+    conditionalDirectionCorrectCounter + branchPredictionPerf.conditional_direction_correct
 
   cfiResolvedCounter := Mux(perfControl.clean, 0.U, nextCfiResolvedCounter)
   conditionalResolvedCounter := Mux(perfControl.clean, 0.U, nextConditionalResolvedCounter)

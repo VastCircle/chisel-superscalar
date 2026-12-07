@@ -15,15 +15,15 @@ import generate_tsmc28_superscalar_sram as sram
 
 def inventory(profile):
     shapes = [
-        ("tagArray_ext", 64, 80, 20),
-        ("dataBanks_0_ext", 64, 1024, 64),
+        ("tag_array_ext", 64, 80, 20),
+        ("data_banks_0_ext", 64, 1024, 64),
         ("meta_0_ext", 256, 128, 32),
         ("btb_0_ext", 256, 52, 13),
         ("pht_ext", 1024, 8, 2),
-        ("dataEvict_ext", 4, 512, 8),
-        ("tagArray_0_ext", 64, 112, 28),
-        ("dataArrayBanks_0_ext", 64, 256, 64),
-        ("metaArraySram_ext", 64, 8, 2),
+        ("data_evict_ext", 4, 512, 8),
+        ("tag_array_0_ext", 64, 112, 28),
+        ("data_array_banks_0_ext", 64, 256, 64),
+        ("meta_array_sram_ext", 64, 8, 2),
         ("mem_ext", 512, 64, 8),
     ]
     result = {
@@ -33,7 +33,7 @@ def inventory(profile):
     }
     if profile == "mega":
         for name, width, mask in [
-            ("dataBanks_0_ext", 1024, 128), ("meta_0_ext", 248, 31),
+            ("data_banks_0_ext", 1024, 128), ("meta_0_ext", 248, 31),
             ("btb_0_ext", 104, 13), ("pht_ext", 16, 2),
         ]:
             result[name].update(width=width, mask_granularity=mask)

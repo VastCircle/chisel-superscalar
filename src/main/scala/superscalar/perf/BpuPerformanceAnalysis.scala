@@ -8,26 +8,26 @@ import superscalar.frontend.FtqPtr
 
 /** Passive S2 observation, before BTB/type/mask/first-taken selection. */
 class BpuPerformancePrediction(implicit p: Parameters) extends SSBundle {
-  val ftqPtr = new FtqPtr
+  val ftq_ptr = new FtqPtr
   val pc = UInt(ssParams.vaddrBitsExtended.W)
-  val rawValid = UInt(ssParams.bankWidth.W)
-  val rawTaken = UInt(ssParams.bankWidth.W)
-  val btbHits = UInt(ssParams.bankWidth.W)
-  val btbBranches = UInt(ssParams.bankWidth.W)
-  val fetchMask = UInt(ssParams.bankWidth.W)
-  val selectedTaken = Bool()
-  val selectedIndex = UInt(log2Ceil(ssParams.bankWidth).W)
+  val raw_valid = UInt(ssParams.bankWidth.W)
+  val raw_taken = UInt(ssParams.bankWidth.W)
+  val btb_hits = UInt(ssParams.bankWidth.W)
+  val btb_branches = UInt(ssParams.bankWidth.W)
+  val fetch_mask = UInt(ssParams.bankWidth.W)
+  val selected_taken = Bool()
+  val selected_index = UInt(log2Ceil(ssParams.bankWidth).W)
 }
 
 class BpuPerformanceCommit(implicit p: Parameters) extends SSBundle {
   val valid = Bool() // Resolved, non-walk committed CFI.
   val conditional = Bool()
-  val ftqPtr = new FtqPtr
+  val ftq_ptr = new FtqPtr
   val pc = UInt(ssParams.vaddrBitsExtended.W)
   val slot = UInt(log2Ceil(ssParams.bankWidth).W)
   val taken = Bool()
-  val isRVC = Bool()
-  val trainingSelected = Bool()
+  val is_rvc = Bool()
+  val training_selected = Bool()
 }
 
 object BpuCommitPerformanceMonitor {
@@ -59,53 +59,53 @@ class BpuCommitPerformanceMonitor(implicit p: Parameters) extends SSModule {
     val events = Output(Vec(eventNames.size, UInt(8.W)))
   })
   private val snapshots = Reg(Vec(ssParams.ftqSize, new BpuPerformancePrediction))
-  private val snapshotValid = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(false.B)))
+  private val snapshot_valid = RegInit(VecInit(Seq.fill(ssParams.ftqSize)(false.B)))
   when (io.allocate.valid) {
-    snapshotValid(io.allocate.bits.value) := false.B
+    snapshot_valid(io.allocate.bits.value) := false.B
   }
   when (io.prediction.valid) {
-    snapshots(io.prediction.bits.ftqPtr.value) := io.prediction.bits
-    snapshotValid(io.prediction.bits.ftqPtr.value) := true.B
+    snapshots(io.prediction.bits.ftq_ptr.value) := io.prediction.bits
+    snapshot_valid(io.prediction.bits.ftq_ptr.value) := true.B
   }
 
-  val laneEvents = io.commits.map { c =>
-    val s = snapshots(c.ftqPtr.value)
-    val blockMask = (~(ssParams.fetchBytes - 1).U(ssParams.vaddrBitsExtended.W))
+  val lane_events = io.commits.map { c =>
+    val s = snapshots(c.ftq_ptr.value)
+    val block_mask = (~(ssParams.fetchBytes - 1).U(ssParams.vaddrBitsExtended.W))
     val conditional = c.valid && c.conditional
-    val known = conditional && snapshotValid(c.ftqPtr.value) &&
-      s.ftqPtr === c.ftqPtr && (s.pc & blockMask) === (c.pc & blockMask) && s.rawValid(c.slot)
-    val rawCorrect = s.rawTaken(c.slot) === c.taken
-    val s2Taken = s.selectedTaken && s.selectedIndex === c.slot
-    val s2Correct = s2Taken === c.taken
-    val loss = known && rawCorrect && !s2Correct
-    val takenLoss = loss && c.taken
-    val btbMiss = takenLoss && !s.btbHits(c.slot)
-    val typeMiss = takenLoss && s.btbHits(c.slot) && !s.btbBranches(c.slot)
-    val masked = takenLoss && s.btbHits(c.slot) && s.btbBranches(c.slot) && !s.fetchMask(c.slot)
-    val notSelected = takenLoss && s.btbHits(c.slot) && s.btbBranches(c.slot) && s.fetchMask(c.slot)
-    val startSlot = s.pc(
+    val known = conditional && snapshot_valid(c.ftq_ptr.value) &&
+      s.ftq_ptr === c.ftq_ptr && (s.pc & block_mask) === (c.pc & block_mask) && s.raw_valid(c.slot)
+    val raw_correct = s.raw_taken(c.slot) === c.taken
+    val s2_taken = s.selected_taken && s.selected_index === c.slot
+    val s2_correct = s2_taken === c.taken
+    val loss = known && raw_correct && !s2_correct
+    val taken_loss = loss && c.taken
+    val btb_miss = taken_loss && !s.btb_hits(c.slot)
+    val type_miss = taken_loss && s.btb_hits(c.slot) && !s.btb_branches(c.slot)
+    val masked = taken_loss && s.btb_hits(c.slot) && s.btb_branches(c.slot) && !s.fetch_mask(c.slot)
+    val not_selected = taken_loss && s.btb_hits(c.slot) && s.btb_branches(c.slot) && s.fetch_mask(c.slot)
+    val start_slot = s.pc(
       log2Ceil(ssParams.bankWidth) + log2Ceil(ssParams.coreInstBytes) - 1,
       log2Ceil(ssParams.coreInstBytes)
     )
-    val maskedBeforeStart = masked && c.slot < startSlot
-    val maskedLastParcel = masked && c.slot === (ssParams.bankWidth - 1).U
-    val maskedLastParcelRvc = maskedLastParcel && c.isRVC
-    val maskedLastParcelRvi = maskedLastParcel && !c.isRVC
-    val maskedOther = masked && !maskedBeforeStart && !maskedLastParcel
-    val maskedSlots = (0 until 8).map(i => masked && c.slot === i.U)
+    val masked_before_start = masked && c.slot < start_slot
+    val masked_last_parcel = masked && c.slot === (ssParams.bankWidth - 1).U
+    val masked_last_parcel_rvc = masked_last_parcel && c.is_rvc
+    val masked_last_parcel_rvi = masked_last_parcel && !c.is_rvc
+    val masked_other = masked && !masked_before_start && !masked_last_parcel
+    val masked_slots = (0 until 8).map(i => masked && c.slot === i.U)
     Seq(
       c.valid, conditional, known, conditional && !known,
-      known && rawCorrect, known && s2Correct, loss, known && !rawCorrect && s2Correct,
-      known && !s.btbHits(c.slot), known && s.btbHits(c.slot) && !s.btbBranches(c.slot),
-      btbMiss, typeMiss, masked, maskedBeforeStart, maskedLastParcel,
-      maskedLastParcelRvc, maskedLastParcelRvi, maskedOther, notSelected,
-      loss && !(btbMiss || typeMiss || masked || notSelected),
-      conditional && c.taken, c.valid && c.trainingSelected,
-      conditional && c.trainingSelected, conditional && !c.trainingSelected
-    ) ++ maskedSlots
+      known && raw_correct, known && s2_correct, loss, known && !raw_correct && s2_correct,
+      known && !s.btb_hits(c.slot), known && s.btb_hits(c.slot) && !s.btb_branches(c.slot),
+      btb_miss, type_miss, masked, masked_before_start, masked_last_parcel,
+      masked_last_parcel_rvc, masked_last_parcel_rvi, masked_other, not_selected,
+      loss && !(btb_miss || type_miss || masked || not_selected),
+      conditional && c.taken, c.valid && c.training_selected,
+      conditional && c.training_selected, conditional && !c.training_selected
+    ) ++ masked_slots
   }
   for (i <- eventNames.indices.dropRight(1)) {
-    io.events(i) := PopCount(laneEvents.map(_(i)))
+    io.events(i) := PopCount(lane_events.map(_(i)))
   }
   io.events(eventNames.size - 1) := (PopCount(io.commits.map(_.valid)) > 1.U).asUInt
 }

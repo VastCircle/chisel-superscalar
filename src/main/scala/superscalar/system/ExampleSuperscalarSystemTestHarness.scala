@@ -19,8 +19,8 @@ class ExampleSuperscalarSystemTestHarness(implicit p: Parameters) extends Module
   val dut = Module(ldut.module)
 
   ldut.io_clocks.get.elements.values.foreach(_.clock := clock)
-  val dutReset = (reset.asBool | ldut.debug.map(debug => AsyncResetReg(debug.ndreset)).getOrElse(false.B)).asBool
-  ldut.io_clocks.get.elements.values.foreach(_.reset := dutReset)
+  val dut_reset = (reset.asBool | ldut.debug.map(debug => AsyncResetReg(debug.ndreset)).getOrElse(false.B)).asBool
+  ldut.io_clocks.get.elements.values.foreach(_.reset := dut_reset)
 
   dut.dontTouchPorts()
   dut.tieOffInterrupts()
@@ -38,9 +38,9 @@ class ExampleSuperscalarSystemTestHarness(implicit p: Parameters) extends Module
     a.b.ready := false.B
   }
 
-  ldut.uart.foreach { uartPort =>
-    uartPort.rxd := true.B
-    uartPort.cts_n.foreach(_ := false.B)
+  ldut.uart.foreach { uart_port =>
+    uart_port.rxd := true.B
+    uart_port.cts_n.foreach(_ := false.B)
   }
 
   Debug.connectDebug(ldut.debug, ldut.resetctrl, ldut.psd, clock, reset.asBool, io.success)

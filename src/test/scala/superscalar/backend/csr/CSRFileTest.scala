@@ -28,11 +28,11 @@ class CSRFileTest extends AnyFlatSpec with ChiselScalatestTester {
     dut.io.trap.bits.exception.poke(false.B)
     dut.io.trap.bits.interrupt.poke(false.B)
     dut.io.trap.bits.cause.poke(0.U)
-    dut.io.trap.bits.trapPC.poke(0.U)
-    dut.io.trap.bits.trapInst.poke(0.U)
-    dut.io.trap.bits.trapValue.poke(0.U)
-    dut.io.trapReturn.poke(false.B)
-    dut.io.trapReturnMode.poke(PrivMode.M)
+    dut.io.trap.bits.trap_pc.poke(0.U)
+    dut.io.trap.bits.trap_inst.poke(0.U)
+    dut.io.trap.bits.trap_value.poke(0.U)
+    dut.io.trap_return.poke(false.B)
+    dut.io.trap_return_mode.poke(PrivMode.M)
     dut.io.interrupts.debug.poke(false.B)
     dut.io.interrupts.mtip.poke(false.B)
     dut.io.interrupts.msip.poke(false.B)
@@ -44,7 +44,7 @@ class CSRFileTest extends AnyFlatSpec with ChiselScalatestTester {
       nmi.rnmi_interrupt_vector.poke(0.U)
       nmi.rnmi_exception_vector.poke(0.U)
     }
-    dut.io.commitCount.poke(0.U)
+    dut.io.commit_count.poke(0.U)
   }
 
   private def writeCsr(dut: CSRFile, addr: UInt, data: BigInt): Unit = {
@@ -67,7 +67,7 @@ class CSRFileTest extends AnyFlatSpec with ChiselScalatestTester {
   it should "initialize with NutShell-compatible machine mode CSRs" in {
     test(new CSRFile) { dut =>
       initInputs(dut)
-      dut.io.privMode.expect(PrivMode.M)
+      dut.io.priv_mode.expect(PrivMode.M)
       expectRead(dut, CSRAddr.mstatus, BigInt("a00001800", 16))
       expectRead(dut, CSRAddr.misa, BigInt("8000000000141105", 16))
       expectRead(dut, CSRAddr.mhartid, 0)
@@ -184,16 +184,16 @@ class CSRFileTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.trap.bits.exception.poke(true.B)
       dut.io.trap.bits.interrupt.poke(false.B)
       dut.io.trap.bits.cause.poke(2.U) // illegal instruction
-      dut.io.trap.bits.trapPC.poke(0x1000.U)
-      dut.io.trap.bits.trapInst.poke("hfeedbeef".U)
-      dut.io.trap.bits.trapValue.poke(0.U)
+      dut.io.trap.bits.trap_pc.poke(0x1000.U)
+      dut.io.trap.bits.trap_inst.poke("hfeedbeef".U)
+      dut.io.trap.bits.trap_value.poke(0.U)
       dut.clock.step(1)
       dut.io.trap.valid.poke(false.B)
 
       expectRead(dut, CSRAddr.mepc, 0x1000)
       expectRead(dut, CSRAddr.mcause, 2)
       expectRead(dut, CSRAddr.mtval, 0)
-      dut.io.privMode.expect(PrivMode.M)
+      dut.io.priv_mode.expect(PrivMode.M)
     }
   }
 
@@ -205,16 +205,16 @@ class CSRFileTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.trap.bits.exception.poke(true.B)
       dut.io.trap.bits.interrupt.poke(false.B)
       dut.io.trap.bits.cause.poke(Causes.breakpoint.U)
-      dut.io.trap.bits.trapPC.poke(0x800019b14L.U)
-      dut.io.trap.bits.trapInst.poke("h00100073".U)
-      dut.io.trap.bits.trapValue.poke(0.U)
+      dut.io.trap.bits.trap_pc.poke(0x800019b14L.U)
+      dut.io.trap.bits.trap_inst.poke("h00100073".U)
+      dut.io.trap.bits.trap_value.poke(0.U)
       dut.clock.step(1)
       dut.io.trap.valid.poke(false.B)
 
       expectRead(dut, CSRAddr.mepc, BigInt("800019b14", 16))
       expectRead(dut, CSRAddr.mcause, 3)
       expectRead(dut, CSRAddr.mtval, BigInt("800019b14", 16))
-      dut.io.privMode.expect(PrivMode.M)
+      dut.io.priv_mode.expect(PrivMode.M)
     }
   }
 
@@ -227,14 +227,14 @@ class CSRFileTest extends AnyFlatSpec with ChiselScalatestTester {
       expectRead(dut, CSRAddr.cycle, 0)
       expectRead(dut, CSRAddr.instret, 0)
 
-      dut.io.commitCount.poke(2.U)
+      dut.io.commit_count.poke(2.U)
       dut.clock.step(1)
       expectRead(dut, CSRAddr.mcycle, 1)
       expectRead(dut, CSRAddr.minstret, 2)
       expectRead(dut, CSRAddr.cycle, 1)
       expectRead(dut, CSRAddr.instret, 2)
 
-      dut.io.commitCount.poke(1.U)
+      dut.io.commit_count.poke(1.U)
       dut.clock.step(1)
       expectRead(dut, CSRAddr.mcycle, 2)
       expectRead(dut, CSRAddr.minstret, 3)
@@ -267,18 +267,18 @@ class CSRFileTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.interrupts.mtip.poke(true.B)
       dut.io.interrupt.valid.expect(true.B)
       dut.io.interrupt.bits.cause.expect(7.U)
-      dut.io.wfiWake.expect(true.B)
+      dut.io.wfi_wake.expect(true.B)
       expectRead(dut, CSRAddr.mip, BigInt(1) << 7)
 
       dut.io.trap.valid.poke(true.B)
       dut.io.trap.bits.interrupt.poke(true.B)
       dut.io.trap.bits.cause.poke(7.U)
-      dut.io.trap.bits.trapPC.poke(BigInt("80001234", 16).U)
+      dut.io.trap.bits.trap_pc.poke(BigInt("80001234", 16).U)
       dut.clock.step(1)
 
       expectRead(dut, CSRAddr.mcause, BigInt("8000000000000007", 16))
       expectRead(dut, CSRAddr.mepc, BigInt("80001234", 16))
-      dut.io.privMode.expect(PrivMode.M)
+      dut.io.priv_mode.expect(PrivMode.M)
     }
   }
 
@@ -290,7 +290,7 @@ class CSRFileTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.interrupts.mtip.poke(true.B)
 
       dut.io.interrupt.valid.expect(false.B)
-      dut.io.wfiWake.expect(true.B)
+      dut.io.wfi_wake.expect(true.B)
     }
   }
 
@@ -304,7 +304,7 @@ class CSRFileTest extends AnyFlatSpec with ChiselScalatestTester {
       expectRead(dut, CSRAddr.mepc, 0x1000, port = 0)
       expectRead(dut, CSRAddr.sepc, 0x2000, port = 1)
 
-      dut.io.commitCount.poke(1.U)
+      dut.io.commit_count.poke(1.U)
       dut.clock.step(1)
 
       dut.io.difftest.mepc.expect(0x1000.U)

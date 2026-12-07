@@ -49,21 +49,21 @@ TEST_PIN_DEFAULTS = {
 # generated inventory below; those fields legitimately differ between the
 # baseline and mega profiles.
 LOGICAL_MEMORY_NAMES = (
-    "tagArray_ext",
-    "dataBanks_0_ext",
+    "tag_array_ext",
+    "data_banks_0_ext",
     "meta_0_ext",
     "btb_0_ext",
     "pht_ext",
-    "dataEvict_ext",
-    "tagArray_0_ext",
-    "dataArrayBanks_0_ext",
-    "metaArraySram_ext",
+    "data_evict_ext",
+    "tag_array_0_ext",
+    "data_array_banks_0_ext",
+    "meta_array_sram_ext",
     "mem_ext",
 )
 
 FIXED_LOGICAL_MEMORIES = [
     {
-        "module_name": "tagArray_ext",
+        "module_name": "tag_array_ext",
         "depth": 64,
         "width": 80,
         "mask_granularity": 20,
@@ -71,7 +71,7 @@ FIXED_LOGICAL_MEMORIES = [
         "physical_macros": ["superscalar_sram_1rw_64x80"],
     },
     {
-        "module_name": "dataBanks_0_ext",
+        "module_name": "data_banks_0_ext",
         "depth": 64,
         "width": 1024,
         "mask_granularity": None,
@@ -107,7 +107,7 @@ FIXED_LOGICAL_MEMORIES = [
         "wrapper": "integration/custom_mems.v",
     },
     {
-        "module_name": "dataEvict_ext",
+        "module_name": "data_evict_ext",
         "depth": 4,
         "width": 512,
         "mask_granularity": 8,
@@ -118,7 +118,7 @@ FIXED_LOGICAL_MEMORIES = [
         "address_mapping": "zero_extend_2bit_to_3bit",
     },
     {
-        "module_name": "tagArray_0_ext",
+        "module_name": "tag_array_0_ext",
         "depth": 64,
         "width": 112,
         "mask_granularity": 28,
@@ -126,7 +126,7 @@ FIXED_LOGICAL_MEMORIES = [
         "physical_macros": ["superscalar_sram_1rw_64x112"],
     },
     {
-        "module_name": "dataArrayBanks_0_ext",
+        "module_name": "data_array_banks_0_ext",
         "depth": 64,
         "width": 256,
         "mask_granularity": 64,
@@ -135,7 +135,7 @@ FIXED_LOGICAL_MEMORIES = [
         "instances_per_logical": 2,
     },
     {
-        "module_name": "metaArraySram_ext",
+        "module_name": "meta_array_sram_ext",
         "depth": 64,
         "width": 8,
         "mask_granularity": 2,
@@ -181,9 +181,9 @@ def logical_memories(inventory: dict[str, dict]) -> list[dict]:
                     f"{field}={entry.get(field)!r}, expected {expected_value!r}"
                 )
 
-    data_banks = _entry(inventory, "dataBanks_0_ext")
+    data_banks = _entry(inventory, "data_banks_0_ext")
     if data_banks["mask_granularity"] not in (64, 128):
-        raise RuntimeError(f"Unsupported dataBanks_0_ext geometry: {data_banks}")
+        raise RuntimeError(f"Unsupported data_banks_0_ext geometry: {data_banks}")
 
     variable = {
         "meta_0_ext": {
@@ -202,7 +202,7 @@ def logical_memories(inventory: dict[str, dict]) -> list[dict]:
     memories = []
     for expected in FIXED_LOGICAL_MEMORIES:
         name = expected["module_name"]
-        if name == "dataBanks_0_ext":
+        if name == "data_banks_0_ext":
             memories.append({**expected, "mask_granularity": data_banks["mask_granularity"]})
             continue
         if name in ("meta_0_ext", "btb_0_ext", "pht_ext"):

@@ -59,11 +59,11 @@ class BranchDecode(implicit p: Parameters) extends SSModule
   val cs_is_jalr = bpd_csignals(2)(0)
   val cs_has_rs2 = bpd_csignals(3)(0)
 
-  io.out.is_call := (cs_is_jal || cs_is_jalr) && GetRd(io.inst) === RA
-  io.out.is_ret  := cs_is_jalr && GetRs1(io.inst) === BitPat("b00?01") && GetRd(io.inst) === X0
+  io.out.is_call := (cs_is_jal || cs_is_jalr) && getRd(io.inst) === RA
+  io.out.is_ret  := cs_is_jalr && getRs1(io.inst) === BitPat("b00?01") && getRd(io.inst) === X0
 
-  io.out.target := Mux(cs_is_br, ComputeBranchTarget(io.pc, io.inst, ssParams.xlen),
-                                 ComputeJALTarget(io.pc, io.inst, ssParams.xlen))
+  io.out.target := Mux(cs_is_br, computeBranchTarget(io.pc, io.inst, ssParams.xlen),
+                                 computeJALTarget(io.pc, io.inst, ssParams.xlen))
   io.out.cfi_type :=
     Mux(cs_is_jalr,
       CFI_JALR,

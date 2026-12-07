@@ -14,89 +14,89 @@ object MmuAccessType {
 
 object MmuConstants extends HasSuperScalarCoreParameter {
   val pageOffsetBits = 12
-  val vpnBits = VAddrBits - pageOffsetBits
+  val vpnBits = vAddrBits - pageOffsetBits
   val vpnLevels = 3
   val vpnLevelBits = vpnBits / vpnLevels
-  val ppnBits = PAddrBits - pageOffsetBits
+  val ppnBits = pAddrBits - pageOffsetBits
   // Memory operation size is encoded as log2(bytes): 0/1/2/3 = 1/2/4/8.
   // This covers both RV64 data accesses and the 8-byte page-table access.
-  val maxAccessSizeLog2 = log2Ceil(DataBytes)
+  val maxAccessSizeLog2 = log2Ceil(dataBytes)
   val maxAccessBytes = 1 << maxAccessSizeLog2
   val accessSizeWidth = log2Ceil(maxAccessSizeLog2 + 1)
   val asidBits = 16
   val satpModeBits = 4
-  val satpModeBare = 0.U(satpModeBits.W)
-  val satpModeSv39 = 8.U(satpModeBits.W)
+  val satp_mode_bare = 0.U(satpModeBits.W)
+  val satp_mode_sv39 = 8.U(satpModeBits.W)
 }
 
 class MmuCsrContext(implicit p: Parameters) extends SSBundle {
   val satp = UInt(ssParams.xlen.W)
   val mstatus = UInt(ssParams.xlen.W)
-  val privMode = UInt(2.W)
+  val priv_mode = UInt(2.W)
   // RV64 pmpcfg0 packs eight 8-bit entries; keep four 64-bit CSR banks
   // for compatibility with the existing CSR interface.
   val pmpcfg = Vec(4, UInt(ssParams.xlen.W))
   val pmpaddr = Vec(8, UInt(ssParams.xlen.W))
   // Predecoded NAPOT masks, updated with the PMP CSRs to keep decode out of
   // the translation request path.
-  val pmpmask = Vec(8, UInt(MmuConstants.PAddrBits.W))
+  val pmpmask = Vec(8, UInt(MmuConstants.pAddrBits.W))
 }
 
 // Compact pre-decode state for the second half of a PMP check.  The address
 // comparisons and per-entry range containment are computed before this
 // bundle is registered; S2 performs priority selection and permission checks.
 class PmpMatchInfo(implicit p: Parameters) extends SSBundle {
-  val hitVec = Vec(8, Bool())
-  val containsVec = Vec(8, Bool())
-  val cfgVec = Vec(8, UInt(8.W))
+  val hit_vec = Vec(8, Bool())
+  val contains_vec = Vec(8, Bool())
+  val cfg_vec = Vec(8, UInt(8.W))
   val access = UInt(MmuAccessType.width.W)
-  val privMode = UInt(2.W)
-  val accessInAddressSpace = Bool()
+  val priv_mode = UInt(2.W)
+  val access_in_address_space = Bool()
 }
 
 object PmpMatchInfo {
   def allow(info: PmpMatchInfo): Bool = {
-    val firstMatch = VecInit((0 until 8).map { idx =>
-      val priorMatch = if (idx == 0) false.B else info.hitVec.take(idx).reduce(_ || _)
-      info.hitVec(idx) && !priorMatch
+    val first_match = VecInit((0 until 8).map { idx =>
+      val prior_match = if (idx == 0) false.B else info.hit_vec.take(idx).reduce(_ || _)
+      info.hit_vec(idx) && !prior_match
     })
-    val matched = firstMatch.asUInt.orR
-    val matchedCfg = Mux(matched, Mux1H(firstMatch, info.cfgVec), 0.U(8.W))
-    val matchedContainsAccess = Mux(matched, Mux1H(firstMatch, info.containsVec), false.B)
-    val matchedLocked = matched && matchedCfg(7)
-    val permR = matched && matchedCfg(0)
-    val permW = matched && matchedCfg(1) && matchedCfg(0)
-    val permX = matched && matchedCfg(2)
-    val pmpPermission = MuxLookup(info.access, true.B)(Seq(
-      MmuAccessType.fetch -> permX,
-      MmuAccessType.load -> permR,
-      MmuAccessType.store -> permW
+    val matched = first_match.asUInt.orR
+    val matched_cfg = Mux(matched, Mux1H(first_match, info.cfg_vec), 0.U(8.W))
+    val matched_contains_access = Mux(matched, Mux1H(first_match, info.contains_vec), false.B)
+    val matched_locked = matched && matched_cfg(7)
+    val perm_r = matched && matched_cfg(0)
+    val perm_w = matched && matched_cfg(1) && matched_cfg(0)
+    val perm_x = matched && matched_cfg(2)
+    val pmp_permission = MuxLookup(info.access, true.B)(Seq(
+      MmuAccessType.fetch -> perm_x,
+      MmuAccessType.load -> perm_r,
+      MmuAccessType.store -> perm_w
     ))
-    val isMachineMode = info.privMode === superscalar.backend.csr.PrivMode.M
-    val matchedAllow = matchedContainsAccess &&
-      Mux(isMachineMode && !matchedLocked, true.B, pmpPermission)
-    Mux(matched, matchedAllow, isMachineMode) && info.accessInAddressSpace
+    val is_machine_mode = info.priv_mode === superscalar.backend.csr.PrivMode.M
+    val matched_allow = matched_contains_access &&
+      Mux(is_machine_mode && !matched_locked, true.B, pmp_permission)
+    Mux(matched, matched_allow, is_machine_mode) && info.access_in_address_space
   }
 }
 
 object PmpAddressMask {
   /** Build the byte-address compare mask used by NAPOT matching. */
-  def apply(cfgByte: UInt, pmpaddr: UInt, pAddrBits: Int): UInt = {
+  def apply(cfg_byte: UInt, pmpaddr: UInt, pAddrBits: Int): UInt = {
     val rawWidth = pAddrBits - 2
-    val encodedAddr = Cat(pmpaddr(rawWidth - 1, 0), cfgByte(3))
+    val encoded_addr = Cat(pmpaddr(rawWidth - 1, 0), cfg_byte(3))
     // The low one bits of the NAPOT encoding identify the ignored address
     // bits. Keep the addition at the encoded width so an all-ones encoding
     // wraps and produces a mask covering the complete physical address space.
-    val encodedMask = encodedAddr & ~(encodedAddr + 1.U(encodedAddr.getWidth.W))
-    Cat(encodedMask(rawWidth - 1, 0), "b11".U(2.W))
+    val encoded_mask = encoded_addr & ~(encoded_addr + 1.U(encoded_addr.getWidth.W))
+    Cat(encoded_mask(rawWidth - 1, 0), "b11".U(2.W))
   }
 }
 
 class SfenceReq(implicit p: Parameters) extends SSBundle {
   val addr = UInt(ssParams.vaddrBitsExtended.W)
   val asid = UInt(MmuConstants.asidBits.W)
-  val rs1Zero = Bool()
-  val rs2Zero = Bool()
+  val rs1_zero = Bool()
+  val rs2_zero = Bool()
 }
 
 class TranslationReq(implicit p: Parameters) extends SSBundle {
@@ -105,23 +105,23 @@ class TranslationReq(implicit p: Parameters) extends SSBundle {
   val cmd = UInt(freechips.rocketchip.rocket.M_SZ.W)
   val size = UInt(MmuConstants.accessSizeWidth.W)
   val access = UInt(MmuAccessType.width.W)
-  val isPaddr = Bool()
+  val is_paddr = Bool()
 }
 
 class TranslationResp(implicit p: Parameters) extends SSBundle {
-  val paddr = UInt(PAddrBits.W)
+  val paddr = UInt(pAddrBits.W)
   val miss = Bool()
   val exception = Bool()
-  val excCause = UInt(ssParams.xlen.W)
+  val exc_cause = UInt(ssParams.xlen.W)
   val cacheable = Bool()
   val mmio = Bool()
   // PMP/PMA result. The TLB may return it one cycle after translation so a
   // consumer can keep address translation and permission checks in separate
   // stages.
-  val pmpValid = Bool()
-  val pmpException = Bool()
-  val pmpCacheable = Bool()
-  val pmpMmio = Bool()
+  val pmp_valid = Bool()
+  val pmp_exception = Bool()
+  val pmp_cacheable = Bool()
+  val pmp_mmio = Bool()
 }
 
 class ITLBReq(implicit p: Parameters) extends SSBundle {
@@ -130,14 +130,14 @@ class ITLBReq(implicit p: Parameters) extends SSBundle {
   })
 
   val resp = Input(new Bundle {
-    val paddr = UInt(PAddrBits.W)
+    val paddr = UInt(pAddrBits.W)
     val miss = Bool()
     val exception = Bool()
-    val excCause = UInt(ssParams.xlen.W)
+    val exc_cause = UInt(ssParams.xlen.W)
     val cacheable = Bool()
     val mmio = Bool()
-    val pmpValid = Bool()
-    val pmpException = Bool()
+    val pmp_valid = Bool()
+    val pmp_exception = Bool()
   })
 }
 
@@ -160,18 +160,18 @@ class TLBRefill(implicit p: Parameters) extends SSBundle {
   val d = Bool()
   // Page-walk faults are cached as access-independent state. The TLB
   // derives the architectural cause from the current request type.
-  val pageFault = Bool()
-  val accessFault = Bool()
+  val page_fault = Bool()
+  val access_fault = Bool()
 }
 
 class PTWReq(implicit p: Parameters) extends SSBundle {
   val vaddr = UInt(ssParams.vaddrBitsExtended.W)
   val access = UInt(MmuAccessType.width.W)
-  val targetIsInst = Bool()
+  val target_is_inst = Bool()
 }
 
 class PTWMemReq(implicit p: Parameters) extends SSBundle {
-  val paddr = UInt(PAddrBits.W)
+  val paddr = UInt(pAddrBits.W)
 }
 
 class PTWMemResp(implicit p: Parameters) extends SSBundle {
@@ -182,7 +182,7 @@ class PTWMemResp(implicit p: Parameters) extends SSBundle {
 }
 
 class PTWResp(implicit p: Parameters) extends SSBundle {
-  val targetIsInst = Bool()
+  val target_is_inst = Bool()
   val refill = new TLBRefill
 }
 

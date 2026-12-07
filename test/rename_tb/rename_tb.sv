@@ -27,13 +27,13 @@ module rename_tb;
 
   // ========== Output Signals ==========
   // To Dispatch Stage
-  logic [RENAME_WIDTH-1:0] io_toDispatch_valid;
-  logic [RENAME_WIDTH-1:0] io_toDispatch_ready;
-  logic [RENAME_WIDTH-1:0][PREG_SZ-1:0] io_toDispatch_bits_prs1;
-  logic [RENAME_WIDTH-1:0][PREG_SZ-1:0] io_toDispatch_bits_prs2;
-  logic [RENAME_WIDTH-1:0][PREG_SZ-1:0] io_toDispatch_bits_prs3;
-  logic [RENAME_WIDTH-1:0][PREG_SZ-1:0] io_toDispatch_bits_pdest;
-  logic [RENAME_WIDTH-1:0][PREG_SZ-1:0] io_toDispatch_bits_old_pdest;
+  logic [RENAME_WIDTH-1:0] io_to_dispatch_valid;
+  logic [RENAME_WIDTH-1:0] io_to_dispatch_ready;
+  logic [RENAME_WIDTH-1:0][PREG_SZ-1:0] io_to_dispatch_bits_prs1;
+  logic [RENAME_WIDTH-1:0][PREG_SZ-1:0] io_to_dispatch_bits_prs2;
+  logic [RENAME_WIDTH-1:0][PREG_SZ-1:0] io_to_dispatch_bits_prs3;
+  logic [RENAME_WIDTH-1:0][PREG_SZ-1:0] io_to_dispatch_bits_pdest;
+  logic [RENAME_WIDTH-1:0][PREG_SZ-1:0] io_to_dispatch_bits_old_pdest;
 
   // ========== Test Control ==========
   int test_count = 0;
@@ -137,11 +137,11 @@ module rename_tb;
     wait_cycles(2);
 
     // Check outputs
-    if (io_toDispatch_valid[0]) begin
+    if (io_to_dispatch_valid[0]) begin
       print_msg($sformatf("Output: prs1=%0d, prs2=%0d, pdest=%0d",
-                io_toDispatch_bits_prs1[0],
-                io_toDispatch_bits_prs2[0],
-                io_toDispatch_bits_pdest[0]));
+                io_to_dispatch_bits_prs1[0],
+                io_to_dispatch_bits_prs2[0],
+                io_to_dispatch_bits_pdest[0]));
       pass_count++;
     end else begin
       print_error("No valid output received");
@@ -180,7 +180,7 @@ module rename_tb;
     // Check that both instructions were renamed
     int valid_count = 0;
     for (int i = 0; i < 2; i++) begin
-      if (io_toDispatch_valid[i]) valid_count++;
+      if (io_to_dispatch_valid[i]) valid_count++;
     end
 
     if (valid_count == 2) begin
@@ -221,9 +221,9 @@ module rename_tb;
     wait_cycles(3);
 
     // Check that inst 1's prs1 matches inst 0's pdest (bypass)
-    if (io_toDispatch_valid[0] && io_toDispatch_valid[1]) begin
-      logic [PREG_SZ-1:0] pdest_0 = io_toDispatch_bits_pdest[0];
-      logic [PREG_SZ-1:0] prs1_1 = io_toDispatch_bits_prs1[1];
+    if (io_to_dispatch_valid[0] && io_to_dispatch_valid[1]) begin
+      logic [PREG_SZ-1:0] pdest_0 = io_to_dispatch_bits_pdest[0];
+      logic [PREG_SZ-1:0] prs1_1 = io_to_dispatch_bits_prs1[1];
 
       if (prs1_1 == pdest_0) begin
         print_msg($sformatf("WAR bypass works: inst1.prs1 (%0d) == inst0.pdest (%0d)",
@@ -262,13 +262,13 @@ module rename_tb;
     wait_cycles(2);
 
     // x0 should always map to p0
-    if (io_toDispatch_valid[0]) begin
-      if (io_toDispatch_bits_pdest[0] == 6'd0) begin
+    if (io_to_dispatch_valid[0]) begin
+      if (io_to_dispatch_bits_pdest[0] == 6'd0) begin
         print_msg("X0 correctly not renamed");
         pass_count++;
       end else begin
         print_error($sformatf("X0 incorrectly renamed to p%0d",
-                    io_toDispatch_bits_pdest[0]));
+                    io_to_dispatch_bits_pdest[0]));
         fail_count++;
       end
     end

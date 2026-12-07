@@ -38,18 +38,18 @@ class MegaCoreTest extends AnyFlatSpec with ChiselScalatestTester {
     test(new IssueQueue(iqParams)).withAnnotations(Seq(
       TargetDirAnnotation("build/tests/mega/iq")
     ) ++ MegaTestBackend.annotations) { dut =>
-      clear(dut.io.FromDispatch)
-      clear(dut.io.FromWriteBack)
+      clear(dut.io.dis_uops)
+      clear(dut.io.wb_results)
       clear(dut.io.redirect)
-      clear(dut.io.FromDataPath)
-      clear(dut.io.FromDataPathFlush)
-      dut.io.toDataPath.foreach(_.ready.poke(false.B))
-      for (port <- 0 until 4) dut.io.FromDataPath(port)(FC_ALU).poke(true.B)
+      clear(dut.io.fu_types)
+      clear(dut.io.issue_kill)
+      dut.io.iss_uops.foreach(_.ready.poke(false.B))
+      for (port <- 0 until 4) dut.io.fu_types(port)(FC_ALU).poke(true.B)
       dut.clock.step()
       for (batch <- 0 until 10) {
-        dut.io.toDispatch.expect((40 - batch * 4).U)
+        dut.io.free_entries.expect((40 - batch * 4).U)
         for (lane <- 0 until 4) {
-          val in = dut.io.FromDispatch(lane)
+          val in = dut.io.dis_uops(lane)
           in.valid.poke(true.B)
           in.bits.pc.poke((0x80000000L + (batch * 4 + lane) * 4).U)
           in.bits.rob_ptr.value.poke((batch * 4 + lane).U)
@@ -60,14 +60,14 @@ class MegaCoreTest extends AnyFlatSpec with ChiselScalatestTester {
         }
         dut.clock.step()
       }
-      clear(dut.io.FromDispatch)
+      clear(dut.io.dis_uops)
       dut.io.full.expect(true.B)
-      for (port <- 0 until 4) dut.io.toDataPath(port).ready.poke(true.B)
+      for (port <- 0 until 4) dut.io.iss_uops(port).ready.poke(true.B)
       val observed = scala.collection.mutable.ArrayBuffer.empty[BigInt]
       for (_ <- 0 until 10) {
         val pcs = (0 until 4).map { port =>
-          dut.io.toDataPath(port).valid.expect(true.B)
-          dut.io.toDataPath(port).bits.pc.peek().litValue
+          dut.io.iss_uops(port).valid.expect(true.B)
+          dut.io.iss_uops(port).bits.pc.peek().litValue
         }
         assert(pcs.distinct.size == 4)
         observed ++= pcs
@@ -82,20 +82,20 @@ class MegaCoreTest extends AnyFlatSpec with ChiselScalatestTester {
     test(new Rename).withAnnotations(Seq(
       TargetDirAnnotation("build/tests/mega/rename")
     ) ++ MegaTestBackend.annotations) { dut =>
-      dut.io.fromDecode.foreach { in =>
+      dut.io.from_decode.foreach { in =>
         clear(in.bits)
         in.valid.poke(false.B)
       }
       clear(dut.io.commit)
       clear(dut.io.writeback)
       clear(dut.io.redirect)
-      clear(dut.io.FromDispatch)
+      clear(dut.io.from_dispatch)
       dut.io.flush.poke(false.B)
-      dut.io.fromRob.can_alloc.poke(true.B)
-      dut.io.toDispatch.foreach(_.ready.poke(true.B))
+      dut.io.from_rob.can_alloc.poke(true.B)
+      dut.io.to_dispatch.foreach(_.ready.poke(true.B))
       dut.clock.step()
       for (lane <- 0 until 4) {
-        val in = dut.io.fromDecode(lane)
+        val in = dut.io.from_decode(lane)
         in.valid.poke(true.B)
         in.bits.ldst.poke(5.U)
         in.bits.dst_rtype.poke(RT_FIX)
@@ -106,9 +106,9 @@ class MegaCoreTest extends AnyFlatSpec with ChiselScalatestTester {
         in.ready.expect(true.B)
       }
       dut.clock.step()
-      dut.io.fromDecode.foreach(_.valid.poke(false.B))
+      dut.io.from_decode.foreach(_.valid.poke(false.B))
       for (lane <- 0 until 4) {
-        val out = dut.io.toDispatch(lane)
+        val out = dut.io.to_dispatch(lane)
         out.valid.expect(true.B)
         out.bits.pdst.expect((32 + lane).U)
         out.bits.prs1.expect((if (lane == 0) 5 else 31 + lane).U)
@@ -119,13 +119,13 @@ class MegaCoreTest extends AnyFlatSpec with ChiselScalatestTester {
       for (lane <- 0 until 4) {
         val commit = dut.io.commit(lane)
         commit.valid.poke(true.B)
-        commit.bits.rfWen.poke(true.B)
+        commit.bits.rf_wen.poke(true.B)
         commit.bits.ldst.poke(5.U)
         commit.bits.pdst.poke((32 + lane).U)
         commit.bits.old_pdst.poke((if (lane == 0) 5 else 31 + lane).U)
       }
       dut.clock.step()
-      dut.io.archRegMap(5).expect(35.U)
+      dut.io.arch_reg_map(5).expect(35.U)
     }
   }
 
@@ -133,46 +133,46 @@ class MegaCoreTest extends AnyFlatSpec with ChiselScalatestTester {
     test(new Rename).withAnnotations(Seq(
       TargetDirAnnotation("build/tests/mega/rename-exhaustion")
     ) ++ MegaTestBackend.annotations) { dut =>
-      dut.io.fromDecode.foreach { in => clear(in.bits); in.valid.poke(false.B) }
+      dut.io.from_decode.foreach { in => clear(in.bits); in.valid.poke(false.B) }
       clear(dut.io.commit)
       clear(dut.io.writeback)
       clear(dut.io.redirect)
-      clear(dut.io.FromDispatch)
+      clear(dut.io.from_dispatch)
       dut.io.flush.poke(false.B)
-      dut.io.fromRob.can_alloc.poke(true.B)
-      dut.io.toDispatch.foreach(_.ready.poke(true.B))
+      dut.io.from_rob.can_alloc.poke(true.B)
+      dut.io.to_dispatch.foreach(_.ready.poke(true.B))
       dut.clock.step()
-      dut.io.fromDecode.foreach { in =>
+      dut.io.from_decode.foreach { in =>
         in.valid.poke(true.B)
         in.bits.ldst.poke(5.U)
         in.bits.dst_rtype.poke(RT_FIX)
       }
       val allocated = scala.collection.mutable.ArrayBuffer.empty[BigInt]
       for (_ <- 0 until 30) {
-        dut.io.toDispatch.filter(_.valid.peek().litToBoolean).foreach { out =>
+        dut.io.to_dispatch.filter(_.valid.peek().litToBoolean).foreach { out =>
           allocated += out.bits.pdst.peek().litValue
         }
         dut.clock.step()
       }
       assert(allocated.size == 96 && allocated.distinct.size == 96)
-      dut.io.fromDecode.foreach(_.valid.poke(false.B))
-      dut.io.toDispatch.foreach(_.valid.expect(false.B))
+      dut.io.from_decode.foreach(_.valid.poke(false.B))
+      dut.io.to_dispatch.foreach(_.valid.expect(false.B))
       for (lane <- 0 until 3) {
         val commit = dut.io.commit(lane)
         commit.valid.poke(true.B)
-        commit.bits.rfWen.poke(true.B)
+        commit.bits.rf_wen.poke(true.B)
         commit.bits.ldst.poke(5.U)
         commit.bits.pdst.poke((32 + lane).U)
         commit.bits.old_pdst.poke((if (lane == 0) 5 else 31 + lane).U)
       }
       dut.clock.step()
       dut.io.commit.foreach(_.valid.poke(false.B))
-      for (lane <- 0 until 4) dut.io.toDispatch(lane).valid.expect((lane < 3).B)
-      dut.io.toDispatch(0).bits.pdst.expect(5.U)
-      dut.io.toDispatch(1).bits.pdst.expect(32.U)
-      dut.io.toDispatch(2).bits.pdst.expect(33.U)
+      for (lane <- 0 until 4) dut.io.to_dispatch(lane).valid.expect((lane < 3).B)
+      dut.io.to_dispatch(0).bits.pdst.expect(5.U)
+      dut.io.to_dispatch(1).bits.pdst.expect(32.U)
+      dut.io.to_dispatch(2).bits.pdst.expect(33.U)
       dut.clock.step()
-      dut.io.toDispatch.foreach(_.valid.expect(false.B))
+      dut.io.to_dispatch.foreach(_.valid.expect(false.B))
     }
   }
 
@@ -200,11 +200,11 @@ class MegaCoreTest extends AnyFlatSpec with ChiselScalatestTester {
         checkOutput()
         val mask = random.nextInt(256)
         dut.io.in.valid.poke(true.B)
-        dut.io.in.bits.validMask.poke(mask.U)
+        dut.io.in.bits.valid_mask.poke(mask.U)
         for (lane <- 0 until 8) {
           dut.io.in.bits.pc(lane).poke((nextPc + lane * 2).U)
-          dut.io.in.bits.isRVC(lane).poke(true.B)
-          dut.io.in.bits.ftqOffset(lane).poke(lane.U)
+          dut.io.in.bits.is_rvc(lane).poke(true.B)
+          dut.io.in.bits.ftq_offset(lane).poke(lane.U)
         }
         if (dut.io.in.ready.peek().litToBoolean) {
           for (lane <- 0 until 8 if (mask & (1 << lane)) != 0) expected.enqueue(nextPc + lane * 2)

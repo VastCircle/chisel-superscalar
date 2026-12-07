@@ -21,8 +21,8 @@ class ICacheTest extends AnyFlatSpec with ChiselScalatestTester {
     numBanks = 2
   )
 
-  private val fetchMaskValue = ((1 << p(SSCoreParamsKey).fetchWidth) - 1).U
-  private val refillSizeValue = log2Ceil(cacheConfig.blockSize).U
+  private val fetch_mask_value = ((1 << p(SSCoreParamsKey).fetchWidth) - 1).U
+  private val refill_size_value = log2Ceil(cacheConfig.blockSize).U
 
   private def stepUntil(dut: ICache, maxCycles: Int = 20)(cond: => Boolean): Unit = {
     var cycles = 0
@@ -35,24 +35,24 @@ class ICacheTest extends AnyFlatSpec with ChiselScalatestTester {
 
   private def pokeDefaultReq(dut: ICache): Unit = {
     dut.io.req.valid.poke(false.B)
-    dut.io.req.bits.ftqPtr.flag.poke(false.B)
-    dut.io.req.bits.ftqPtr.value.poke(0.U)
+    dut.io.req.bits.ftq_ptr.flag.poke(false.B)
+    dut.io.req.bits.ftq_ptr.value.poke(0.U)
     dut.io.req.bits.epoch.poke(0.U)
-    dut.io.req.bits.startPC.poke(0.U)
-    dut.io.req.bits.fallThroughPC.poke(0.U)
-    dut.io.req.bits.fetchMask.poke(0.U)
+    dut.io.req.bits.start_pc.poke(0.U)
+    dut.io.req.bits.fall_through_pc.poke(0.U)
+    dut.io.req.bits.fetch_mask.poke(0.U)
     dut.io.req.bits.cfi_idx.valid.poke(false.B)
     dut.io.req.bits.cfi_idx.bits.poke(0.U)
   }
 
   private def pokeFetchReq(dut: ICache, ftqPtr: Int, startPC: BigInt, epoch: Int = 0): Unit = {
     dut.io.req.valid.poke(true.B)
-    dut.io.req.bits.ftqPtr.flag.poke(false.B)
-    dut.io.req.bits.ftqPtr.value.poke(ftqPtr.U)
+    dut.io.req.bits.ftq_ptr.flag.poke(false.B)
+    dut.io.req.bits.ftq_ptr.value.poke(ftqPtr.U)
     dut.io.req.bits.epoch.poke(epoch.U)
-    dut.io.req.bits.startPC.poke(startPC.U)
-    dut.io.req.bits.fallThroughPC.poke((startPC + cacheConfig.fetchBytes).U)
-    dut.io.req.bits.fetchMask.poke(fetchMaskValue)
+    dut.io.req.bits.start_pc.poke(startPC.U)
+    dut.io.req.bits.fall_through_pc.poke((startPC + cacheConfig.fetchBytes).U)
+    dut.io.req.bits.fetch_mask.poke(fetch_mask_value)
     dut.io.req.bits.cfi_idx.valid.poke(false.B)
     dut.io.req.bits.cfi_idx.bits.poke(0.U)
   }
@@ -61,11 +61,11 @@ class ICacheTest extends AnyFlatSpec with ChiselScalatestTester {
     dut.io.tlb.resp.paddr.poke(0.U)
     dut.io.tlb.resp.miss.poke(false.B)
     dut.io.tlb.resp.exception.poke(false.B)
-    dut.io.tlb.resp.excCause.poke(0.U)
+    dut.io.tlb.resp.exc_cause.poke(0.U)
     dut.io.tlb.resp.cacheable.poke(true.B)
     dut.io.tlb.resp.mmio.poke(false.B)
-    dut.io.tlb.resp.pmpValid.poke(false.B)
-    dut.io.tlb.resp.pmpException.poke(false.B)
+    dut.io.tlb.resp.pmp_valid.poke(false.B)
+    dut.io.tlb.resp.pmp_exception.poke(false.B)
   }
 
   private def pokeDefaultMemD(dut: ICache): Unit = {
@@ -125,11 +125,11 @@ class ICacheTest extends AnyFlatSpec with ChiselScalatestTester {
     dut.io.tlb.resp.paddr.poke(paddr.U)
     dut.io.tlb.resp.miss.poke(miss.B)
     dut.io.tlb.resp.exception.poke(exception.B)
-    dut.io.tlb.resp.excCause.poke(excCause.U)
+    dut.io.tlb.resp.exc_cause.poke(excCause.U)
     dut.io.tlb.resp.cacheable.poke(true.B)
     dut.io.tlb.resp.mmio.poke(false.B)
-    dut.io.tlb.resp.pmpValid.poke((pmpValid && !miss && !exception).B)
-    dut.io.tlb.resp.pmpException.poke(false.B)
+    dut.io.tlb.resp.pmp_valid.poke((pmpValid && !miss && !exception).B)
+    dut.io.tlb.resp.pmp_exception.poke(false.B)
     dut.clock.step()
     pokeDefaultReq(dut)
     dut.io.tlb.req.ready.poke(false.B)
@@ -143,7 +143,7 @@ class ICacheTest extends AnyFlatSpec with ChiselScalatestTester {
     }
     dut.io.mem.a.bits.opcode.expect(TLMessages.Get)
     dut.io.mem.a.bits.address.expect(expectedAddress.U)
-    dut.io.mem.a.bits.size.expect(refillSizeValue)
+    dut.io.mem.a.bits.size.expect(refill_size_value)
     val source = dut.io.mem.a.bits.source.peek().litValue.toInt
     dut.io.mem.a.ready.poke(true.B)
     dut.clock.step()
@@ -155,7 +155,7 @@ class ICacheTest extends AnyFlatSpec with ChiselScalatestTester {
     dut.io.mem.d.valid.poke(true.B)
     dut.io.mem.d.bits.opcode.poke(TLMessages.AccessAckData)
     dut.io.mem.d.bits.param.poke(0.U)
-    dut.io.mem.d.bits.size.poke(refillSizeValue)
+    dut.io.mem.d.bits.size.poke(refill_size_value)
     dut.io.mem.d.bits.source.poke(source.U)
     dut.io.mem.d.bits.sink.poke(0.U)
     dut.io.mem.d.bits.denied.poke(false.B)
@@ -169,11 +169,11 @@ class ICacheTest extends AnyFlatSpec with ChiselScalatestTester {
     stepUntil(dut, maxCycles = 20) {
       dut.io.resp.valid.peek().litToBoolean
     }
-    dut.io.resp.bits.ftqPtr.flag.expect(false.B)
-    dut.io.resp.bits.ftqPtr.value.expect(ftqPtr.U)
-    dut.io.resp.bits.startPC.expect(startPC.U)
+    dut.io.resp.bits.ftq_ptr.flag.expect(false.B)
+    dut.io.resp.bits.ftq_ptr.value.expect(ftqPtr.U)
+    dut.io.resp.bits.start_pc.expect(startPC.U)
     dut.io.resp.bits.data.expect(data.U)
-    dut.io.resp.bits.fetchMask.expect(fetchMaskValue)
+    dut.io.resp.bits.fetch_mask.expect(fetch_mask_value)
     dut.io.resp.bits.ae.expect(false.B)
     dut.io.resp.bits.pf.expect(false.B)
   }
@@ -256,8 +256,8 @@ class ICacheTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.mem.a.valid.expect(false.B)
       dut.io.resp.valid.expect(false.B)
 
-      dut.io.tlb.resp.pmpValid.poke(true.B)
-      dut.io.tlb.resp.pmpException.poke(true.B)
+      dut.io.tlb.resp.pmp_valid.poke(true.B)
+      dut.io.tlb.resp.pmp_exception.poke(true.B)
       dut.io.resp.ready.poke(false.B)
       dut.clock.step()
       dut.io.resp.valid.expect(true.B)
@@ -265,8 +265,8 @@ class ICacheTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.resp.bits.pf.expect(false.B)
 
       dut.clock.step()
-      dut.io.tlb.resp.pmpValid.poke(false.B)
-      dut.io.tlb.resp.pmpException.poke(false.B)
+      dut.io.tlb.resp.pmp_valid.poke(false.B)
+      dut.io.tlb.resp.pmp_exception.poke(false.B)
       dut.io.resp.valid.expect(true.B)
       dut.io.resp.bits.ae.expect(true.B)
       dut.io.mem.a.valid.expect(false.B)

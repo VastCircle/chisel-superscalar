@@ -119,26 +119,26 @@ class SuperscalarTileModuleImp(outer: SuperscalarTile) extends BaseTileModuleImp
 
   core.io.imem <> outer.imemBridge.module.io.tl
   core.io.dmem <> outer.dmemBridge.module.io.tl
-  core.io.uncacheMem <> outer.uncacheBridge.module.io.tl
-  core.io.ptwMem <> outer.ptwBridge.module.io.tl
-  core.io.hartId := outer.hartIdSinkNode.bundle
-  core.io.initPC := outer.resetVectorSinkNode.bundle
+  core.io.uncache_mem <> outer.uncacheBridge.module.io.tl
+  core.io.ptw_mem <> outer.ptwBridge.module.io.tl
+  core.io.hart_id := outer.hartIdSinkNode.bundle
+  core.io.init_pc := outer.resetVectorSinkNode.bundle
   core.io.start := start
   outer.decodeCoreInterrupts(core.io.interrupts)
-  val clintTime = WireDefault(0.U(64.W))
-  BoringUtils.addSink(clintTime, "clint_mtime", disableDedup = true)
+  val clint_time = WireDefault(0.U(64.W))
+  BoringUtils.addSink(clint_time, "clint_mtime", disableDedup = true)
   core.io.time.valid := true.B
-  core.io.time.bits := clintTime
+  core.io.time.bits := clint_time
   BoringUtils.addSource(
-    core.io.branchPredictionPerf,
+    core.io.branch_prediction_perf,
     "superscalar_branch_prediction_perf",
     disableDedup = true
   )
 
-  require(core.io.hartId.getWidth >= outer.hartIdSinkNode.bundle.getWidth,
-    s"core hartId wire (${core.io.hartId.getWidth}b) truncates external hartId wire (${outer.hartIdSinkNode.bundle.getWidth}b)")
-  require(core.io.initPC.getWidth >= outer.resetVectorSinkNode.bundle.getWidth,
-    s"core initPC wire (${core.io.initPC.getWidth}b) truncates reset vector wire (${outer.resetVectorSinkNode.bundle.getWidth}b)")
+  require(core.io.hart_id.getWidth >= outer.hartIdSinkNode.bundle.getWidth,
+    s"core hartId wire (${core.io.hart_id.getWidth}b) truncates external hartId wire (${outer.hartIdSinkNode.bundle.getWidth}b)")
+  require(core.io.init_pc.getWidth >= outer.resetVectorSinkNode.bundle.getWidth,
+    s"core initPC wire (${core.io.init_pc.getWidth}b) truncates reset vector wire (${outer.resetVectorSinkNode.bundle.getWidth}b)")
 
   outer.traceSourceNode.bundle := 0.U.asTypeOf(outer.traceSourceNode.bundle)
   outer.traceCoreSourceNode.bundle := 0.U.asTypeOf(outer.traceCoreSourceNode.bundle)

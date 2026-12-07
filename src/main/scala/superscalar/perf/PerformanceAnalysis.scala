@@ -12,7 +12,7 @@ class PerformanceWindowControl extends Bundle {
   val active = Bool()
   val clear = Bool()
   val dump = Bool()
-  val windowId = UInt(32.W)
+  val window_id = UInt(32.W)
 }
 
 /** Count (start, stop] CPU cycles, including events on the stop cycle. */
@@ -46,20 +46,20 @@ class PerformanceWindowController(emitPrints: Boolean = true) extends Module {
     val terminal = Input(Bool())
     val control = Output(new PerformanceWindowControl)
     val complete = Output(Bool())
-    val spanCycles = Output(UInt(64.W))
+    val span_cycles = Output(UInt(64.W))
   })
   val active = RegInit(false.B)
-  val windowId = RegInit(0.U(32.W))
+  val window_id = RegInit(0.U(32.W))
   val cycles = RegInit(0.U(64.W))
   val begin = RegInit(0.U(64.W))
   cycles := cycles + 1.U
-  val startMarker = io.uart.valid && io.uart.bits === 2.U
-  val stopMarker = io.uart.valid && io.uart.bits === 3.U
-  val start = startMarker && !active && !io.terminal
-  val dump = active && (stopMarker || io.terminal)
+  val start_marker = io.uart.valid && io.uart.bits === 2.U
+  val stop_marker = io.uart.valid && io.uart.bits === 3.U
+  val start = start_marker && !active && !io.terminal
+  val dump = active && (stop_marker || io.terminal)
   when (start) {
     active := true.B
-    windowId := windowId + 1.U
+    window_id := window_id + 1.U
     begin := cycles
   }.elsewhen (dump) {
     active := false.B
@@ -67,21 +67,21 @@ class PerformanceWindowController(emitPrints: Boolean = true) extends Module {
   io.control.active := active
   io.control.clear := start
   io.control.dump := dump
-  io.control.windowId := windowId
-  io.complete := stopMarker && active
-  io.spanCycles := Mux(active, cycles - begin, 0.U)
+  io.control.window_id := window_id
+  io.complete := stop_marker && active
+  io.span_cycles := Mux(active, cycles - begin, 0.U)
   if (emitPrints) {
     when (start) {
-      printf(p"[PERF_BEGIN] id=${windowId + 1.U} cycle=$cycles\n")
+      printf(p"[PERF_BEGIN] id=${window_id + 1.U} cycle=$cycles\n")
     }
     when (dump) {
-      printf(p"[PERF_WINDOW] id=$windowId begin=$begin end=$cycles cycles=${cycles - begin} complete=${io.complete}\n")
+      printf(p"[PERF_WINDOW] id=$window_id begin=$begin end=$cycles cycles=${cycles - begin} complete=${io.complete}\n")
     }
-    when (startMarker && active) {
-      printf(p"[PERF_WARNING] id=$windowId nested_start_ignored\n")
+    when (start_marker && active) {
+      printf(p"[PERF_WARNING] id=$window_id nested_start_ignored\n")
     }
-    when (stopMarker && !active) {
-      printf(p"[PERF_WARNING] id=$windowId stop_without_start\n")
+    when (stop_marker && !active) {
+      printf(p"[PERF_WARNING] id=$window_id stop_without_start\n")
     }
   }
 }
@@ -113,7 +113,7 @@ object PerformanceAnalysis {
       }
       when (control.dump) {
         for (((name, _), index) <- events.zipWithIndex) {
-          printf(p"[PERF_EVENT] id=${control.windowId} scope=$scope name=$name value=${bank.io.snapshot(index)}\n")
+          printf(p"[PERF_EVENT] id=${control.window_id} scope=$scope name=$name value=${bank.io.snapshot(index)}\n")
         }
       }
     }
@@ -129,7 +129,7 @@ object PerformanceAnalysis {
       bank.io.samples.zip(samples).foreach { case (port, sample) => port := sample }
       when(control.dump) {
         bank.names.zip(bank.io.snapshot).foreach { case (name, value) =>
-          printf(p"[PERF_EVENT] id=${control.windowId} scope=$scope name=$name value=$value\n")
+          printf(p"[PERF_EVENT] id=${control.window_id} scope=$scope name=$name value=$value\n")
         }
       }
     }
@@ -156,12 +156,12 @@ class PerformanceDistribution(lanes: Int, sampleWidth: Int, boundaries: Seq[Int]
   val count = PopCount(io.samples.map(_.valid))
   val sum = io.samples.map(s => Mux(s.valid, s.bits, 0.U).pad(counterWidth)).reduce(_ +& _)
   val max = io.samples.map(s => Mux(s.valid, s.bits, 0.U)).reduce((a, b) => Mux(a > b, a, b))
-  val sumNext = totals(1) +& sum
+  val sum_next = totals(1) +& sum
   when(io.control.active) {
     next(0) := totals(0) + count
-    next(1) := sumNext
+    next(1) := sum_next
     next(2) := Mux(max > totals(2), max, totals(2))
-    next(3) := totals(3) + (sumNext >> counterWidth).orR
+    next(3) := totals(3) + (sum_next >> counterWidth).orR
     for (i <- boundaries.indices) {
       val hits = io.samples.map { s =>
         s.valid && s.bits >= boundaries(i).U &&

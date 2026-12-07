@@ -18,8 +18,8 @@ class BranchPrediction(implicit p: Parameters) extends SSBundle()(p) {
   val is_jal          = Bool()  // 是否是JAL指令
   // Instruction-length metadata learned by IFU predecode. A final parcel
   // participates in prediction only when this metadata says it is RVC.
-  val isRVC           = Bool()
-  val rvcKnown        = Bool()
+  val is_rvc           = Bool()
+  val rvc_known        = Bool()
   val predicted_pc    = UInt(ssParams.vaddrBitsExtended.W)  // 预测的目标地址
   val stage = UInt(2.W)  // 预测器级数（1, 2, 或3）
   val ghr = UInt(ssParams.bpuGHRWidth.W)  // 预测时使用的GHR值（用于恢复）
@@ -39,8 +39,8 @@ class BranchPredictionUpdate(implicit p: Parameters) extends SSBundle()(p) {
   val cfi_is_br        = Bool()  // 条件分支指令
   val cfi_is_jal       = Bool()
   val cfi_is_jalr      = Bool()
-  val rvcMask          = UInt(ssParams.bankWidth.W)
-  val rvcKnownMask     = UInt(ssParams.bankWidth.W)
+  val rvc_mask          = UInt(ssParams.bankWidth.W)
+  val rvc_known_mask     = UInt(ssParams.bankWidth.W)
   val meta             = UInt(ssParams.bpuMaxMetaLength.W)  // uBTB的meta数据
   val is_commit_update = Bool()
   val invalidate = Bool()
@@ -54,7 +54,7 @@ class BranchPredictionUpdate(implicit p: Parameters) extends SSBundle()(p) {
 class PredictorRequest(implicit p: Parameters) extends SSBundle {
   val pc = UInt(ssParams.vaddrBitsExtended.W)
   val ghr = UInt(ssParams.bpuGHRWidth.W)  // 全局分支历史（可选）
-  val fetchMask = UInt(ssParams.fetchWidth.W)  // 有效指令槽掩码
+  val fetch_mask = UInt(ssParams.fetchWidth.W)  // 有效指令槽掩码
 }
 
 /**
@@ -65,7 +65,7 @@ class PredictorResponse(implicit p: Parameters) extends SSBundle {
   val preds = Vec(ssParams.bankWidth, new BranchPrediction)  // 每个槽位的预测结果
   val ghr = UInt(ssParams.bpuGHRWidth.W)  // 预测时使用的GHR值
   val stage = UInt(2.W)  // 预测器阶段编号（1, 2, 或3）
-  val ftqPtr = new FtqPtr
+  val ftq_ptr = new FtqPtr
   val redirect = Bool()
 }
 
@@ -82,7 +82,7 @@ class SelectedBranchPrediction(implicit p: Parameters) extends SSBundle {
   val cfi_idx = Valid(UInt(log2Ceil(ssParams.bankWidth).W))  // 被选中槽位的索引
   val ghr = UInt(ssParams.bpuGHRWidth.W)  // 预测时使用的 GHR 值
   val stage = UInt(2.W)  // 预测器阶段编号
-  val ftqPtr = new FtqPtr
+  val ftq_ptr = new FtqPtr
   val redirect = Bool()  // 是否需要重定向
 }
 
@@ -99,30 +99,30 @@ class PredictorUpdate(implicit p: Parameters) extends SSBundle {
   val cfi_is_br = Bool()
   val cfi_is_jal = Bool()
   val cfi_is_jalr = Bool()
-  val rvcMask = UInt(ssParams.bankWidth.W)
-  val rvcKnownMask = UInt(ssParams.bankWidth.W)
+  val rvc_mask = UInt(ssParams.bankWidth.W)
+  val rvc_known_mask = UInt(ssParams.bankWidth.W)
   val ghr = UInt(ssParams.bpuGHRWidth.W)
   val is_commit_update = Bool()
-  val invalidateUBTB = Bool()
-  val invalidateL1BTB = Bool()
+  val invalidate_ubtb = Bool()
+  val invalidate_l1_btb = Bool()
   val meta = UInt(ssParams.bpuMaxMetaLength.W)  // 预测时的元数据
 }
 
 /**
  * 预测器标准IO接口
- * 
+ *
  * 所有预测器都应该实现这个接口，确保可插拔性
  */
 class BasePredictorIO(implicit p: Parameters) extends SSBundle {
   val doing_reset = Output(Bool())
   // 预测请求
   val req = Input(Valid(new PredictorRequest))
-  
+
   // 预测响应（延迟由具体预测器决定）
   val resp = Output(new PredictorResponse)
 
   val meta = Output(UInt(ssParams.bpuMaxMetaLength.W))  // 元数据（用于更新）
-  
+
   // 更新接口
   val update = Input(Valid(new PredictorUpdate))
 
@@ -139,14 +139,14 @@ class BasePredictorIO(implicit p: Parameters) extends SSBundle {
   // 对外接口按这些 fire/flush/ready 的节拍来推进 / 停拍即可。
 
   // 来自 BPU 的广播：本拍各个 stage 是否推进
-  val stageFire = Input(Vec(3, Bool()))
+  val stage_fire = Input(Vec(3, Bool()))
 
   // redirect/flush：来自 BPU/FTQ 的统一冲刷水印
   val flush = Input(Bool())
 
   // 汇总回 BPU：对于各个 stage，如果本拍 BPU 想 fire，
   // 预测器是否已经准备好一个对应的预测结果可以被消费。
-  val stageReady = Output(Vec(3, Bool()))
+  val stage_ready = Output(Vec(3, Bool()))
 
 
 
@@ -154,21 +154,21 @@ class BasePredictorIO(implicit p: Parameters) extends SSBundle {
 
 /**
  * 基础预测器抽象类
- * 
+ *
  * 所有预测器都应该继承这个类并实现相应的方法
- * 
+ *
  * 参照BOOM的BranchPredictorBank设计
  */
 abstract class BasePredictor(implicit p: Parameters) extends SSModule {
   // 预测器延迟（周期数）
   val latency: Int
-  
+
   // 元数据大小（位宽）
   val metaSize: Int
-  
+
   // 预测器使用的存储资源（用于报告）
   val mems: Seq[(String, Int, Int)]  // (name, depth, width)
-  
+
   // IO接口
   val io: BasePredictorIO
 }
@@ -180,12 +180,12 @@ class NullPredictor(implicit p: Parameters) extends BasePredictor {
   val latency = 1
   val metaSize = 0
   val mems = Nil
-  
+
   val io = IO(new BasePredictorIO()(p) {
   })
-  
+
   io.doing_reset := false.B
   io.resp := 0.U.asTypeOf(new PredictorResponse)
   io.meta := 0.U
-  io.stageReady.foreach(_ := true.B)
+  io.stage_ready.foreach(_ := true.B)
 }

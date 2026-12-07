@@ -50,27 +50,27 @@ object ICacheConfig {
 }
 
 class ICacheFetchReq(implicit p: Parameters) extends SSBundle {
-  val ftqPtr = new FtqPtr
+  val ftq_ptr = new FtqPtr
   val epoch = UInt(8.W)
-  val startPC = UInt(ssParams.vaddrBitsExtended.W)
-  val fallThroughPC = UInt(ssParams.vaddrBitsExtended.W)
-  val fetchMask = UInt(ssParams.fetchWidth.W)
+  val start_pc = UInt(ssParams.vaddrBitsExtended.W)
+  val fall_through_pc = UInt(ssParams.vaddrBitsExtended.W)
+  val fetch_mask = UInt(ssParams.fetchWidth.W)
   val cfi_idx = Valid(UInt(log2Ceil(ssParams.fetchWidth).W))
-  val predTarget = UInt(ssParams.vaddrBitsExtended.W)
-  val rawPredValid = UInt(ssParams.bankWidth.W)
-  val rawPredTaken = UInt(ssParams.bankWidth.W)
+  val pred_target = UInt(ssParams.vaddrBitsExtended.W)
+  val raw_pred_valid = UInt(ssParams.bankWidth.W)
+  val raw_pred_taken = UInt(ssParams.bankWidth.W)
 }
 
 class ICacheFetchResp(cacheConfig: ICacheConfig)(implicit p: Parameters) extends SSBundle {
-  val ftqPtr = new FtqPtr
+  val ftq_ptr = new FtqPtr
   val epoch = UInt(8.W)
-  val startPC = UInt(ssParams.vaddrBitsExtended.W)
-  val fallThroughPC = UInt(ssParams.vaddrBitsExtended.W)
-  val fetchMask = UInt(ssParams.fetchWidth.W)
+  val start_pc = UInt(ssParams.vaddrBitsExtended.W)
+  val fall_through_pc = UInt(ssParams.vaddrBitsExtended.W)
+  val fetch_mask = UInt(ssParams.fetchWidth.W)
   val cfi_idx = Valid(UInt(log2Ceil(ssParams.fetchWidth).W))
-  val predTarget = UInt(ssParams.vaddrBitsExtended.W)
-  val rawPredValid = UInt(ssParams.bankWidth.W)
-  val rawPredTaken = UInt(ssParams.bankWidth.W)
+  val pred_target = UInt(ssParams.vaddrBitsExtended.W)
+  val raw_pred_valid = UInt(ssParams.bankWidth.W)
+  val raw_pred_taken = UInt(ssParams.bankWidth.W)
   val data = UInt(cacheConfig.wordBits.W)
   val ae = Bool()
   val pf = Bool()

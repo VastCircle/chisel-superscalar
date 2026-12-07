@@ -10,12 +10,12 @@ import superscalar.common._
 class PmpAddressMaskTestHarness extends Module {
   private val pAddrBits = MmuConstants.ppnBits + MmuConstants.pageOffsetBits
   val io = IO(new Bundle {
-    val cfgByte = Input(UInt(8.W))
+    val cfg_byte = Input(UInt(8.W))
     val pmpaddr = Input(UInt(64.W))
     val mask = Output(UInt(pAddrBits.W))
   })
 
-  io.mask := PmpAddressMask(io.cfgByte, io.pmpaddr, pAddrBits)
+  io.mask := PmpAddressMask(io.cfg_byte, io.pmpaddr, pAddrBits)
 }
 
 class PmaPmpCheckerTest extends AnyFlatSpec with ChiselScalatestTester {
@@ -32,7 +32,7 @@ class PmaPmpCheckerTest extends AnyFlatSpec with ChiselScalatestTester {
     dut.io.paddr.poke(testAddr.U)
     dut.io.size.poke(0.U)
     dut.io.access.poke(MmuAccessType.store)
-    dut.io.privMode.poke(PrivMode.M)
+    dut.io.priv_mode.poke(PrivMode.M)
     dut.io.pmpcfg.foreach(_.poke(0.U))
     dut.io.pmpaddr.foreach(_.poke(0.U))
     dut.io.pmpmask.foreach(_.poke(0.U))
@@ -59,7 +59,7 @@ class PmaPmpCheckerTest extends AnyFlatSpec with ChiselScalatestTester {
 
   it should "predecode NAPOT masks including minimum and full-space regions" in {
     test(new PmpAddressMaskTestHarness) { dut =>
-      dut.io.cfgByte.poke(0x19.U)
+      dut.io.cfg_byte.poke(0x19.U)
       dut.io.pmpaddr.poke(BigInt("20000000", 16).U)
       dut.io.mask.expect(7.U) // 8-byte NAPOT region
 
@@ -77,7 +77,7 @@ class PmaPmpCheckerTest extends AnyFlatSpec with ChiselScalatestTester {
       configureEntry(dut, 0, 0x18) // NAPOT, no R/W/X, unlocked
       dut.io.allow.expect(true.B)
 
-      dut.io.privMode.poke(PrivMode.S)
+      dut.io.priv_mode.poke(PrivMode.S)
       dut.io.allow.expect(false.B)
     }
   }
@@ -95,7 +95,7 @@ class PmaPmpCheckerTest extends AnyFlatSpec with ChiselScalatestTester {
       init(dut)
       dut.io.allow.expect(true.B)
 
-      dut.io.privMode.poke(PrivMode.S)
+      dut.io.priv_mode.poke(PrivMode.S)
       dut.io.allow.expect(false.B)
     }
   }
@@ -103,7 +103,7 @@ class PmaPmpCheckerTest extends AnyFlatSpec with ChiselScalatestTester {
   it should "match the eighth PMP entry" in {
     test(new PmaPmpChecker) { dut =>
       init(dut)
-      dut.io.privMode.poke(PrivMode.S)
+      dut.io.priv_mode.poke(PrivMode.S)
       dut.io.pmpcfg(0).poke(BigInt("1800000000000000", 16).U)
       dut.io.pmpaddr(7).poke(napot64K.U)
       dut.io.pmpmask(7).poke(napotMask(napot64K, 0x18).U)
@@ -117,7 +117,7 @@ class PmaPmpCheckerTest extends AnyFlatSpec with ChiselScalatestTester {
   it should "use the lowest-numbered matching entry" in {
     test(new PmaPmpChecker) { dut =>
       init(dut)
-      dut.io.privMode.poke(PrivMode.S)
+      dut.io.priv_mode.poke(PrivMode.S)
       dut.io.pmpaddr(0).poke(napot64K.U)
       dut.io.pmpaddr(1).poke(napot64K.U)
       dut.io.pmpmask(0).poke(napotMask(napot64K, 0x18).U)
@@ -135,7 +135,7 @@ class PmaPmpCheckerTest extends AnyFlatSpec with ChiselScalatestTester {
       init(dut)
       dut.io.paddr.poke(BigInt("80006000", 16).U)
       dut.io.access.poke(MmuAccessType.load)
-      dut.io.privMode.poke(PrivMode.S)
+      dut.io.priv_mode.poke(PrivMode.S)
 
       // Entry 0: NA4 at 0x80006000, readable and unlocked.
       dut.io.pmpcfg(0).poke(BigInt("11", 16).U)
@@ -156,12 +156,12 @@ class PmaPmpCheckerTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.paddr.poke(BigInt("80005ffe", 16).U)
       dut.io.size.poke(3.U) // [0x80005ffe, 0x80006006) covers the NA4 region.
       dut.io.access.poke(MmuAccessType.load)
-      dut.io.privMode.poke(PrivMode.S)
+      dut.io.priv_mode.poke(PrivMode.S)
       dut.io.pmpcfg(0).poke(BigInt("11", 16).U) // NA4 at 0x80006000, readable.
       dut.io.pmpaddr(0).poke(BigInt("20001800", 16).U)
 
-      dut.io.pmpMatch.hitVec(0).expect(true.B)
-      dut.io.pmpMatch.containsVec(0).expect(false.B)
+      dut.io.pmp_match.hit_vec(0).expect(true.B)
+      dut.io.pmp_match.contains_vec(0).expect(false.B)
       dut.io.allow.expect(false.B)
     }
   }
@@ -172,7 +172,7 @@ class PmaPmpCheckerTest extends AnyFlatSpec with ChiselScalatestTester {
       init(dut)
       dut.io.paddr.poke(BigInt("80006000", 16).U)
       dut.io.access.poke(MmuAccessType.load)
-      dut.io.privMode.poke(PrivMode.S)
+      dut.io.priv_mode.poke(PrivMode.S)
 
       // Two adjacent readable NA4 entries must not be combined for one load.
       dut.io.pmpcfg(0).poke(BigInt("1111", 16).U)
@@ -192,7 +192,7 @@ class PmaPmpCheckerTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.paddr.poke(BigInt("80006000", 16).U)
       dut.io.size.poke(3.U)
       dut.io.access.poke(MmuAccessType.load)
-      dut.io.privMode.poke(PrivMode.S)
+      dut.io.priv_mode.poke(PrivMode.S)
 
       // Entry 0 overlaps only the first four bytes; entry 1 covers all eight.
       // The earlier partial match owns the access, so entry 1 cannot rescue it.
@@ -210,7 +210,7 @@ class PmaPmpCheckerTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.paddr.poke(BigInt("80000000", 16).U)
       dut.io.size.poke(3.U)
       dut.io.access.poke(MmuAccessType.load)
-      dut.io.privMode.poke(PrivMode.S)
+      dut.io.priv_mode.poke(PrivMode.S)
       dut.io.pmpcfg(0).poke(0x19.U) // NAPOT, readable
       dut.io.pmpaddr(0).poke(BigInt("20000000", 16).U) // [0x80000000, 0x80000008)
       dut.io.pmpmask(0).poke(napotMask(BigInt("20000000", 16), 0x19).U)
@@ -235,7 +235,7 @@ class PmaPmpCheckerTest extends AnyFlatSpec with ChiselScalatestTester {
       init(dut)
       dut.io.paddr.poke(BigInt("80000000", 16).U)
       dut.io.access.poke(MmuAccessType.load)
-      dut.io.privMode.poke(PrivMode.S)
+      dut.io.priv_mode.poke(PrivMode.S)
       dut.io.pmpcfg(0).poke(0x19.U) // NAPOT, readable
       dut.io.pmpaddr(0).poke(BigInt("20000001", 16).U) // [0x80000000, 0x80000010)
       dut.io.pmpmask(0).poke(napotMask(BigInt("20000001", 16), 0x19).U)
@@ -259,7 +259,7 @@ class PmaPmpCheckerTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.paddr.poke(BigInt("7ffffff9", 16).U)
       dut.io.size.poke(3.U)
       dut.io.access.poke(MmuAccessType.load)
-      dut.io.privMode.poke(PrivMode.S)
+      dut.io.priv_mode.poke(PrivMode.S)
       dut.io.pmpcfg(0).poke(0x19.U) // NAPOT region begins at 0x80000000
       dut.io.pmpaddr(0).poke(BigInt("20000000", 16).U)
       dut.io.pmpmask(0).poke(7.U)
@@ -279,7 +279,7 @@ class PmaPmpCheckerTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.paddr.poke(BigInt("fffffffc", 16).U)
       dut.io.size.poke(2.U)
       dut.io.access.poke(MmuAccessType.load)
-      dut.io.privMode.poke(PrivMode.S)
+      dut.io.priv_mode.poke(PrivMode.S)
       dut.io.pmpcfg(0).poke(0x11.U) // NA4, readable
       dut.io.pmpaddr(0).poke(BigInt("3fffffff", 16).U)
       dut.io.allow.expect(true.B)

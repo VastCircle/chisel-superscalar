@@ -381,11 +381,11 @@ async def reset_dut(dut):
     dut.reset.value = 1
     dut.io_flush.value = 0
 
-    dut.io_load_0_toDcache_s0_valid.value = 0
-    dut.io_load_0_toDcache_s0_vaddr.value = 0
-    dut.io_load_0_toDcache_s1_paddr.value = 0
-    dut.io_load_0_toDcache_s1_kill.value = 0
-    dut.io_load_0_toDcache_s2_kill.value = 0
+    dut.io_load_0_to_dcache_s0_valid.value = 0
+    dut.io_load_0_to_dcache_s0_vaddr.value = 0
+    dut.io_load_0_to_dcache_s1_paddr.value = 0
+    dut.io_load_0_to_dcache_s1_kill.value = 0
+    dut.io_load_0_to_dcache_s2_kill.value = 0
 
     dut.io_store_valid.value = 0
     dut.io_store_bits_paddr.value = 0
@@ -402,28 +402,28 @@ async def issue_load(dut, addr: int):
     for _ in range(8):
         await ReadOnly()
         if (
-            int(dut.io_load_0_fromDcache_s2_hit.value) == 0
-            and int(dut.io_load_0_fromDcache_s2_miss.value) == 0
-            and int(dut.io_load_0_fromDcache_s2_replay.value) == 0
+            int(dut.io_load_0_from_dcache_s2_hit.value) == 0
+            and int(dut.io_load_0_from_dcache_s2_miss.value) == 0
+            and int(dut.io_load_0_from_dcache_s2_replay.value) == 0
         ):
             break
         await RisingEdge(dut.clock)
 
     await ReadWrite()
-    dut.io_load_0_toDcache_s0_vaddr.value = addr
-    dut.io_load_0_toDcache_s0_valid.value = 1
+    dut.io_load_0_to_dcache_s0_vaddr.value = addr
+    dut.io_load_0_to_dcache_s0_valid.value = 1
     await RisingEdge(dut.clock)
-    dut.io_load_0_toDcache_s0_valid.value = 0
-    dut.io_load_0_toDcache_s1_paddr.value = addr
+    dut.io_load_0_to_dcache_s0_valid.value = 0
+    dut.io_load_0_to_dcache_s1_paddr.value = addr
 
 
 async def wait_for_load_result(dut, timeout_cycles: int = 80):
     for _ in range(timeout_cycles):
         await RisingEdge(dut.clock)
         await ReadOnly()
-        hit = int(dut.io_load_0_fromDcache_s2_hit.value)
-        miss = int(dut.io_load_0_fromDcache_s2_miss.value)
-        replay = int(dut.io_load_0_fromDcache_s2_replay.value)
+        hit = int(dut.io_load_0_from_dcache_s2_hit.value)
+        miss = int(dut.io_load_0_from_dcache_s2_miss.value)
+        replay = int(dut.io_load_0_from_dcache_s2_replay.value)
         if hit or miss or replay:
             if hit:
                 COVERAGE.cover("load_response", "hit")
@@ -435,8 +435,8 @@ async def wait_for_load_result(dut, timeout_cycles: int = 80):
                 "hit": hit,
                 "miss": miss,
                 "replay": replay,
-                "data": int(dut.io_load_0_fromDcache_s2_data.value),
-                "mshr_id": int(dut.io_load_0_fromDcache_s2_mshr_id.value),
+                "data": int(dut.io_load_0_from_dcache_s2_data.value),
+                "mshr_id": int(dut.io_load_0_from_dcache_s2_mshr_id.value),
             }
     raise AssertionError("load response timed out")
 
@@ -464,10 +464,10 @@ async def wait_for_store_resp(dut, timeout_cycles: int = 120):
     for _ in range(timeout_cycles):
         await RisingEdge(dut.clock)
         await ReadOnly()
-        if int(dut.io_storeResp_valid.value):
-            hit = int(dut.io_storeResp_bits_hit.value)
-            refill_success = int(dut.io_storeResp_bits_refill_success.value)
-            replay = int(dut.io_storeResp_bits_replay.value)
+        if int(dut.io_store_resp_valid.value):
+            hit = int(dut.io_store_resp_bits_hit.value)
+            refill_success = int(dut.io_store_resp_bits_refill_success.value)
+            replay = int(dut.io_store_resp_bits_replay.value)
             if hit:
                 COVERAGE.cover("store_response", "hit")
             if refill_success:
@@ -475,7 +475,7 @@ async def wait_for_store_resp(dut, timeout_cycles: int = 120):
             if replay:
                 COVERAGE.cover("store_response", "replay")
             return {
-                "id": int(dut.io_storeResp_bits_id.value),
+                "id": int(dut.io_store_resp_bits_id.value),
                 "hit": hit,
                 "refill_success": refill_success,
                 "replay": replay,

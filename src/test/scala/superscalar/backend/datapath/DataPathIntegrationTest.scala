@@ -20,16 +20,16 @@ class DataPathIntegrationTest extends AnyFlatSpec with ChiselScalatestTester {
   it should "accept an idle cycle with all inputs quiesced" in {
     test(new DataPath) { dut =>
       dut.io.redirect.valid.poke(false.B)
-      for (iq <- dut.io.fromIssueQueues) {
+      for (iq <- dut.io.from_issue_queues) {
         for (port <- iq) {
           port.valid.poke(false.B)
         }
       }
-      for (wb <- dut.io.writeBack) {
+      for (wb <- dut.io.write_back) {
         wb.valid.poke(false.B)
       }
       for (i <- 0 until 32) {
-        dut.io.archRegRead(i).addr.poke(0.U)
+        dut.io.arch_reg_read(i).addr.poke(0.U)
       }
       dut.clock.step(1)
     }

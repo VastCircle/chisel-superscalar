@@ -21,17 +21,17 @@ import superscalar.tile.SuperscalarTileParams
 
 /**
  * SimTop - Top-level simulation module for Difftest integration
- * 
+ *
  * This module wraps the processor core and provides the interface required by Difftest.
  * It implements HasDiffTestInterfaces to work with DifftestModule.top.
- * 
+ *
  * Key features:
  * 1. Instantiates the processor core
  * 2. Connects memory interfaces (instruction and data memory)
  * 3. Exposes clock and reset signals
  * 4. Provides initialization interface
  * 5. Optionally connects UART (if implemented)
- * 
+ *
  * Usage:
  *   The SimTop module should be generated using DifftestModule.top:
  *   ```
@@ -42,29 +42,29 @@ class SuperscalarSim(implicit p: Parameters) extends SSModule with HasDiffTestIn
   override def cpuName: Option[String] = Some("SuperscalarCore")
   val simPrint = IO(Output(new SimPrintIO)).suggestName("sim_print")
   val u280Debug = IO(Output(new U280DebugSignals))
-  
+
   // ========== Memory Interfaces ==========
   // Instruction memory interface
   // val imem = IO(new MemIO)
-  
+
   // Data memory interface (TODO: connect when LSU is implemented)
   // val dmem = IO(new MemIO)
-  
+
 
   val initPC_internal = WireDefault("h80000000".U(64.W))  // Default reset vector
   val start_internal = WireDefault(true.B)                 // Start immediately after reset
-  
+
   // ========== Optional UART Interface ==========
   // TODO: Connect UART when implemented
 
-  
-  
+
+
   // ========== Instantiate Core ==========
   val core = Module(new Core)
-  
+
   // Connect initialization signals (use internal defaults)
-  core.io.hartId := 0.U
-  core.io.initPC := initPC_internal
+  core.io.hart_id := 0.U
+  core.io.init_pc := initPC_internal
   core.io.start := start_internal
   core.io.interrupts := 0.U.asTypeOf(core.io.interrupts)
   core.io.time.valid := false.B
@@ -74,47 +74,47 @@ class SuperscalarSim(implicit p: Parameters) extends SSModule with HasDiffTestIn
   BoringUtils.addSink(coreDebug, "superscalar_u280_debug", disableDedup = true)
   val noCommitCycles = RegInit(0.U(32.W))
   val lastCommitPc = RegInit(0.U(64.W))
-  when (coreDebug.commitValid) {
+  when (coreDebug.commit_valid) {
     noCommitCycles := 0.U
-    lastCommitPc := coreDebug.commitPc
+    lastCommitPc := coreDebug.commit_pc
   }.elsewhen (noCommitCycles =/= "hffffffff".U) {
     noCommitCycles := noCommitCycles + 1.U
   }
   u280Debug.backend := coreDebug
-  u280Debug.noCommitCycles := noCommitCycles
-  u280Debug.lastCommitPc := lastCommitPc
-  u280Debug.stallTrigger := noCommitCycles >= (1 << 20).U
+  u280Debug.no_commit_cycles := noCommitCycles
+  u280Debug.last_commit_pc := lastCommitPc
+  u280Debug.stall_trigger := noCommitCycles >= (1 << 20).U
 
   val fabric = Module(LazyModule(new SuperscalarTLBusFabric).module)
   core.io.imem <> fabric.io.imem
   core.io.dmem <> fabric.io.dmem
-  core.io.uncacheMem <> fabric.io.uncacheMem
-  core.io.ptwMem <> fabric.io.ptwMem
+  core.io.uncache_mem <> fabric.io.uncacheMem
+  core.io.ptw_mem <> fabric.io.ptwMem
   simPrint.valid := fabric.io.simPrint.valid
   simPrint.ch := fabric.io.simPrint.ch
 
-  val branchPredictionPerf = core.io.branchPredictionPerf
-  DifftestPerf("bpu_prediction_requests", branchPredictionPerf.predictionRequests)
-  DifftestPerf("bpu_s1_taken_predictions", branchPredictionPerf.s1TakenPredictions)
-  DifftestPerf("bpu_s2_overrides", branchPredictionPerf.s2Overrides)
-  DifftestPerf("bpu_cfi_resolved", branchPredictionPerf.cfiResolved)
-  DifftestPerf("bpu_conditional_resolved", branchPredictionPerf.conditionalResolved)
-  DifftestPerf("bpu_direction_mispredicts", branchPredictionPerf.directionMispredicts)
-  DifftestPerf("bpu_target_mispredicts", branchPredictionPerf.targetMispredicts)
-  DifftestPerf("bpu_total_mispredicts", branchPredictionPerf.totalMispredicts)
-  DifftestPerf("bpu_correct_predictions", branchPredictionPerf.correctPredictions)
-  DifftestPerf("bpu_conditional_direction_correct", branchPredictionPerf.conditionalDirectionCorrect)
+  val branchPredictionPerf = core.io.branch_prediction_perf
+  DifftestPerf("bpu_prediction_requests", branchPredictionPerf.prediction_requests)
+  DifftestPerf("bpu_s1_taken_predictions", branchPredictionPerf.s1_taken_predictions)
+  DifftestPerf("bpu_s2_overrides", branchPredictionPerf.s2_overrides)
+  DifftestPerf("bpu_cfi_resolved", branchPredictionPerf.cfi_resolved)
+  DifftestPerf("bpu_conditional_resolved", branchPredictionPerf.conditional_resolved)
+  DifftestPerf("bpu_direction_mispredicts", branchPredictionPerf.direction_mispredicts)
+  DifftestPerf("bpu_target_mispredicts", branchPredictionPerf.target_mispredicts)
+  DifftestPerf("bpu_total_mispredicts", branchPredictionPerf.total_mispredicts)
+  DifftestPerf("bpu_correct_predictions", branchPredictionPerf.correct_predictions)
+  DifftestPerf("bpu_conditional_direction_correct", branchPredictionPerf.conditional_direction_correct)
 
   val perfControl = LogPerfControl()
   val cfiResolvedCounter = RegInit(0.U(64.W))
   val conditionalResolvedCounter = RegInit(0.U(64.W))
   val correctPredictionCounter = RegInit(0.U(64.W))
   val conditionalDirectionCorrectCounter = RegInit(0.U(64.W))
-  val nextCfiResolvedCounter = cfiResolvedCounter + branchPredictionPerf.cfiResolved
-  val nextConditionalResolvedCounter = conditionalResolvedCounter + branchPredictionPerf.conditionalResolved
-  val nextCorrectPredictionCounter = correctPredictionCounter + branchPredictionPerf.correctPredictions
+  val nextCfiResolvedCounter = cfiResolvedCounter + branchPredictionPerf.cfi_resolved
+  val nextConditionalResolvedCounter = conditionalResolvedCounter + branchPredictionPerf.conditional_resolved
+  val nextCorrectPredictionCounter = correctPredictionCounter + branchPredictionPerf.correct_predictions
   val nextConditionalDirectionCorrectCounter =
-    conditionalDirectionCorrectCounter + branchPredictionPerf.conditionalDirectionCorrect
+    conditionalDirectionCorrectCounter + branchPredictionPerf.conditional_direction_correct
 
   cfiResolvedCounter := Mux(perfControl.clean, 0.U, nextCfiResolvedCounter)
   conditionalResolvedCounter := Mux(perfControl.clean, 0.U, nextConditionalResolvedCounter)
@@ -169,7 +169,7 @@ class SuperscalarSim(implicit p: Parameters) extends SSModule with HasDiffTestIn
 
   // TODO: Connect UART when implemented
   // uart.tx := true.B  // Default high
-  
+
   // ========== Connect Top-Level IOs for Difftest ==========
   override def connectTopIOs(difftest: DifftestTopIO): Seq[Data] = {
     difftest.uart := DontCare
@@ -178,7 +178,7 @@ class SuperscalarSim(implicit p: Parameters) extends SSModule with HasDiffTestIn
     difftest.uart.in.valid := false.B
     Seq(u280Debug)
   }
-  
+
   // Note: The Difftest SimTop wrapper will connect clock and reset automatically
   // when it instantiates this module using Module(cpuGen)
 
@@ -225,13 +225,13 @@ object GenerateSimTop extends App {
   val (storageType, filteredArgs) = parseStorage(coreConfigArgs)
   val (chiselArgs, firtoolOpts) = DifftestModule.parseArgs(filteredArgs)
   val coreParams = SSCoreConfigs(coreConfig, SSCoreParams(storageType = storageType))
-  
+
   // Use default configuration
   implicit val p: Parameters = Parameters.empty.alterPartial({
     case SSCoreParamsKey => coreParams
     case TileKey => SuperscalarTileParams()
   })
-  
+
   val ssParams = p(SSCoreParamsKey)
 
   println("=" * 60)
@@ -253,11 +253,11 @@ object GenerateSimTop extends App {
     case StorageType.Sram => "sram"
   }}")
   println()
-  
+
   // Generate SimTop using DifftestModule.top
   // This will automatically collect all Difftest probes and create the proper wrapper
   val startTime = System.currentTimeMillis()
-  
+
   // Note: Using chisel3.emitVerilog for Chisel 7.0.0 compatibility
   // For Chisel 7.3.0+, use circt.stage.ChiselStage.emitSystemVerilog
   val verilog = chisel3.emitVerilog(
@@ -267,10 +267,10 @@ object GenerateSimTop extends App {
 
   // (new ChiselStage).execute(firrtlOpts, Seq(ChiselGeneratorAnnotation(gen)) ++ firtoolOptions)
 
-  
+
   val endTime = System.currentTimeMillis()
   val duration = (endTime - startTime) / 1000.0
-  
+
   // Post-process Verilog for Verilator:
   // 1. Remove verification layer includes that are not available in this flow.
   // 2. Drop the trailing blackbox resource manifest block; Verilator treats the bare
@@ -282,26 +282,26 @@ object GenerateSimTop extends App {
     trimmed.contains("`include") && trimmed.contains("layers-") && trimmed.contains("Verification")
   }.toSeq
   val cleanedVerilog = cleanedLines.mkString("\n")
-  
+
   // Save to file
   val outputDir = parseTargetDir(args)
   val file = new java.io.File(outputDir)
   if (!file.exists()) {
     file.mkdirs()
   }
-  
+
   val outputFile = s"$outputDir/SimTop.sv"
   val writer = new java.io.PrintWriter(outputFile)
   writer.write(cleanedVerilog)
   writer.close()
-  
+
   println("=" * 60)
   println(s"✓ SimTop generation completed in ${duration}s")
   println(s"✓ Output: $outputFile")
   println(s"✓ Size: ${verilog.length / 1024} KB")
   println("=" * 60)
   println()
-  
+
   println("Next steps:")
   println("  1. Build Verilator simulator with Difftest:")
   println("     cd sim && make -C ../difftest emu EMU_TOP=SimTop")
@@ -313,13 +313,13 @@ object GenerateSimTop extends App {
 
 /**
  * Usage examples:
- * 
+ *
  * # Basic generation
  * mill superscalar.runMain superscalar.GenerateSimTop
- * 
+ *
  * # With Difftest configuration
  * mill superscalar.runMain superscalar.GenerateSimTop --difftest-config config.json
- * 
+ *
  * # Exclude specific Difftest modules
  * mill superscalar.runMain superscalar.GenerateSimTop --difftest-exclude "LoadEvent,StoreEvent"
  */

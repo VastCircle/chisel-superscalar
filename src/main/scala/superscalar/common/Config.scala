@@ -12,7 +12,7 @@ import superscalar.backend.BackendParams
 
 
 
-// 按照2byte 划分bank Width 
+// 按照2byte 划分bank Width
 // fetchWidth 是一个cycle最多取多少条指令, 按照2byte 指令进行划分的
 case object SSCoreParamsKey extends Field[SSCoreParams]
 
@@ -67,7 +67,7 @@ case class SSCoreParams(
   coreInstBytes: Int = 2,
   fetchBytes: Int = 8,
   icacheMSHRs: Int = 2,
-  IbufferSize:Int = 32,
+  ibufferSize:Int = 32,
   renameWidth:Int = 2,
   // lregSz:Int = 32,
   // pregSz:Int = 128,
@@ -88,16 +88,16 @@ case class SSCoreParams(
   bpuPHTSize: Int = 2048,            // PHT模式历史表大小
   bpuMaxMetaLength: Int = 64,        // 预测器元数据最大长度
   bpuEnableStage3: Boolean = true,   // 是否启用Stage 3（PHT预测器）
-  
+
   // 预测器选择配置（可配置性）
   bpuUseUBTB: Boolean = true,        // 是否使用uBTB（Stage 1）
   bpuUseL1BTB: Boolean = true,       // 是否使用 L1 BTB（Stage 2 地址预测）
   bpuUseGShare: Boolean = true,      // 是否使用GShare（Stage 2 方向预测）
   bpuUsePHT: Boolean = true,         // 是否使用PHT（Stage 3）
-  EnableSnapShot : Boolean = false,   // 是否启用快照机制
+  enableSnapshot : Boolean = false,   // 是否启用快照机制
   enableDifftest: Boolean = true,     // 是否实例化 Difftest endpoint
   storageType: StorageType = StorageType.Reg,
-  
+
 )
 
 /** Selectable core profiles. Mega follows BOOM v3's integer window sizes;
@@ -128,8 +128,8 @@ object SSCoreConfigs {
       loadQueueSize = 24,
       storeQueueSize = 24,
       ftqSize = 32,
-      IbufferSize = 32,
-      EnableSnapShot = true,
+      ibufferSize = 32,
+      enableSnapshot = true,
       issueParams = Seq(
         IssueParams(issueWidth = 1, numEntries = 20, iqType = IQ_MEM, dispatchWidth = 3, numReadPortsPerExu = 2),
         // Two ALUs + BRU + CSR + MGU share the integer issue queue.
@@ -161,7 +161,7 @@ object SSCoreConfigs {
       loadQueueSize = 32,
       storeQueueSize = 32,
       ftqSize = 40,
-      IbufferSize = 32,
+      ibufferSize = 32,
       issueParams = Seq(
         IssueParams(issueWidth = 1, numEntries = 24, iqType = IQ_MEM, dispatchWidth = 4, numReadPortsPerExu = 2),
         IssueParams(issueWidth = 7, numEntries = 40, iqType = IQ_INT, dispatchWidth = 4, numReadPortsPerExu = 2)
@@ -199,27 +199,27 @@ trait HasSuperScalarCoreParameter {
   // General Parameter for NutShell
   // val XLEN = if (Settings.get("IsRV32")) 32 else 64
   val XLEN =  64
-  val HasMExtension = true
+  val hasMExtension = true
   // val HasCExtension = Settings.get("EnableRVC")
-  val HasDiv = true
+  val hasDiv = true
   // val HasIcache = Settings.get("HasIcache")
   // val HasDcache = Settings.get("HasDcache")
   // val HasITLB = Settings.get("HasITLB")
   // val HasDTLB = Settings.get("HasDTLB")
-  val AddrBits = 64 // AddrBits is used in some cases
+  val coreAddrBits = 64 // AddrBits is used in some cases
   // val VAddrBits = if (Settings.get("IsRV32")) 32 else 39 // VAddrBits is Virtual Memory addr bits
-  val VAddrBits = 39 // VAddrBits is Virtual Memory addr bits
-  val PAddrBits = 32 // PAddrBits is Phyical Memory addr bits
-  val AddrBytes = AddrBits / 8 // unused
-  val DataBits = XLEN
-  val DataBytes = DataBits / 8
+  val vAddrBits = 39 // VAddrBits is Virtual Memory addr bits
+  val pAddrBits = 32 // PAddrBits is Phyical Memory addr bits
+  val addrBytes = coreAddrBits / 8 // unused
+  val coreDataBits = XLEN
+  val dataBytes = coreDataBits / 8
   // val EnableVirtualMemory = if (Settings.get("HasDTLB") && Settings.get("HasITLB")) true else false
-  val EnablePerfCnt = true
+  val enablePerfCnt = true
   // Parameter for Argo's OoO backend
   // val EnableMultiIssue = Settings.get("EnableMultiIssue")
   // val EnableOutOfOrderExec = Settings.get("EnableOutOfOrderExec")
-  val EnableMultiCyclePredictor = false // false unless a customized condition branch predictor is included
-  val EnableOutOfOrderMemAccess = false // enable out of order mem access will improve OoO backend's performance
+  val enableMultiCyclePredictor = false // false unless a customized condition branch predictor is included
+  val enableOutOfOrderMemAccess = false // enable out of order mem access will improve OoO backend's performance
 }
 
 // // 配置参数
@@ -251,7 +251,7 @@ trait HasSuperScalarCoreParameter {
 // 指令操作码
 object OpCode {
   val width = 7
-  
+
   val LOAD   = "b0000011".U(width.W)
   val STORE  = "b0100011".U(width.W)
   val BRANCH = "b1100011".U(width.W)

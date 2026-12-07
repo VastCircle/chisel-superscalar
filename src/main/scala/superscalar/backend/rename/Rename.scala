@@ -29,8 +29,8 @@ object SnapshotPtr {
 
 
 class RenameIO(implicit p: Parameters) extends SSBundle {
-    
-    val fromDecode  = Flipped(Vec(ssParams.decodeWidth, Decoupled(new MicroOp)))
+
+    val from_decode  = Flipped(Vec(ssParams.decodeWidth, Decoupled(new MicroOp)))
     val t0_fires    = Output(Vec(ssParams.decodeWidth, Bool()))
 
 
@@ -38,29 +38,29 @@ class RenameIO(implicit p: Parameters) extends SSBundle {
 
     val writeback = Vec(ssParams.writebackWidth, Flipped(ValidIO(new BusyTableWbReq)))
 
-    val fromRob = new Bundle {
+    val from_rob = new Bundle {
       val can_alloc = Input(Bool())
     }
 
 
     // rename 传递给dispatch 有前一个cycle的
     // TODO : dispatch 需不需要整体的ready 信号
-    val toDispatch = Vec(ssParams.renameWidth, Decoupled(new MicroOp)) 
-    val FromDispatch = Flipped(Vec(ssParams.renameWidth, new superscalar.backend.rob.RobPtr))
+    val to_dispatch = Vec(ssParams.renameWidth, Decoupled(new MicroOp))
+    val from_dispatch = Flipped(Vec(ssParams.renameWidth, new superscalar.backend.rob.RobPtr))
 
     val flush = Input(Bool()) // 不管怎么会有flush信号的
 
-    val redirect = Flipped(Valid(new RedirectBundle)) 
-    
+    val redirect = Flipped(Valid(new RedirectBundle))
+
     // Export architectural register mappings for Difftest
-    val archRegMap = Output(Vec(32, UInt(log2Ceil(ssParams.numPregs).W)))
+    val arch_reg_map = Output(Vec(32, UInt(log2Ceil(ssParams.numPregs).W)))
 
     val snapshot_resp = new SnapshotResp
 
 }
 
 
-class toRenameMapTableIO(implicit p: Parameters) extends SSBundle {
+class ToRenameMapTableIO(implicit p: Parameters) extends SSBundle {
 
     // 要加入valid 是因为有些指令不一定有寄存器
     val read_req = Vec(ssParams.renameWidth, Valid(new MapReq))  // 查询请求
@@ -71,9 +71,9 @@ class toRenameMapTableIO(implicit p: Parameters) extends SSBundle {
     val commit_req = Vec(ssParams.commitWidth, Valid(new CommitReq)) // 提交请求
 
     val redirect = Output(Bool())
-    
+
     // Export architectural register mappings for Difftest
-    val archRegMap = Output(Vec(32, UInt(log2Ceil(ssParams.numPregs).W)))
+    val arch_reg_map = Output(Vec(32, UInt(log2Ceil(ssParams.numPregs).W)))
 
 }
 
@@ -81,7 +81,7 @@ class toRenameMapTableIO(implicit p: Parameters) extends SSBundle {
 // cycle 1 读取freelist table , 返回最新的rename数据
 
 // 输入ldst ， 返回 pdst
-class toFreeListIO(implicit p: Parameters) extends SSBundle {
+class ToFreeListIO(implicit p: Parameters) extends SSBundle {
     val req =  Vec(ssParams.renameWidth, Decoupled(new FreeListReq)) // 单独请求
     val resp = Vec(ssParams.renameWidth, Input(new FreeListResp))
 
@@ -112,14 +112,14 @@ class Rename(implicit p: Parameters) extends SSModule {
     val io = IO(new RenameIO)
 
 
-    val fromDecode = io.fromDecode
+    val from_decode = io.from_decode
 
 
     // t1_fire 是 rename 第二级和后面的 issue queue 的握手
-    // rob 一般也是dispatch 的时候发出去 
+    // rob 一般也是dispatch 的时候发出去
     // t1_ready 就需要保证 ， (rob 是不满的 ，issue queue 是不满的 , lsu 是不满的)  可以通过 dispatch_ready 来判断
-    // dispatch 发送给 rob , issue queue lsu 的时机 ，不是 dispatch 和 rename 握手的时候 
-    // 是 dispatch 和 这些都握手的时候 
+    // dispatch 发送给 rob , issue queue lsu 的时机 ，不是 dispatch 和 rename 握手的时候
+    // 是 dispatch 和 这些都握手的时候
     // 那 rename 到 dispatch 的 ready 信号 包括哪些
     // ready = !valid || fire  = !valid || ready
     val t0_fires,t1_fires = WireInit(VecInit(Seq.fill(ssParams.renameWidth)(false.B)))
@@ -132,50 +132,50 @@ class Rename(implicit p: Parameters) extends SSModule {
 
 
     // 实例化三个核心子模块
-    val mapTable = Module(new RenameMapTable)
-    val freeList = Module(new FreeList)
-    val busyTable = Module(new BusyTable)
+    val map_table = Module(new RenameMapTable)
+    val free_list = Module(new FreeList)
+    val busy_table = Module(new BusyTable)
 
-    freeList.io.redirect := io.redirect
-    mapTable.io.redirect := io.redirect
-
-
-    io.snapshot_resp := mapTable.io.snapshot_resp
+    free_list.io.redirect := io.redirect
+    map_table.io.redirect := io.redirect
 
 
-    assert(mapTable.io.snapshot_resp.valid === freeList.io.snapshot_resp.valid)
-    assert(mapTable.io.snapshot_resp.rob_ptr === freeList.io.snapshot_resp.rob_ptr)
-    assert(mapTable.io.snapshot_resp.checkpoint_ptr === freeList.io.snapshot_resp.checkpoint_ptr)
-    assert(mapTable.io.snapshot_resp.exact_match === freeList.io.snapshot_resp.exact_match)
+    io.snapshot_resp := map_table.io.snapshot_resp
+
+
+    assert(map_table.io.snapshot_resp.valid === free_list.io.snapshot_resp.valid)
+    assert(map_table.io.snapshot_resp.rob_ptr === free_list.io.snapshot_resp.rob_ptr)
+    assert(map_table.io.snapshot_resp.checkpoint_ptr === free_list.io.snapshot_resp.checkpoint_ptr)
+    assert(map_table.io.snapshot_resp.exact_match === free_list.io.snapshot_resp.exact_match)
     // ========== Stage 1: 读取映射表和查询忙状态 ==========
 
     // 1. 准备读取请求，从当前的微指令中提取逻辑寄存器
-    // 第一个 cycle 的ready 需要 , 指的是和 from_decode_ready 
+    // 第一个 cycle 的ready 需要 , 指的是和 from_decode_ready
     // ready = ((!valid) || fire )&& freelist 有表项
     // 第二个cycle 的 ready 指的是 用于一个cycle 和 第二个cycle 的ready
     // 还有dispatch 的 ready 信号
     // ready = (!valid || fire)
-    val t0_mapReadReqs = Wire(Vec(ssParams.renameWidth, Valid(new MapReq)))
+    val t0_map_read_reqs = Wire(Vec(ssParams.renameWidth, Valid(new MapReq)))
 
-    t0_mapReadReqs.zip(fromDecode).zipWithIndex.foreach{ case ((req, uop),i) =>
-      req.valid := t0_fires(i) 
+    t0_map_read_reqs.zip(from_decode).zipWithIndex.foreach{ case ((req, uop),i) =>
+      req.valid := t0_fires(i)
       req.bits.lrs1 := uop.bits.lrs1
       req.bits.lrs2 := uop.bits.lrs2
       req.bits.lrs3 := uop.bits.lrs3
       req.bits.ldst := uop.bits.ldst
     }
 
-    mapTable.io.read_req := t0_mapReadReqs
+    map_table.io.read_req := t0_map_read_reqs
 
-    mapTable.io.commit_req := io.commit
+    map_table.io.commit_req := io.commit
 
 
     // val t0_valid = io.fromDecode.valid
-    val t0_valids = io.fromDecode.map(uop => uop.valid)  // 单独的valid 信号
+    val t0_valids = io.from_decode.map(uop => uop.valid)  // 单独的valid 信号
 
     dontTouch(VecInit(t0_valids))
 
-    val t0_reqs   = fromDecode.map(uop => uop.bits)
+    val t0_reqs   = from_decode.map(uop => uop.bits)
 
     val t1_valids = RegInit(VecInit(Seq.fill(ssParams.renameWidth)(false.B)))
 
@@ -184,26 +184,26 @@ class Rename(implicit p: Parameters) extends SSModule {
 
 
     val t0_stalls = (0 until ssParams.renameWidth).scanLeft(false.B) { case (stall, index) =>
-      stall || (t0_valids(index) && !t0_fires(index)) 
+      stall || (t0_valids(index) && !t0_fires(index))
     }
 
     val t1_reqs = (0 until ssParams.renameWidth).map { i =>
-      RegEnable(fromDecode(i).bits, t0_fires(i))
+      RegEnable(from_decode(i).bits, t0_fires(i))
     }
 
-    // 如果有一条指令是unique的 ， 后面的指令不能ready 
+    // 如果有一条指令是unique的 ， 后面的指令不能ready
     val t1_stalls = (0 until ssParams.renameWidth).scanLeft(false.B) { case (stall, index) =>
       stall || (t1_valids(index) &&  !t1_fires(index)) || (t1_valids(index) && t1_reqs(index).block_younger)
     }
 
     // val t1_reqs = RegEnable(fromDecode, t0_valid && t1_ready) // 直接一次性传递过去
-   
+
 
     val t0_stall_all = t0_stalls.reduce(_ || _)
     val t1_stall_all = t1_stalls.reduce(_ || _)
 
-    val t0_branchInRename = VecInit(t0_reqs.map(uop => uop.allocate_snapshot))  // B_N = 0.U
-    val t1_branchRobPtr = io.FromDispatch // 分支指令的 ROB 指针（用于 FreeList）
+    val t0_branch_in_rename = VecInit(t0_reqs.map(uop => uop.allocate_snapshot))  // B_N = 0.U
+    val t1_branch_rob_ptr = io.from_dispatch // 分支指令的 ROB 指针（用于 FreeList）
 
     io.t0_fires := t0_fires
 
@@ -220,18 +220,18 @@ class Rename(implicit p: Parameters) extends SSModule {
     }
 
     // t0_readys.zipWithIndex.foreach { case (ready, index) =>
-    //   ready := (!t0_valids(index) || t0_fires(index)) 
+    //   ready := (!t0_valids(index) || t0_fires(index))
     // }
 
-    t0_fires.zipWithIndex.map {case (fire,i) => fire := !io.redirect.valid && t0_valids(i) && t1_readys(i) && !t0_stalls(i) && io.fromRob.can_alloc}
+    t0_fires.zipWithIndex.map {case (fire,i) => fire := !io.redirect.valid && t0_valids(i) && t1_readys(i) && !t0_stalls(i) && io.from_rob.can_alloc}
 
-    io.fromDecode.zip(t0_readys).foreach { case (uop, ready) =>
+    io.from_decode.zip(t0_readys).foreach { case (uop, ready) =>
       uop.ready := ready
     }
 
     // 2. 读取映射表的响应
     // 假设第一个cycle 就得到结果了
-    val t0_mapReadResp = mapTable.io.read_resp
+    val t0_map_read_resp = map_table.io.read_resp
 
     // 1. 准备FreeList的分配请求
     // val t0_freeListReqs = Wire(Vec(ssParams.renameWidth, new FreeListReq))
@@ -240,27 +240,27 @@ class Rename(implicit p: Parameters) extends SSModule {
     //   req.valid := t0_fires(i) && (uop.bits.ldst =/= 0.U) && uop.bits.dst_rtype =/= RT_X
     //   req.bits.ldst := uop.bits.ldst
     // }
-    freeList.io.commit := io.commit
+    free_list.io.commit := io.commit
 
 
 
 
-    val t1_branchInRename = VecInit(t1_reqs.map(uop => uop.br_type =/= 0.U))  // B_N = 0.U
-    val t1_needsPdst = VecInit(t1_reqs.map(uop =>
+    val t1_branch_in_rename = VecInit(t1_reqs.map(uop => uop.br_type =/= 0.U))  // B_N = 0.U
+    val t1_needs_pdst = VecInit(t1_reqs.map(uop =>
       uop.ldst =/= 0.U && uop.dst_rtype =/= RT_X
     ))
     // val t1_branchRobPtr = VecInit(t1_reqs.map(_.rob_ptr))  // 分支指令的 ROB 指针（用于 FreeList）
     // freeList.io.req := t0_freeListReqs
 
     // t1_fire 已经是 dispatch 和 issue 的握手了
-    val snapshotReadyForLane = (0 until ssParams.renameWidth).map { i =>
-      (mapTable.io.snapshot_req(i).ready && freeList.io.snapshot_req(i).ready) ||
-        !ssParams.EnableSnapShot.asBool
+    val snapshot_ready_for_lane = (0 until ssParams.renameWidth).map { i =>
+      (map_table.io.snapshot_req(i).ready && free_list.io.snapshot_req(i).ready) ||
+        !ssParams.enableSnapshot.asBool
     }
 
     for (i <- 0 until ssParams.renameWidth) {
-      t1_fires(i) := !io.redirect.valid && t1_valids(i) && io.toDispatch(i).ready && !t1_stalls(i) &&
-        (!t1_needsPdst(i) || freeList.io.req(i).ready)
+      t1_fires(i) := !io.redirect.valid && t1_valids(i) && io.to_dispatch(i).ready && !t1_stalls(i) &&
+        (!t1_needs_pdst(i) || free_list.io.req(i).ready)
     }
 
     if (p(superscalar.perf.PerformanceAnalysisEnabledKey)) {
@@ -277,9 +277,9 @@ class Rename(implicit p: Parameters) extends SSModule {
         MuxCase(12.U(4.W), Seq(
           t1_fires(i) -> 0.U, !t1_valids(i) -> 1.U, io.redirect.valid -> 2.U,
           r.recovering -> 13.U,
-          older -> 3.U, (t1_needsPdst(i) && !freeList.io.req(i).ready) -> 4.U,
-          !r.rob -> 5.U, (!r.iq && r.iqType(IQ_INT)) -> 6.U,
-          (!r.iq && r.iqType(IQ_MEM)) -> 7.U, !r.iq -> 8.U,
+          older -> 3.U, (t1_needs_pdst(i) && !free_list.io.req(i).ready) -> 4.U,
+          !r.rob -> 5.U, (!r.iq && r.iq_type(IQ_INT)) -> 6.U,
+          (!r.iq && r.iq_type(IQ_MEM)) -> 7.U, !r.iq -> 8.U,
           !r.ldq -> 9.U, !r.sq -> 10.U, !r.unique -> 11.U))
       }
       PerformanceAnalysis.observe("rename_dispatch", Seq(
@@ -290,9 +290,9 @@ class Rename(implicit p: Parameters) extends SSModule {
         s"reason_${name}_slots" -> PopCount(reasons.map(_ === index.U))
       } ++ Seq(
         "raw_no_preg_slots" -> PopCount((0 until ssParams.renameWidth).map(i =>
-          t1_valids(i) && t1_needsPdst(i) && !freeList.io.req(i).ready)),
+          t1_valids(i) && t1_needs_pdst(i) && !free_list.io.req(i).ready)),
         "raw_dispatch_blocked_slots" -> PopCount((0 until ssParams.renameWidth).map(i =>
-          t1_valids(i) && !io.toDispatch(i).ready))
+          t1_valids(i) && !io.to_dispatch(i).ready))
       ))
       val accepted = Wire(Valid(UInt(log2Ceil(ssParams.renameWidth + 1).W)))
       accepted.valid := true.B
@@ -300,17 +300,17 @@ class Rename(implicit p: Parameters) extends SSModule {
       PerformanceAnalysis.histogram("hist_rename_dispatch_accepted", Seq(accepted), 0 to ssParams.renameWidth)
     }
 
-    val snapshotSkippedLanes = VecInit((0 until ssParams.renameWidth).map { i =>
-      t1_fires(i) && ssParams.EnableSnapShot.asBool && t1_branchInRename(i) &&
-        !snapshotReadyForLane(i)
+    val snapshot_skipped_lanes = VecInit((0 until ssParams.renameWidth).map { i =>
+      t1_fires(i) && ssParams.enableSnapshot.asBool && t1_branch_in_rename(i) &&
+        !snapshot_ready_for_lane(i)
     })
     superscalar.perf.PerformanceAnalysis.observe("rename_snapshot", Seq(
-      "skipped_lanes" -> PopCount(snapshotSkippedLanes),
-      "skipped_cycles" -> snapshotSkippedLanes.asUInt.orR.asUInt,
-      "capture_lanes" -> PopCount(mapTable.io.snapshot_req.map(_.fire))
+      "skipped_lanes" -> PopCount(snapshot_skipped_lanes),
+      "skipped_cycles" -> snapshot_skipped_lanes.asUInt.orR.asUInt,
+      "capture_lanes" -> PopCount(map_table.io.snapshot_req.map(_.fire))
     ))
 
-    freeList.io.req.zip(t1_reqs).zipWithIndex.foreach{ case ((req, uop),i) =>
+    free_list.io.req.zip(t1_reqs).zipWithIndex.foreach{ case ((req, uop),i) =>
       req.valid := t1_fires(i) && (uop.ldst =/= 0.U) && uop.dst_rtype =/= RT_X
       req.bits.ldst := uop.ldst
     }
@@ -326,18 +326,18 @@ class Rename(implicit p: Parameters) extends SSModule {
       }
     }
 
-    val t1_mapReadResp = Wire(Vec(ssParams.renameWidth, new MapResp))
-
-      
-    t1_mapReadResp.zipWithIndex.foreach { case (resp,index) => 
-       resp := RegEnable(t0_mapReadResp(index), t0_fires(index))
-    }   
+    val t1_map_read_resp = Wire(Vec(ssParams.renameWidth, new MapResp))
 
 
-    val t1_freeListResp = freeList.io.resp
+    t1_map_read_resp.zipWithIndex.foreach { case (resp,index) =>
+       resp := RegEnable(t0_map_read_resp(index), t0_fires(index))
+    }
+
+
+    val t1_free_list_resp = free_list.io.resp
     // val t1_freeListResp = Wire(Vec(ssParams.renameWidth, new FreeListResp))
 
-    
+
     // t1_readys.zipWithIndex.foreach { case (ready, index) =>
     //   ready := (!t1_valids(index) || io.toDispatch(index).ready) && !(t1_stall_all)
     // }
@@ -348,7 +348,7 @@ class Rename(implicit p: Parameters) extends SSModule {
 
 
 
-    // t1_freeListResp.zipWithIndex.foreach { case (resp,index) => 
+    // t1_freeListResp.zipWithIndex.foreach { case (resp,index) =>
     //    resp := RegEnable(t0_freeListResp(index), t0_valids(index) && t1_readys(index))
     // }
 
@@ -356,23 +356,23 @@ class Rename(implicit p: Parameters) extends SSModule {
 
 
     for (i <- 0 until ssParams.renameWidth) {
-      mapTable.io.snapshot_req(i).valid := t1_branchInRename(i) && t1_fires(i) &&
-        ssParams.EnableSnapShot.asBool && snapshotReadyForLane(i)
-      mapTable.io.snapshot_req(i).bits.robPtr := t1_branchRobPtr(i)
-      freeList.io.snapshot_req(i).valid := t1_branchInRename(i) && t1_fires(i) &&
-        ssParams.EnableSnapShot.asBool && snapshotReadyForLane(i)
-      freeList.io.snapshot_req(i).bits.robPtr := t1_branchRobPtr(i)
-      assert(mapTable.io.snapshot_req(i).fire === freeList.io.snapshot_req(i).fire)
+      map_table.io.snapshot_req(i).valid := t1_branch_in_rename(i) && t1_fires(i) &&
+        ssParams.enableSnapshot.asBool && snapshot_ready_for_lane(i)
+      map_table.io.snapshot_req(i).bits.rob_ptr := t1_branch_rob_ptr(i)
+      free_list.io.snapshot_req(i).valid := t1_branch_in_rename(i) && t1_fires(i) &&
+        ssParams.enableSnapshot.asBool && snapshot_ready_for_lane(i)
+      free_list.io.snapshot_req(i).bits.rob_ptr := t1_branch_rob_ptr(i)
+      assert(map_table.io.snapshot_req(i).fire === free_list.io.snapshot_req(i).fire)
     }
 
 
     // 3. 准备映射表的写入请求（更新映射关系）
-    
-    mapTable.io.write_req.zipWithIndex.foreach{ case (req, index) =>
+
+    map_table.io.write_req.zipWithIndex.foreach{ case (req, index) =>
 
       req.valid :=  t1_fires(index) && t1_reqs(index).dst_rtype =/= RT_X && t1_reqs(index).ldst =/= 0.U
       req.bits.ldst := t1_reqs(index).ldst
-      req.bits.pdst := t1_freeListResp(index).pdst
+      req.bits.pdst := t1_free_list_resp(index).pdst
 
     }
 
@@ -381,51 +381,51 @@ class Rename(implicit p: Parameters) extends SSModule {
     // 3. 准备BusyTable的读取请求（查询源寄存器是否就绪）
     // val t1_busyAllocReqs = Wire(Vec(ssParams.renameWidth, Valid(new BusyTableRenameReq)))
 
-    busyTable.io.allocReqs.zipWithIndex.foreach{ case (req,index) =>
+    busy_table.io.alloc_reqs.zipWithIndex.foreach{ case (req,index) =>
       req.valid := t1_fires(index)
       // 读取busy_table 需要纠正过的prs1 , prs2
-      req.bits.prs1 := io.toDispatch(index).bits.prs1
-      req.bits.prs2 := io.toDispatch(index).bits.prs2
-      req.bits.prs3 := io.toDispatch(index).bits.prs3
-      req.bits.pdest := io.toDispatch(index).bits.pdst
+      req.bits.prs1 := io.to_dispatch(index).bits.prs1
+      req.bits.prs2 := io.to_dispatch(index).bits.prs2
+      req.bits.prs3 := io.to_dispatch(index).bits.prs3
+      req.bits.pdest := io.to_dispatch(index).bits.pdst
       req.bits.pdest_valid := t1_reqs(index).dst_rtype =/= RT_X && t1_reqs(index).ldst =/= 0.U
 
     }
 
 
-    busyTable.io.wbReqs <> io.writeback
+    busy_table.io.wb_reqs <> io.writeback
 
-    val t1_freeListResp_reg = (0 until ssParams.renameWidth).map { index =>
-      DataHoldBypass(t1_freeListResp(index), t1_fires(index))
+    val t1_free_list_resp_reg = (0 until ssParams.renameWidth).map { index =>
+      DataHoldBypass(t1_free_list_resp(index), t1_fires(index))
     }
 
 
-    io.toDispatch.zipWithIndex.foreach{ case (out_uop, index) =>
+    io.to_dispatch.zipWithIndex.foreach{ case (out_uop, index) =>
 
 
       val uop = Wire(new MicroOp)
 
       uop := t1_reqs(index)  // 先把原来的微指令传递过去
       out_uop.bits := uop
-      out_uop.bits.has_snapshot := mapTable.io.snapshot_req(index).fire
+      out_uop.bits.has_snapshot := map_table.io.snapshot_req(index).fire
 
       // 更新源操作数的物理寄存器
       // 这里还需要做一次bypass
       // bpyass 的逻辑 就是 ，对于每个源寄存器，需要去检查前面的目的寄存器 ， 然后最老的那个就要直接bypass 过来
       // 不过foldLeft 是一个串行链 , 效率确实可能没有掩码的效果好
-      val prs1_bypass = (0 until index).foldLeft(t1_mapReadResp(index).prs1) { (acc,i) => 
-        Mux(uop.lrs1 === t1_reqs(i).ldst && t1_reqs(i).dst_rtype =/= RT_X, t1_freeListResp_reg(i).pdst, acc)
+      val prs1_bypass = (0 until index).foldLeft(t1_map_read_resp(index).prs1) { (acc,i) =>
+        Mux(uop.lrs1 === t1_reqs(i).ldst && t1_reqs(i).dst_rtype =/= RT_X, t1_free_list_resp_reg(i).pdst, acc)
       }
 
-      val prs2_bypass = (0 until index).foldLeft(t1_mapReadResp(index).prs2) { (acc,i) => 
-        Mux(uop.lrs2 === t1_reqs(i).ldst && t1_reqs(i).dst_rtype =/= RT_X, t1_freeListResp_reg(i).pdst, acc)
+      val prs2_bypass = (0 until index).foldLeft(t1_map_read_resp(index).prs2) { (acc,i) =>
+        Mux(uop.lrs2 === t1_reqs(i).ldst && t1_reqs(i).dst_rtype =/= RT_X, t1_free_list_resp_reg(i).pdst, acc)
       }
-      val prs3_bypass = (0 until index).foldLeft(t1_mapReadResp(index).prs3) { (acc,i) => 
-        Mux(uop.lrs3 === t1_reqs(i).ldst && t1_reqs(i).dst_rtype =/= RT_X, t1_freeListResp_reg(i).pdst, acc)
+      val prs3_bypass = (0 until index).foldLeft(t1_map_read_resp(index).prs3) { (acc,i) =>
+        Mux(uop.lrs3 === t1_reqs(i).ldst && t1_reqs(i).dst_rtype =/= RT_X, t1_free_list_resp_reg(i).pdst, acc)
       }
 
-      val old_dest_bypass = (0 until index).foldLeft(t1_mapReadResp(index).old_pdst) { (acc,i) => 
-        Mux(uop.ldst === t1_reqs(i).ldst && t1_reqs(i).dst_rtype =/= RT_X, t1_freeListResp_reg(i).pdst, acc)
+      val old_dest_bypass = (0 until index).foldLeft(t1_map_read_resp(index).old_pdst) { (acc,i) =>
+        Mux(uop.ldst === t1_reqs(i).ldst && t1_reqs(i).dst_rtype =/= RT_X, t1_free_list_resp_reg(i).pdst, acc)
       }
 
 
@@ -434,17 +434,17 @@ class Rename(implicit p: Parameters) extends SSModule {
       out_uop.bits.prs3 :=  Mux(uop.lrs3 === 0.U, 0.U, prs3_bypass)
 
       // 更新目标寄存器的物理寄存器
-      out_uop.bits.pdst := Mux(uop.ldst === 0.U, 0.U, t1_freeListResp(index).pdst)
+      out_uop.bits.pdst := Mux(uop.ldst === 0.U, 0.U, t1_free_list_resp(index).pdst)
       out_uop.bits.old_pdst := old_dest_bypass
 
 
       // 更新源操作数的就绪状态
-      out_uop.bits.prs1_ready := busyTable.io.ready_resps(index).prs1_ready || uop.lrs1_rtype =/= RT_FIX
-      out_uop.bits.prs2_ready := busyTable.io.ready_resps(index).prs2_ready || uop.lrs2_rtype =/= RT_FIX 
-      out_uop.bits.prs3_ready := busyTable.io.ready_resps(index).prs3_ready 
+      out_uop.bits.prs1_ready := busy_table.io.ready_resps(index).prs1_ready || uop.lrs1_rtype =/= RT_FIX
+      out_uop.bits.prs2_ready := busy_table.io.ready_resps(index).prs2_ready || uop.lrs2_rtype =/= RT_FIX
+      out_uop.bits.prs3_ready := busy_table.io.ready_resps(index).prs3_ready
 
       out_uop.valid := t1_fires(index) // 这是没问题的
-      
+
       // ========== Debug Printf: Physical Register Allocation ==========
       // when(t1_fires(index)) {
       //   printf("[Rename] PC=0x%x: x%d -> p%d (old_p%d) | src: x%d->p%d x%d->p%d | ready: %d %d\n",
@@ -468,7 +468,7 @@ class Rename(implicit p: Parameters) extends SSModule {
     // ========== 握手信号处理 ==========
 
     // ========== Export Architectural Register Map for Difftest ==========
-    io.archRegMap := mapTable.io.archRegMap
+    io.arch_reg_map := map_table.io.arch_reg_map
 
 }
 

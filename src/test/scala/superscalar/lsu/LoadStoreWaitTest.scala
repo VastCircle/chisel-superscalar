@@ -14,16 +14,16 @@ class LoadStoreWaitHarness(implicit p: Parameters) extends SSModule {
   val io = IO(new Bundle {
     val request = Flipped(Decoupled(new MemoryRequest))
     val allocate = Input(Bool())
-    val waitIndex = Input(UInt(log2Ceil(ssParams.storeQueueSize).W))
-    val drain = Input(new stqPtr)
-    val dataReady = Input(Bool())
+    val wait_index = Input(UInt(log2Ceil(ssParams.storeQueueSize).W))
+    val drain = Input(new StqPtr)
+    val data_ready = Input(Bool())
     val update = Output(Valid(new LoadQueueUpdateReq))
     val replay = Output(Valid(new LoadReplayReq))
     val completed = Output(Bool())
   })
   val load = Module(new LoadUnit)
   val queue = Module(new LoadQueue(ssParams.loadQueueSize))
-  load.io.memReq <> io.request
+  load.io.mem_req <> io.request
   load.io.replay <> queue.io.replay
   queue.io.update(0) <> load.io.lq.update
   queue.io.allocate.foreach { a =>
@@ -32,52 +32,52 @@ class LoadStoreWaitHarness(implicit p: Parameters) extends SSModule {
   }
   queue.io.allocate(0).valid := io.allocate
   queue.io.commit := 0.U.asTypeOf(queue.io.commit)
-  queue.io.rawInFlight := 0.U.asTypeOf(queue.io.rawInFlight)
+  queue.io.raw_in_flight := 0.U.asTypeOf(queue.io.raw_in_flight)
   queue.io.raw_check.foreach(_.check.bits := 0.U.asTypeOf(queue.io.raw_check(0).check.bits))
   queue.io.raw_check.foreach(_.check.valid := false.B)
   queue.io.mshr_ready := 0.U.asTypeOf(queue.io.mshr_ready)
-  queue.io.tlbWakeup := 0.U.asTypeOf(queue.io.tlbWakeup)
-  queue.io.robHead := 0.U.asTypeOf(queue.io.robHead)
+  queue.io.tlb_wakeup := 0.U.asTypeOf(queue.io.tlb_wakeup)
+  queue.io.rob_head := 0.U.asTypeOf(queue.io.rob_head)
   queue.io.redirect := 0.U.asTypeOf(queue.io.redirect)
-  queue.io.fromStoreQueue.drain_ptr := io.drain
-  queue.io.fromStoreQueue.data_ready := VecInit(Seq.fill(ssParams.storeQueueSize)(io.dataReady))
-  queue.io.debugSnapshot := false.B
-  queue.io.uncacheReq.foreach { r =>
+  queue.io.from_store_queue.drain_ptr := io.drain
+  queue.io.from_store_queue.data_ready := VecInit(Seq.fill(ssParams.storeQueueSize)(io.data_ready))
+  queue.io.debug_snapshot := false.B
+  queue.io.uncache_reqs.foreach { r =>
     r.valid := false.B
     r.bits := 0.U.asTypeOf(r.bits)
   }
-  queue.io.uncacheWriteBack.foreach(_.ready := true.B)
+  queue.io.uncache_write_back.foreach(_.ready := true.B)
   queue.io.uncache.req.ready := true.B
   queue.io.uncache.resp.valid := false.B
   queue.io.uncache.resp.bits := 0.U.asTypeOf(queue.io.uncache.resp.bits)
   load.io.redirect := 0.U.asTypeOf(load.io.redirect)
-  load.io.robHead := 0.U.asTypeOf(load.io.robHead)
-  load.io.storeConflict := 0.U.asTypeOf(load.io.storeConflict)
+  load.io.rob_head := 0.U.asTypeOf(load.io.rob_head)
+  load.io.store_conflict := 0.U.asTypeOf(load.io.store_conflict)
   load.io.tlb.req.ready := true.B
   load.io.tlb.resp := 0.U.asTypeOf(load.io.tlb.resp)
   load.io.tlb.resp.paddr := 0x81c53a80L.U
   load.io.tlb.resp.cacheable := true.B
   load.io.tlb.resp.pmp_valid := RegNext(RegNext(load.io.tlb.req.fire, false.B), false.B)
   load.io.tlb.resp.pmp_cacheable := true.B
-  load.io.dcache.fromDcache := 0.U.asTypeOf(load.io.dcache.fromDcache)
-  load.io.dcache.fromDcache.s0_ready := true.B
-  load.io.dcache.fromDcache.s1_ready := true.B
-  load.io.dcache.fromDcache.s2_hit := true.B
-  load.io.storeForward.req.ready := true.B
-  load.io.storeForward.resp.valid := RegNext(load.io.storeForward.req.fire, false.B)
-  load.io.storeForward.resp.bits := 0.U.asTypeOf(load.io.storeForward.resp.bits)
-  load.io.storeForward.resp.bits.hit := true.B
-  load.io.storeForward.resp.bits.mask := 0x0f.U
-  load.io.storeForward.resp.bits.data := 0x31600.U
-  load.io.storeForward.resp.bits.data_ready := VecInit(Seq.tabulate(8)(i => if (i < 4) io.dataReady else true.B))
-  load.io.storeForward.resp.bits.stq_idx := io.waitIndex
-  load.io.writeBack.ready := true.B
+  load.io.dcache.from_dcache := 0.U.asTypeOf(load.io.dcache.from_dcache)
+  load.io.dcache.from_dcache.s0_ready := true.B
+  load.io.dcache.from_dcache.s1_ready := true.B
+  load.io.dcache.from_dcache.s2_hit := true.B
+  load.io.store_forward.req.ready := true.B
+  load.io.store_forward.resp.valid := RegNext(load.io.store_forward.req.fire, false.B)
+  load.io.store_forward.resp.bits := 0.U.asTypeOf(load.io.store_forward.resp.bits)
+  load.io.store_forward.resp.bits.hit := true.B
+  load.io.store_forward.resp.bits.mask := 0x0f.U
+  load.io.store_forward.resp.bits.data := 0x31600.U
+  load.io.store_forward.resp.bits.data_ready := VecInit(Seq.tabulate(8)(i => if (i < 4) io.data_ready else true.B))
+  load.io.store_forward.resp.bits.stq_idx := io.wait_index
+  load.io.write_back.ready := true.B
   load.io.uncache.ready := true.B
   io.update.valid := load.io.lq.update.valid
   io.update.bits := load.io.lq.update.bits
   io.replay.valid := queue.io.replay.valid
   io.replay.bits := queue.io.replay.bits
-  io.completed := load.io.writeBack.fire
+  io.completed := load.io.write_back.fire
 }
 
 class LoadStoreWaitTest extends AnyFlatSpec with ChiselScalatestTester {
@@ -94,10 +94,10 @@ class LoadStoreWaitTest extends AnyFlatSpec with ChiselScalatestTester {
     zero(dut.io.request.bits)
     dut.io.request.valid.poke(false.B)
     dut.io.allocate.poke(false.B)
-    dut.io.waitIndex.poke(waitIndex.U)
+    dut.io.wait_index.poke(waitIndex.U)
     dut.io.drain.value.poke(waitIndex.U)
     dut.io.drain.flag.poke((flag ^ (waitIndex >= loadIndex)).B)
-    dut.io.dataReady.poke(false.B)
+    dut.io.data_ready.poke(false.B)
     dut.reset.poke(true.B)
     dut.clock.step(2)
     dut.reset.poke(false.B)
@@ -146,7 +146,7 @@ class LoadStoreWaitTest extends AnyFlatSpec with ChiselScalatestTester {
         assert(updated, "load must have recorded its SQ data wait")
         assert(observedFlag == (flag ^ (waitIndex >= loadIndex)),
           "wait pointer must identify the older store's generation")
-        dut.io.dataReady.poke(true.B)
+        dut.io.data_ready.poke(true.B)
         var replayed = false
         var completed = false
         for (_ <- 0 until 15) {
@@ -198,7 +198,7 @@ class LoadStoreWaitTest extends AnyFlatSpec with ChiselScalatestTester {
       dut.io.request.valid.poke(false.B)
       // Only once that normal request advances can the following DGEN reach
       // the SQ; then every waiting load must finish.
-      dut.io.dataReady.poke(true.B)
+      dut.io.data_ready.poke(true.B)
       var completions = 0
       for (_ <- 0 until 40) {
         if (dut.io.completed.peek().litToBoolean) completions += 1

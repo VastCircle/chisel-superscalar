@@ -10,13 +10,13 @@ import freechips.rocketchip.rocket.constants.MemoryOpConstants
 
 /**
  * AguExu - 地址生成单元 (Address Generation Unit)
- * 
+ *
  * 计算访存地址并生成访存请求，支持：
  * - Load 指令：LB, LH, LW, LD, LBU, LHU, LWU
  * - Store 指令：SB, SH, SW, SD
- * 
+ *
  * 注意：AguExu 只负责地址计算和请求生成，实际的访存操作由独立的 LSU 模块处理。
- * 
+ *
  * 参考设计文档：.kiro/specs/execution-units/design.md
  */
 class AguUnit(implicit p: Parameters) extends SSModule
@@ -29,28 +29,28 @@ class AguUnit(implicit p: Parameters) extends SSModule
   fu_type(FC_AGEN) := true.B
   fu_type(FC_DGEN) := true.B
 
-  io.fu_type := fu_type 
+  io.fu_type := fu_type
 
-  
+
   // ========== 输入信号 ==========
-  val valid = io.req.valid 
+  val valid = io.req.valid
   val uop = io.req.bits.uop
   val base = io.req.bits.prs1_data  // 基址寄存器
-  val storeData = io.req.bits.prs2_data  // Store 数据
+  val store_data = io.req.bits.prs2_data  // Store 数据
 
   // Which sub-op is being issued (for split store AGEN/DGEN)
-  val doAgen = uop.iw_issued_partial_agen
-  val doDgen = uop.iw_issued_partial_dgen
-  
+  val do_agen = uop.iw_issued_partial_agen
+  val do_dgen = uop.iw_issued_partial_dgen
+
   // 立即数解码
   val offset = ImmGen(uop.imm_packed, uop.imm_sel)
-  
+
   // 地址计算：基址 + 偏移（only meaningful for AGEN）
   val addr = base + offset.asSInt.pad(ssParams.xlen).asUInt
-  
+
   // ========== Task 4.2: 地址对齐检查 ==========
 
-  
+
   // 根据访存大小检查对齐
   // mem_size: 0=byte, 1=half, 2=word, 3=double
   val misaligned = MuxLookup(uop.mem_size, false.B)(Seq(
@@ -59,35 +59,35 @@ class AguUnit(implicit p: Parameters) extends SSModule
     2.U -> (addr(1, 0) =/= 0.U),      // Word: addr[1:0] 必须为 0
     3.U -> (addr(2, 0) =/= 0.U)       // Double: addr[2:0] 必须为 0
   ))
-  
+
   // ========== Task 4.3: 访存请求生成 ==========
-  
+
   // 生成访存请求到 LSU
   // - AGEN: send address request
   // - DGEN: send store data update request (LSU will route by fu_code)
-  io.memReq.valid := valid 
-  io.memReq.bits.uop := uop
-  io.memReq.bits.vaddr := addr
-  io.memReq.bits.paddr := 0.U
+  io.mem_req.valid := valid
+  io.mem_req.bits.uop := uop
+  io.mem_req.bits.vaddr := addr
+  io.mem_req.bits.paddr := 0.U
   // Regular load/store instructions carry virtual addresses.
   // Translation is disabled automatically when running in M mode or with satp.MODE=Bare,
   // so AGU should not bypass the MMU here.
-  io.memReq.bits.paddr_valid := false.B
-  io.memReq.bits.data := storeData  // Store 数据（used by DGEN path)
+  io.mem_req.bits.paddr_valid := false.B
+  io.mem_req.bits.data := store_data  // Store 数据（used by DGEN path)
   // io.memReq.bits.cmd := uop.mem_cmd  // 访存命令 (Load/Store)
   // io.memReq.bits.size := uop.mem_size  // 访存大小
   // io.memReq.bits.signed := uop.mem_signed  // 符号扩展标记
-  
+
   // ========== RV64I 访存指令支持 ==========
-  // 
+  //
   // RV64I 扩展访存指令：
   // - LWU: 32 位无符号加载 (mem_size=2, mem_signed=false)
   // - LD:  64 位加载 (mem_size=3, mem_signed=true/false)
   // - SD:  64 位存储 (mem_size=3)
 
 
-  
+
   // 输入握手信号
   // AGU 总是 ready（单周期执行），除非 LSU 不能接收请求
-  io.req.ready := io.memReq.ready || !valid
+  io.req.ready := io.mem_req.ready || !valid
 }

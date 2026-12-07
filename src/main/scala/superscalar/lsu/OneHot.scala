@@ -61,8 +61,8 @@ object UIntToOH {
     case 1 => 1.U(1.W)
     case _ =>
       val shiftAmountWidth = log2Ceil(width)
-      val shiftAmount = in.pad(shiftAmountWidth)(shiftAmountWidth - 1, 0)
-      (1.U << shiftAmount)(width - 1, 0)
+      val shift_amount = in.pad(shiftAmountWidth)(shiftAmountWidth - 1, 0)
+      (1.U << shift_amount)(width - 1, 0)
   }
 }
 

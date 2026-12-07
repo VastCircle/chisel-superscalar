@@ -20,8 +20,8 @@ object AXI4Parameters extends HasSuperScalarCoreParameter  {
 
   // These are not fixed:
   val idBits    = 1
-  val addrBits  = PAddrBits
-  val dataBits  = DataBits
+  val addrBits  = pAddrBits
+  val dataBits  = coreDataBits
   val userBits  = 1
 
   def CACHE_RALLOCATE  = 8.U(cacheBits.W)
